@@ -41,9 +41,9 @@ pub struct PurgeArgs {
     #[arg(short = 'y', long)]
     pub yes: bool,
 
-    /// Also pre-select the expensive-to-recreate tier (global package caches,
-    /// whole emulators — Android AVDs and iOS simulators —, archives, venvs,
-    /// dirty worktrees)
+    /// Also pre-select the expensive-to-recreate tier (global package and
+    /// model caches, whole emulators, simulator runtimes, SDK system images
+    /// and NDKs, archives, venvs, dirty worktrees)
     #[arg(long)]
     pub all: bool,
 
@@ -121,6 +121,7 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
         runner,
         size_mode: SizeMode::Disk,
         progress: scan::silent(),
+        warnings: scan::silent(),
     };
 
     // Phase 2: one live line per category, then a sizing bar.
@@ -136,6 +137,7 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
         })
         .collect();
     let sizing = group.bar(0, "");
+    let warnings: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let candidates = scan::run_all(&scanners, &ctx, &|ev| match ev {
         ScanEvent::Note(cat, msg) => {
             if let Some(p) = lines.get(&cat) {
@@ -152,9 +154,17 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
             sizing.set_position(done as u64);
             sizing.set_message(format!("sizing {total} items in parallel…"));
         }
+        ScanEvent::Warn(cat, msg) => {
+            if let Ok(mut w) = warnings.lock() {
+                w.push(format!("{}: {msg}", cat.label()));
+            }
+        }
     });
     sizing.finish_and_clear();
     group.clear();
+    for w in warnings.into_inner().unwrap_or_default() {
+        logger.warn(&w);
+    }
 
     let mut tree = SelectionTree::build(candidates);
     let t = tree.totals();

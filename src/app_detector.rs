@@ -47,6 +47,8 @@ fn is_discovery_skip_dir(name: &str) -> bool {
         "node_modules"
             | "target"
             | "build"
+            | "dist"
+            | "coverage"
             | "Pods"
             | ".dart_tool"
             | "DerivedData"
@@ -79,7 +81,7 @@ fn is_discovery_skip_dir(name: &str) -> bool {
 }
 
 /// Flutter platform subdirectories are part of the parent app, not separate
-/// projects — skip them when descending from a Flutter scan root.
+/// projects — never descend into them from a Flutter project.
 fn is_flutter_platform_subdir(parent_pt: &ProjectType, child_name: &str) -> bool {
     matches!(parent_pt, ProjectType::Flutter)
         && matches!(
@@ -96,8 +98,10 @@ fn is_flutter_platform_subdir(parent_pt: &ProjectType, child_name: &str) -> bool
 ///     is found is the scan root kept (e.g. you `cd`'d into a single repo) —
 ///     unless it is a git repo root (Cargo workspace, plugin + `example/`):
 ///     then it is kept alongside its children.
-///   • **Deeper levels**: classify self; on match record and stop (project
-///     internals are not separate projects); on unknown recurse into children.
+///   • **Deeper levels**: classify self; on match record it, then keep
+///     descending: nested projects (monorepo packages, React Native `ios/`
+///     and `android/`, `example/` apps) hold their own artifacts. A Flutter
+///     app's platform dirs are part of the app and never recorded.
 fn discover_recursive(
     dir: &Path,
     depth: usize,
@@ -116,10 +120,8 @@ fn discover_recursive(
 
     if is_project {
         out.push((pt.clone(), dir.to_path_buf()));
-        return;
     }
-
-    discover_children(dir, depth, out, &ProjectType::Unknown, false, on_visit);
+    discover_children(dir, depth, out, &pt, false, on_visit);
 }
 
 fn discover_children(
@@ -155,7 +157,7 @@ fn discover_children(
         if name.starts_with('.') || is_discovery_skip_dir(name) {
             continue;
         }
-        if is_scan_root && is_flutter_platform_subdir(parent_pt, name) {
+        if is_flutter_platform_subdir(parent_pt, name) {
             continue;
         }
         let before = out.len();
@@ -601,20 +603,25 @@ mod tests {
         assert_eq!(roots(&got, tmp.path()), vec!["real".to_string()]);
     }
 
-    // Discovery stops at a project root: a Flutter app's internal android/ios
-    // sub-projects must not surface as separate entries.
+    // Nested projects surface; a Flutter app's android/ios dirs never do.
     #[test]
-    fn discover_does_not_descend_into_found_project() {
+    fn discover_finds_nested_projects_but_not_flutter_platform_dirs() {
         let tmp = TempDir::new().unwrap();
         seed(
             &tmp,
             &[
                 Marker::file("app/pubspec.yaml"),
                 Marker::file("app/android/app/build.gradle.kts"),
+                Marker::file("app/test_common/pubspec.yaml"),
+                Marker::file("mono/app/build.gradle.kts"),
+                Marker::file("mono/frontend/package.json"),
             ],
         );
         let got = AppDetector::new().discover_projects_with(tmp.path(), &mut |_| {});
-        assert_eq!(roots(&got, tmp.path()), vec!["app".to_string()]);
+        assert_eq!(
+            roots(&got, tmp.path()),
+            vec!["app", "app/test_common", "mono", "mono/frontend"]
+        );
         assert_eq!(got[0].0, ProjectType::Flutter);
     }
 

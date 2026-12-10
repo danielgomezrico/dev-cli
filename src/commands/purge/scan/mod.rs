@@ -46,6 +46,9 @@ pub enum ScanEvent {
     Done(Category, usize),
     /// `done` of `total` unsized candidates have been sized.
     Sized { done: usize, total: usize },
+    /// Something the user should know but no candidate can express (e.g.
+    /// the Docker daemon is down, so its space cannot be measured).
+    Warn(Category, String),
 }
 
 /// Everything a scanner may need. Paths are injected so tests run on
@@ -63,12 +66,19 @@ pub struct ScanContext<'a> {
     pub size_mode: SizeMode,
     /// Receives what this scanner is doing right now.
     pub progress: &'a ProgressSink<'a>,
+    /// Receives warnings shown after the scan.
+    pub warnings: &'a ProgressSink<'a>,
 }
 
 impl<'a> ScanContext<'a> {
     /// Report the current activity (shown next to the category spinner).
     pub fn note(&self, msg: impl AsRef<str>) {
         (self.progress)(msg.as_ref());
+    }
+
+    /// Report something shown to the user once the scan is over.
+    pub fn warn(&self, msg: impl AsRef<str>) {
+        (self.warnings)(msg.as_ref());
     }
 
     /// Delete-time safety rules for this scan's roots.
@@ -116,9 +126,11 @@ pub fn run_all(
     let per_scanner: Vec<Vec<Candidate>> = parallel::map(scanners.iter().collect(), |s| {
         let cat = s.category();
         let sink = move |msg: &str| on_event(ScanEvent::Note(cat, msg.to_string()));
+        let warn = move |msg: &str| on_event(ScanEvent::Warn(cat, msg.to_string()));
         let local = ScanContext {
             runner: &timed,
             progress: &sink,
+            warnings: &warn,
             ..ctx.clone()
         };
         let found: Vec<Candidate> = s
@@ -221,6 +233,9 @@ pub fn child_dirs(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Whether a process whose command line matches `pattern` (ERE) is running.
+/// Scanners probe in parallel, so bracket one letter of every alternative
+/// (`[q]emu-system`): otherwise a concurrent `pgrep -f qemu-system…` matches
+/// itself and every probe reports "running".
 /// Unknown (no `pgrep`) counts as running, so callers stay cautious.
 pub fn process_running(ctx: &ScanContext, pattern: &str) -> bool {
     ctx.runner.which("pgrep").is_none()
@@ -350,6 +365,7 @@ pub(crate) mod test_support {
             runner,
             size_mode: SizeMode::Apparent,
             progress: silent(),
+            warnings: silent(),
         }
     }
 }
@@ -479,7 +495,6 @@ mod tests {
             Size::Unknown,
             Tier::Global,
         )
-        .measured()
     }
 
     #[test]

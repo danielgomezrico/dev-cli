@@ -109,6 +109,7 @@ pub fn execute(
                         freed_by_action(affects, tree.candidate(id).size, opts.size_mode)
                     }
                     Freed::Reported => reclaimed(&result.stdout).unwrap_or(size),
+                    Freed::ScanSize => size,
                 };
                 outcomes.push(done(id, bytes, None, on_done));
             } else {
@@ -600,8 +601,7 @@ mod tests {
             Target::Paths(vec![avd.clone(), ini.clone()]),
             Size::Unknown,
             Tier::Global,
-        )
-        .measured();
+        );
         emu.size = Size::Bytes(9); // as the scan's sizing pass would
         let mut tree = SelectionTree::build(vec![lock, emu]);
         tree.select_tier(Tier::Global, true);

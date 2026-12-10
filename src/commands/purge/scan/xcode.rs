@@ -1,9 +1,11 @@
-//! Xcode leftovers; simulators themselves are in `emulators`. Only yields
-//! candidates when `~/Library/Developer` exists (macOS).
+//! Xcode leftovers and simulator runtimes; simulator devices themselves are
+//! in `emulators`. Only yields candidates when `~/Library/Developer` exists
+//! (macOS).
 
+use std::collections::HashMap;
 use std::path::Path;
 
-use super::super::candidate::{display_path, Candidate, Category, Size, Target, Tier};
+use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
 use super::{child_dirs, existing, process_running, tier_unless_busy, ScanContext, Scanner};
 
 pub struct XcodeScanner;
@@ -11,7 +13,7 @@ pub struct XcodeScanner;
 /// How many newest DeviceSupport versions stay unchecked by default.
 const KEEP_DEVICE_SUPPORT: usize = 2;
 /// Processes that write DerivedData.
-const XCODE_PROCESS: &str = "Xcode.app/Contents/MacOS/Xcode|xcodebuild";
+const XCODE_PROCESS: &str = "[X]code.app/Contents/MacOS/Xcode|[x]codebuild";
 
 impl Scanner for XcodeScanner {
     fn category(&self) -> Category {
@@ -99,8 +101,141 @@ impl Scanner for XcodeScanner {
             ));
         }
 
+        out.extend(runtimes(ctx));
         out
     }
+}
+
+/// One `xcrun simctl runtime list -j` entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimRuntime {
+    pub id: String,
+    pub runtime_identifier: String,
+    pub version: String,
+    pub build: String,
+    pub size: u64,
+    pub last_used: Option<String>,
+    pub deletable: bool,
+}
+
+/// Parse `xcrun simctl runtime list -j` (an object keyed by image id).
+pub fn parse_runtimes(json: &str) -> Vec<SimRuntime> {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str(json) else {
+        return Vec::new();
+    };
+    let text = |v: &serde_json::Value, k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let mut out: Vec<SimRuntime> = map
+        .iter()
+        .map(|(id, v)| SimRuntime {
+            id: id.clone(),
+            runtime_identifier: text(v, "runtimeIdentifier"),
+            version: text(v, "version"),
+            build: text(v, "build"),
+            size: v.get("sizeBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+            last_used: v
+                .get("lastUsedAt")
+                .and_then(|x| x.as_str())
+                .map(|d| d.chars().take(10).collect()),
+            deletable: v
+                .get("deletable")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false),
+        })
+        .collect();
+    out.sort_by(|a, b| a.runtime_identifier.cmp(&b.runtime_identifier));
+    out
+}
+
+/// Devices per runtime identifier from `xcrun simctl list devices -j`:
+/// `(count, any booted)`.
+pub fn devices_per_runtime(json: &str) -> HashMap<String, (usize, bool)> {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let Some(serde_json::Value::Object(map)) = v.get("devices") else {
+        return HashMap::new();
+    };
+    map.iter()
+        .map(|(rt, list)| {
+            let devs = list.as_array().map(Vec::as_slice).unwrap_or_default();
+            let booted = devs
+                .iter()
+                .any(|d| d.get("state").and_then(|s| s.as_str()) == Some("Booted"));
+            (rt.clone(), (devs.len(), booted))
+        })
+        .collect()
+}
+
+/// `com.apple.CoreSimulator.SimRuntime.iOS-26-3` → `iOS`.
+fn platform_name(runtime_identifier: &str) -> &str {
+    runtime_identifier
+        .rsplit('.')
+        .next()
+        .and_then(|t| t.split('-').next())
+        .filter(|p| !p.is_empty())
+        .unwrap_or("Simulator")
+}
+
+/// Installed simulator runtimes (multi-GB disk images), deleted through
+/// `simctl runtime delete`. Runtimes with a booted device are not offered.
+fn runtimes(ctx: &ScanContext) -> Vec<Candidate> {
+    if ctx.runner.which("xcrun").is_none() {
+        return Vec::new();
+    }
+    ctx.note("xcrun simctl runtime list");
+    let listed = ctx
+        .runner
+        .run("xcrun", &["simctl", "runtime", "list", "-j"], None);
+    if !listed.is_success() {
+        return Vec::new();
+    }
+    let devices = ctx
+        .runner
+        .run("xcrun", &["simctl", "list", "devices", "-j"], None);
+    let per_runtime = if devices.is_success() {
+        devices_per_runtime(&devices.stdout)
+    } else {
+        HashMap::new()
+    };
+    parse_runtimes(&listed.stdout)
+        .into_iter()
+        .filter(|r| r.deletable)
+        .filter_map(|r| {
+            let (count, booted) = per_runtime
+                .get(&r.runtime_identifier)
+                .copied()
+                .unwrap_or((0, false));
+            if booted {
+                return None;
+            }
+            let mut label = format!(
+                "{} {} ({}) · {} device(s)",
+                platform_name(&r.runtime_identifier),
+                r.version,
+                r.build,
+                count
+            );
+            if let Some(d) = &r.last_used {
+                label.push_str(&format!(" · last used {d}"));
+            }
+            Some(Candidate::new(
+                Category::Xcode,
+                "Simulator runtimes",
+                label,
+                Target::action(
+                    "xcrun",
+                    &["simctl", "runtime", "delete", &r.id],
+                    None,
+                    Freed::ScanSize,
+                ),
+                Size::Bytes(r.size),
+                Tier::Global,
+            ))
+        })
+        .collect()
 }
 
 /// Names whose leading `major.minor[.patch]` version ranks among the `keep`
@@ -212,6 +347,57 @@ mod tests {
         assert_eq!(tier(&busy), Tier::Global);
         assert_eq!(tier(&idle), Tier::Local);
         assert_eq!(tier(&FakeRunner::new(&[])), Tier::Global);
+    }
+
+    const RUNTIMES: &str = r#"{
+      "AAA": {"identifier":"AAA","runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-26-3",
+              "version":"26.3","build":"23D8133","sizeBytes":8000,"deletable":true,
+              "lastUsedAt":"2026-07-08T13:15:11Z"},
+      "BBB": {"identifier":"BBB","runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+              "version":"26.5","build":"23F77","sizeBytes":9000,"deletable":true},
+      "CCC": {"identifier":"CCC","runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.watchOS-11-0",
+              "version":"11.0","build":"22R1","sizeBytes":5000,"deletable":false}
+    }"#;
+    const DEVICES: &str = r#"{"devices":{
+      "com.apple.CoreSimulator.SimRuntime.iOS-26-3":[{"state":"Shutdown"},{"state":"Shutdown"}],
+      "com.apple.CoreSimulator.SimRuntime.iOS-26-5":[{"state":"Booted"}]
+    }}"#;
+
+    #[test]
+    fn runtimes_are_global_actions_skipping_booted_and_undeletable() {
+        let tmp = TempDir::new().unwrap();
+        let home = tmp.path();
+        fs::create_dir_all(home.join("Library/Developer")).unwrap();
+        let runner = FakeRunner::new(&["xcrun"])
+            .respond_if("xcrun", "runtime", RunResult::success(RUNTIMES.into()))
+            .respond_if("xcrun", "devices", RunResult::success(DEVICES.into()));
+        let roots: Vec<PathBuf> = vec![];
+        let found = XcodeScanner.scan(&ctx(&roots, &[], home, vec![], &runner));
+        let rts: Vec<&Candidate> = found
+            .iter()
+            .filter(|c| c.group == "Simulator runtimes")
+            .collect();
+        assert_eq!(rts.len(), 1, "{found:?}");
+        let rt = rts[0];
+        assert_eq!(
+            rt.label,
+            "iOS 26.3 (23D8133) · 2 device(s) · last used 2026-07-08"
+        );
+        assert_eq!(rt.size, Size::Bytes(8000));
+        assert_eq!(rt.tier, Tier::Global);
+        assert_eq!(
+            rt.target.command_line().unwrap(),
+            "$ xcrun simctl runtime delete AAA"
+        );
+    }
+
+    #[test]
+    fn platform_name_from_runtime_identifier() {
+        assert_eq!(
+            platform_name("com.apple.CoreSimulator.SimRuntime.watchOS-11-0"),
+            "watchOS"
+        );
+        assert_eq!(platform_name(""), "Simulator");
     }
 
     #[test]

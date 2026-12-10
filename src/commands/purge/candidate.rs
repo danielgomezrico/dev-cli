@@ -105,6 +105,9 @@ pub enum Freed {
     Paths(Vec<PathBuf>),
     /// The command prints `Total reclaimed space: <size>` (docker prune).
     Reported,
+    /// The scan size, trusted on success (nothing on disk to re-measure,
+    /// e.g. a mounted simulator runtime image).
+    ScanSize,
 }
 
 impl Target {
@@ -181,8 +184,6 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    /// `Global` candidates are never measured (`Size::Skipped`): they are
-    /// unchecked by default, so walking them only slows the scan.
     pub fn new(
         category: Category,
         group: impl Into<String>,
@@ -196,20 +197,9 @@ impl Candidate {
             group: group.into(),
             label: label.into(),
             target,
-            size: if tier == Tier::Global {
-                Size::Skipped
-            } else {
-                size
-            },
+            size,
             tier,
         }
-    }
-
-    /// Size this candidate even when `Global` (emulators: unchecked by
-    /// default, but their size is the point of listing them).
-    pub fn measured(mut self) -> Self {
-        self.size = Size::Unknown;
-        self
     }
 
     pub fn default_selected(&self) -> bool {
@@ -303,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn global_candidates_are_never_sized() {
+    fn global_candidates_keep_their_size_but_are_unchecked() {
         let c = Candidate::new(
             Category::PackageCaches,
             "g",
@@ -312,22 +302,7 @@ mod tests {
             Size::Bytes(9),
             Tier::Global,
         );
-        assert_eq!(c.size, Size::Skipped);
-        assert_eq!(path_cand("/b").size, Size::Bytes(1));
-    }
-
-    #[test]
-    fn measured_global_candidates_are_sized() {
-        let c = Candidate::new(
-            Category::Emulators,
-            "g",
-            "x",
-            Target::dir(PathBuf::from("/a")),
-            Size::Unknown,
-            Tier::Global,
-        )
-        .measured();
-        assert_eq!(c.size, Size::Unknown);
+        assert_eq!(c.size, Size::Bytes(9));
         assert!(!c.default_selected());
     }
 

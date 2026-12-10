@@ -39,7 +39,6 @@ fn emulator(group: &str, label: String, target: Target) -> Candidate {
         Size::Unknown,
         Tier::Global,
     )
-    .measured()
 }
 
 // ---------------------------------------------------------------- Android
@@ -55,7 +54,7 @@ pub fn avd_home(home: &Path, env: impl Fn(&str) -> Option<String>) -> PathBuf {
 }
 
 /// `key=value` pairs of an AVD `.ini`.
-fn read_ini(path: &Path) -> HashMap<String, String> {
+pub fn read_ini(path: &Path) -> HashMap<String, String> {
     std::fs::read_to_string(path)
         .unwrap_or_default()
         .lines()
@@ -137,7 +136,7 @@ pub fn avd_process_pattern(name: &str) -> String {
             }
         })
         .collect();
-    format!("qemu-system.*(-avd |@){escaped}( |$)")
+    format!("[q]emu-system.*(-avd |@){escaped}( |$)")
 }
 
 fn avd_running(ctx: &ScanContext, name: &str) -> bool {
@@ -410,7 +409,7 @@ mod tests {
     fn avd_process_pattern_escapes_and_anchors_name() {
         assert_eq!(
             avd_process_pattern("Pixel_9.x"),
-            "qemu-system.*(-avd |@)Pixel_9\\.x( |$)"
+            "[q]emu-system.*(-avd |@)Pixel_9\\.x( |$)"
         );
     }
 

@@ -1,7 +1,11 @@
 //! Docker reclaimable space, measured with `docker system df` and freed
 //! through prune commands.
 
-use super::super::candidate::{Candidate, Category, Freed, Size, Target, Tier};
+use std::path::{Path, PathBuf};
+
+use crate::fs_size::{dir_size, human_size};
+
+use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
 use super::{ScanContext, Scanner};
 
 pub struct DockerScanner;
@@ -20,6 +24,7 @@ impl Scanner for DockerScanner {
             .runner
             .run("docker", &["system", "df", "--format", "{{json .}}"], None);
         if !df.is_success() {
+            ctx.warn(daemon_down_message(&ctx.home, ctx.size_mode));
             return Vec::new();
         }
         let usage = parse_system_df(&df.stdout);
@@ -57,6 +62,25 @@ impl Scanner for DockerScanner {
             )
         })
         .collect()
+    }
+}
+
+/// Docker Desktop's VM disk image on macOS.
+fn desktop_disk_image(home: &Path) -> PathBuf {
+    home.join("Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw")
+}
+
+/// Why nothing is listed, and how big the VM disk image is when it exists.
+pub fn daemon_down_message(home: &Path, mode: crate::fs_size::SizeMode) -> String {
+    let base = "daemon not reachable, images and build cache not measured; start Docker and re-run";
+    let raw = desktop_disk_image(home);
+    match dir_size(&raw, mode) {
+        0 => base.to_string(),
+        bytes => format!(
+            "{base} ({} holds {} on disk)",
+            display_path(&raw, home),
+            human_size(bytes)
+        ),
     }
 }
 
@@ -187,15 +211,35 @@ mod tests {
                 (
                     "$ docker container prune -f".into(),
                     Tier::Global,
-                    Size::Skipped
+                    Size::Bytes(80_000_000)
                 ),
                 (
                     "$ docker image prune -af".into(),
                     Tier::Global,
-                    Size::Skipped
+                    Size::Bytes(1_500_000_000)
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn dead_daemon_warns_with_disk_image_size() {
+        let tmp = TempDir::new().unwrap();
+        let raw = desktop_disk_image(tmp.path());
+        std::fs::create_dir_all(raw.parent().unwrap()).unwrap();
+        std::fs::write(&raw, vec![0u8; 2048]).unwrap();
+        let dead = FakeRunner::new(&["docker"])
+            .respond("docker", RunResult::failure(1, "Cannot connect".into()));
+        let roots: Vec<PathBuf> = vec![];
+        let warned = std::sync::Mutex::new(Vec::new());
+        let sink = |m: &str| warned.lock().unwrap().push(m.to_string());
+        let mut c = ctx(&roots, &[], tmp.path(), vec![], &dead);
+        c.warnings = &sink;
+        assert!(DockerScanner.scan(&c).is_empty());
+        let w = warned.into_inner().unwrap();
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("daemon not reachable"), "{w:?}");
+        assert!(w[0].contains("Docker.raw holds 2.0 KB"), "{w:?}");
     }
 
     #[test]
