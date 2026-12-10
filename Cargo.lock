@@ -445,6 +445,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dev"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "colored",
+ "dirs",
+ "indicatif",
+ "ratatui",
+ "rayon",
+ "serde_json",
+ "tempfile",
+ "tui-tree-widget",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -855,21 +870,6 @@ checksum = "f3d0581a75c45969c63afd2bb87b1d8b25cfcc556c7a918cf9bb13b0fe8d2381"
 dependencies = [
  "nix 0.31.3",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "mdev"
-version = "0.2.0"
-dependencies = [
- "clap",
- "colored",
- "dirs",
- "indicatif",
- "ratatui",
- "rayon",
- "serde_json",
- "tempfile",
- "tui-tree-widget",
 ]
 
 [[package]]

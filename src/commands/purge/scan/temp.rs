@@ -270,7 +270,7 @@ mod tests {
         fs::create_dir_all(root.join("offline")).unwrap();
         fs::write(
             root.join("offline/.git"),
-            "gitdir: /Volumes/mdev-test-not-mounted-7f3a/r/.git/worktrees/x\n",
+            "gitdir: /Volumes/dev-test-not-mounted-7f3a/r/.git/worktrees/x\n",
         )
         .unwrap();
         age(&root.join("offline"), 30);

@@ -20,7 +20,7 @@ install:
 	cargo install --path . --force
 
 uninstall:
-	cargo uninstall mdev
+	cargo uninstall dev
 
 clean:
 	cargo clean

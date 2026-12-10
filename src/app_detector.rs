@@ -625,7 +625,7 @@ mod tests {
         assert_eq!(got[0].0, ProjectType::Flutter);
     }
 
-    /// Exact reproduction of the reported bug: `mdev purge` from `$HOME` with a
+    /// Exact reproduction of the reported bug: `dev purge` from `$HOME` with a
     /// stray `package.json` returned only `→ /Users/dan` and never reached
     /// `~/projects/...`. The fixed scanner must list nested repos and must not
     /// report the container root when children exist.

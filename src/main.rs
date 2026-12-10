@@ -15,11 +15,11 @@ const VERSION: &str = "1.0.0";
 
 #[derive(Parser)]
 #[command(
-    name = "mdev",
-    about = "mdev — find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators.\nRun from within your projects directory."
+    name = "dev",
+    about = "dev — find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators.\nRun from within your projects directory."
 )]
 struct Cli {
-    /// Print the mdev version.
+    /// Print the dev version.
     #[arg(long)]
     version: bool,
 
@@ -38,7 +38,7 @@ fn main() {
     let cli = Cli::parse();
 
     if cli.version {
-        println!("mdev version {}", VERSION);
+        println!("dev version {}", VERSION);
         std::process::exit(0);
     }
 

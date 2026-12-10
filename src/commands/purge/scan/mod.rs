@@ -55,7 +55,7 @@ pub enum ScanEvent {
 /// temp fixtures instead of the real home directory.
 #[derive(Clone)]
 pub struct ScanContext<'a> {
-    /// `mdev purge [PATH...]` — where project artifacts are looked for.
+    /// `dev purge [PATH...]` — where project artifacts are looked for.
     pub roots: &'a [PathBuf],
     pub projects: &'a [(ProjectType, PathBuf)],
     pub home: PathBuf,

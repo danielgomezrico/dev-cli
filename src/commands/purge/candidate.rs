@@ -141,7 +141,7 @@ impl Target {
         }
     }
 
-    /// Every path mdev itself removes (`Path`, `Paths`). Each must pass the
+    /// Every path dev itself removes (`Path`, `Paths`). Each must pass the
     /// safety check.
     pub fn removed_paths(&self) -> Vec<&Path> {
         match self {

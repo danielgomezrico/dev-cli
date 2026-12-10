@@ -1,4 +1,4 @@
-//! `mdev purge` — scan everything purgeable, pick in a tree, delete in parallel.
+//! `dev purge` — scan everything purgeable, pick in a tree, delete in parallel.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -204,7 +204,7 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
                 .warn("stdout is not a terminal; re-run with --yes to delete the selection above.");
             return 2;
         }
-        match tui::select_tree(&mut tree, "mdev purge") {
+        match tui::select_tree(&mut tree, "dev purge") {
             Ok(tui::SelectOutcome::Confirm) => {}
             Ok(tui::SelectOutcome::Abort) => {
                 logger.info("Aborted, nothing deleted.");
@@ -399,7 +399,7 @@ mod tests {
         touch(
             &tmp.path()
                 .join("projects/open-source/cli-apps-helper/Cargo.toml"),
-            "[package]\nname = \"mdev\"\n",
+            "[package]\nname = \"dev\"\n",
         );
         touch(
             &tmp.path().join("projects/other-app/go.mod"),

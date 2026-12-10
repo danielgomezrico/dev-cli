@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn run_timeout_reports_spawn_failure() {
-        let r = ProcessRunner.run_timeout("mdev-no-such-exe", &[], None, Duration::from_secs(1));
+        let r = ProcessRunner.run_timeout("dev-no-such-exe", &[], None, Duration::from_secs(1));
         assert!(!r.is_success());
     }
 }

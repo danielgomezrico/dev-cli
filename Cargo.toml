@@ -1,11 +1,11 @@
 [package]
-name = "mdev"
+name = "dev"
 version = "0.2.0"
 edition = "2021"
 license = "MIT"
 
 [[bin]]
-name = "mdev"
+name = "dev"
 path = "src/main.rs"
 
 [dependencies]

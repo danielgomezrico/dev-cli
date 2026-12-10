@@ -786,7 +786,7 @@ branch refs/heads/dirty
         let root = tmp.path();
         write_git_file(
             &root.join("offline"),
-            Path::new("/Volumes/mdev-test-not-mounted-7f3a/repo/.git/worktrees/x"),
+            Path::new("/Volumes/dev-test-not-mounted-7f3a/repo/.git/worktrees/x"),
         );
         assert!(discover_tmp_zombies(&[root.to_path_buf()]).is_empty());
     }

@@ -421,9 +421,9 @@ mod tests {
     #[test]
     fn render_shows_marks_sizes_and_totals() {
         let mut tree = sample();
-        let mut app = App::new(&mut tree, "mdev purge");
+        let mut app = App::new(&mut tree, "dev purge");
         let text = screen(&mut app, 80, 12);
-        assert!(text.contains("mdev purge"), "{text}");
+        assert!(text.contains("dev purge"), "{text}");
         assert!(text.contains("2 of 3 items"), "{text}");
         assert!(text.contains("[x] Projects"), "{text}");
         assert!(text.contains("3.0 KB"), "{text}");

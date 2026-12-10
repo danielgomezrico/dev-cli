@@ -1,14 +1,14 @@
-# mdev
+# dev
 
 Rust CLI that finds everything eating a developer's disk — project build artifacts (Flutter, Android, iOS, Node, Rust, Go, Ruby/Rails, Python), stale git worktrees, temp dirs, logs, Xcode leftovers, Android AVDs and iOS simulators, package-manager caches, Docker — shows it all in one tree with sizes, and deletes what you keep selected in parallel.
 
 ## Why this?
 
-**Corrupted build caches send you hunting across Stack Overflow** — a weird build failure and suddenly you need to remember the right incantation: `~/.gradle/caches`, `flutter clean && flutter pub cache repair`, `pod deintegrate`, `rm -rf ~/Library/Developer/Xcode/DerivedData`, `pod cache clean --all`, `rm -rf node_modules`, `cargo clean`, `go clean -modcache`, `find . -name __pycache__ -exec rm -rf {} +`… different path, different flag, same wasted afternoon. Forgotten emulators are worse: a single AVD or simulator easily holds 5–15 GB. `mdev purge` knows all of them, shows everything with sizes in one tree, and supports `--dry-run` so you can see what's about to go.
+**Corrupted build caches send you hunting across Stack Overflow** — a weird build failure and suddenly you need to remember the right incantation: `~/.gradle/caches`, `flutter clean && flutter pub cache repair`, `pod deintegrate`, `rm -rf ~/Library/Developer/Xcode/DerivedData`, `pod cache clean --all`, `rm -rf node_modules`, `cargo clean`, `go clean -modcache`, `find . -name __pycache__ -exec rm -rf {} +`… different path, different flag, same wasted afternoon. Forgotten emulators are worse: a single AVD or simulator easily holds 5–15 GB. `dev purge` knows all of them, shows everything with sizes in one tree, and supports `--dry-run` so you can see what's about to go.
 
 ## Purge
 
-`mdev purge [PATH...]` is the one command to keep a developer machine clean. It runs in four steps:
+`dev purge [PATH...]` is the one command to keep a developer machine clean. It runs in four steps:
 
 1. **Scan** — ten scanners run in parallel and collect candidates with their on-disk size. Project artifacts are looked for under `PATH...` (default: the current directory, recursing up to 6 levels so `~/projects/<group>/<repo>` layouts are found, and into projects too, so monorepo packages, `example/` apps and React Native `ios/`/`android/` are their own projects; a Flutter app's platform dirs are not). Everything else is home-wide. While it runs you see what takes the time: a spinner with the directory count and current folder during project discovery, one live line per category showing the path or command it is on, then a bar while sizes are computed in parallel.
 2. **Select** — a full-screen tree, Category → Group → Item, every row with its size, the header showing *selected of total*. Everything is pre-checked except the **◆ expensive-to-recreate** tier, which is listed and sized but unchecked.
@@ -47,7 +47,7 @@ Paths nested under another listed path are collapsed so one wipe covers the tree
 ### Flags
 
 ```
-mdev purge [PATH...] [-n|--dry-run] [-y|--yes] [--all] [--only <cats>] [--skip <cats>] [--tmp-age <days>] [-v]
+dev purge [PATH...] [-n|--dry-run] [-y|--yes] [--all] [--only <cats>] [--skip <cats>] [--tmp-age <days>] [-v]
 ```
 
 - `-n` prints the whole tree with sizes and default marks, deletes nothing.
@@ -65,7 +65,7 @@ Before any removal every path must be absolute, exist, live under your home, a s
 
 ```sh
 brew tap <user>/tap
-brew install mdev
+brew install dev
 ```
 
 ### From source
@@ -73,21 +73,21 @@ brew install mdev
 Requires Rust. Run `make setup` if you don't have it.
 
 ```sh
-git clone https://github.com/<user>/mdev
-cd mdev
+git clone https://github.com/<user>/dev
+cd dev
 make install
 ```
 
 ## Usage
 
 ```sh
-mdev purge -n                              # dry run — full tree with sizes, nothing deleted
-mdev purge                                 # interactive tree for projects under . + home-wide caches
-mdev purge ~/projects                      # scan all projects under ~/projects
-mdev purge --only emulators                # just pick which AVDs / simulators to delete
-mdev purge --only projects,extras -y       # non-interactive: delete default selection of two categories
-mdev purge --skip docker,xcode             # leave Docker and Xcode alone
-mdev purge --tmp-age 7 --all               # temp entries older than 7 days, globals pre-selected
+dev purge -n                              # dry run — full tree with sizes, nothing deleted
+dev purge                                 # interactive tree for projects under . + home-wide caches
+dev purge ~/projects                      # scan all projects under ~/projects
+dev purge --only emulators                # just pick which AVDs / simulators to delete
+dev purge --only projects,extras -y       # non-interactive: delete default selection of two categories
+dev purge --skip docker,xcode             # leave Docker and Xcode alone
+dev purge --tmp-age 7 --all               # temp entries older than 7 days, globals pre-selected
 ```
 
 ## Requirements
