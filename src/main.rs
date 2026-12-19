@@ -116,6 +116,44 @@ mod tests {
         assert!(doc.contains("use --verbose"), "{doc}");
     }
 
+    fn err(args: &[&str]) -> String {
+        let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let e = Cli::try_parse_from(&argv).err().unwrap();
+        cli_error::render(&e, &argv, &Cli::command())
+    }
+
+    #[test]
+    fn missing_positional_is_named() {
+        let d = err(&["dev", "config", "get"]);
+        assert!(
+            d.contains("missing required argument(s) for `dev config get`: <KEY>"),
+            "{d}"
+        );
+        assert!(!d.contains("valid flags for `dev config get`:  ("), "{d}");
+    }
+
+    #[test]
+    fn extra_positional_is_not_a_flag() {
+        let d = err(&["dev", "config", "get", "k", "extra"]);
+        assert!(d.contains("unexpected argument `extra`"), "{d}");
+    }
+
+    #[test]
+    fn invalid_value_lists_valid_values() {
+        let d = err(&["dev", "agent", "plan", "--fields", "foo"]);
+        assert!(d.contains("valid values"), "{d}");
+        assert!(d.contains("category"), "{d}");
+        let d = err(&["dev", "agent", "hook", "bogus"]);
+        assert!(d.contains("session-start"), "{d}");
+    }
+
+    #[test]
+    fn rename_hint_only_where_it_applies() {
+        assert!(!err(&["dev", "-v", "x"]).contains("renamed"));
+        assert!(!err(&["dev", "agent", "--version"]).contains("renamed"));
+        assert!(err(&["dev", "agent", "--version"]).contains("works only alone"));
+    }
+
     #[test]
     fn version_comes_from_cargo() {
         assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));

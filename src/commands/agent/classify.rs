@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::activity::Activity;
-use crate::commands::purge::candidate::{display_path, Candidate, Category, Target, Tier};
+use crate::commands::purge::candidate::{display_path, Candidate, Category, Freed, Target, Tier};
 use crate::disk::{Level, Volume};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +73,19 @@ pub fn id_of(c: &Candidate) -> String {
 
 fn target_key(t: &Target) -> String {
     match t {
+        // Worktree removals etc.: identity is the path, not the flags
+        // (`--force` changes with status).
+        Target::Action {
+            freed: Freed::Paths(ps),
+            exe,
+            ..
+        } if !ps.is_empty() => format!(
+            "{exe} {}",
+            ps.iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join("|")
+        ),
         Target::Path { path, .. } => path.display().to_string(),
         Target::Paths(ps) => ps
             .iter()
@@ -147,11 +160,11 @@ fn project_of<'a>(path: &Path, projects: &'a [PathBuf]) -> Option<&'a Path> {
 }
 
 /// Global items need a critical disk on their volume and no build anywhere.
-pub fn global_allowed(level: Level, act: &Activity) -> Result<(), String> {
+pub fn global_allowed(level: Level, act: &Activity, projects: &[PathBuf]) -> Result<(), String> {
     if level < Level::Critical {
         return Err("shared cache: agents may clean it only at critical disk level".into());
     }
-    if let Some(b) = act.any_build() {
+    if let Some(b) = act.any_build(projects) {
         return Err(format!("shared cache: a build is running ({b})"));
     }
     Ok(())
@@ -206,7 +219,7 @@ pub fn levels(volumes: &[Volume]) -> HashMap<u64, Level> {
 mod tests {
     use super::*;
     use crate::activity::Proc;
-    use crate::commands::purge::candidate::{Freed, Size};
+    use crate::commands::purge::candidate::Size;
 
     fn cand(cat: Category, path: &str, tier: Tier) -> Candidate {
         Candidate::new(
@@ -234,6 +247,26 @@ mod tests {
         assert_eq!(id_of(&a), id_of(&b));
         assert_eq!(id_of(&a).len(), 8);
         assert!(id_of(&a).chars().all(|c| c.is_ascii_lowercase()));
+        let wt = |force: bool| {
+            let mut args = vec!["-C", "/r", "worktree", "remove"];
+            if force {
+                args.push("--force");
+            }
+            args.push("/r/wt");
+            Candidate::new(
+                Category::Worktrees,
+                "g",
+                "w",
+                Target::action("git", &args, None, Freed::Paths(vec!["/r/wt".into()])),
+                Size::Skipped,
+                Tier::Local,
+            )
+        };
+        assert_eq!(
+            id_of(&wt(false)),
+            id_of(&wt(true)),
+            "status flips keep the id"
+        );
         assert_ne!(
             id_of(&a),
             id_of(&cand(Category::Projects, "/p/target2", Tier::Local))
@@ -299,8 +332,8 @@ mod tests {
 
     #[test]
     fn global_needs_critical_and_no_build() {
-        assert!(global_allowed(Level::Warn, &idle()).is_err());
-        assert!(global_allowed(Level::Critical, &idle()).is_ok());
+        assert!(global_allowed(Level::Warn, &idle(), &[]).is_err());
+        assert!(global_allowed(Level::Critical, &idle(), &[]).is_ok());
         let mut act = idle();
         act.procs.push(Proc {
             pid: 1,
@@ -308,7 +341,7 @@ mod tests {
             cwd: Some("/x".into()),
             ..Proc::default()
         });
-        assert!(global_allowed(Level::Critical, &act)
+        assert!(global_allowed(Level::Critical, &act, &[])
             .unwrap_err()
             .contains("gradle"));
     }

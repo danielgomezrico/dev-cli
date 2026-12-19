@@ -34,7 +34,7 @@ pub enum ConfigCmd {
 }
 
 pub fn run(a: &ConfigArgs) -> i32 {
-    let mut cfg = match Config::load() {
+    let mut cfg = match Config::load_lenient() {
         Ok(c) => c,
         Err(e) => {
             return output::error(

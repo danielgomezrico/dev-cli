@@ -3,6 +3,9 @@
 
 pub mod edit;
 
+/// Changed lines shown per file in `--dry-run`.
+const DIFF_LINES: usize = 25;
+
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
@@ -193,20 +196,30 @@ pub fn run(a: &InstallArgs) -> i32 {
         return output::EXIT_OK;
     }
     if a.dry_run {
-        let diff: Vec<String> = changes
-            .iter()
-            .flat_map(|c| {
-                let mut v = vec![format!("{} ({})", display_path(&c.file, &home), c.action())];
-                v.extend(edit::short_diff(
-                    c.before.as_deref().unwrap_or(""),
-                    c.after.as_deref().unwrap_or(""),
-                ));
-                v
-            })
-            .collect();
+        let mut diff_rows = Vec::new();
+        for c in &changes {
+            let file = display_path(&c.file, &home);
+            let d = edit::short_diff(
+                c.before.as_deref().unwrap_or(""),
+                c.after.as_deref().unwrap_or(""),
+            );
+            let total = d.len();
+            for line in d.into_iter().take(DIFF_LINES) {
+                diff_rows.push(vec![("file", json!(file)), ("line", json!(line))]);
+            }
+            if total > DIFF_LINES {
+                diff_rows.push(vec![
+                    ("file", json!(file)),
+                    (
+                        "line",
+                        json!(format!("… {} more changed lines", total - DIFF_LINES)),
+                    ),
+                ]);
+            }
+        }
         Doc::new()
             .set("changes", rows(&changes))
-            .set("diff", json!(diff))
+            .set("diff", output::table(diff_rows))
             .help(vec![format!(
                 "Run `dev install --agent {}{} --yes` to apply",
                 names(&agents),
@@ -309,7 +322,8 @@ pub fn plan_agent(
     let mut notes = Vec::new();
     let session = format!("{exe} agent hook session-start");
     let enospc = format!("{exe} agent hook enospc");
-    let lines = guide::instructions();
+    let lines_owned = guide::instructions(exe);
+    let lines: Vec<&str> = lines_owned.iter().map(String::as_str).collect();
 
     let mut text_file = |file: PathBuf| -> Result<(), String> {
         let before = read(&file)?;
@@ -320,11 +334,13 @@ pub fn plan_agent(
             edit::upsert_block(&cur, &lines)
         };
         if after != cur {
+            // A file that held only our block goes away on uninstall.
+            let after = (!(uninstall && after.trim().is_empty())).then_some(after);
             changes.push(Change {
                 agent,
                 file,
                 before,
-                after: Some(after),
+                after,
             });
         }
         Ok(())
@@ -359,11 +375,16 @@ pub fn plan_agent(
                 })
         };
         if changed {
+            // hooks.json that held only dev hooks goes away on uninstall.
+            let empty_hooks_file = uninstall
+                && file.file_name().is_some_and(|n| n == "hooks.json")
+                && v.as_object().is_some_and(|o| o.is_empty());
+            let after = (!empty_hooks_file).then(|| edit::to_json(&v));
             changes.push(Change {
                 agent,
                 file,
                 before,
-                after: Some(edit::to_json(&v)),
+                after,
             });
         }
         Ok(())
@@ -382,6 +403,24 @@ pub fn plan_agent(
                 home.join(".codex/hooks.json"),
                 &[("SessionStart", "", &session, "session-start")],
             )?;
+            if uninstall {
+                // Remove config.toml only when it holds nothing but what dev
+                // wrote into a fresh file.
+                let cfg = home.join(".codex/config.toml");
+                let before = read(&cfg)?;
+                let ours = crate::config::ensure_toml_bool("", "features", "hooks")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                if before.as_deref().is_some_and(|b| b.trim() == ours.trim()) {
+                    changes.push(Change {
+                        agent,
+                        file: cfg,
+                        before,
+                        after: None,
+                    });
+                }
+            }
             if !uninstall {
                 let cfg = home.join(".codex/config.toml");
                 let before = read(&cfg)?;
@@ -484,8 +523,8 @@ mod tests {
         assert!(s.starts_with("{\n  \"model\": \"x\""));
         assert_eq!(
             install(h.path(), Agent::Claude, "/new/dev", false),
-            1,
-            "path repair"
+            2,
+            "path repair: hooks and the instructions block"
         );
         assert!(
             std::fs::read_to_string(h.path().join(".claude/settings.json"))
@@ -523,6 +562,32 @@ mod tests {
                 .0
                 .len(),
             0
+        );
+    }
+
+    #[test]
+    fn uninstall_deletes_files_that_held_only_dev() {
+        let h = TempDir::new().unwrap();
+        install(h.path(), Agent::Codex, "dev", false);
+        assert!(h.path().join(".codex/AGENTS.md").exists());
+        install(h.path(), Agent::Codex, "dev", true);
+        assert!(!h.path().join(".codex/AGENTS.md").exists());
+        assert!(!h.path().join(".codex/hooks.json").exists());
+    }
+
+    #[test]
+    fn uninstall_removes_codex_config_it_created() {
+        let h = TempDir::new().unwrap();
+        install(h.path(), Agent::Codex, "dev", false);
+        assert!(h.path().join(".codex/config.toml").exists());
+        install(h.path(), Agent::Codex, "dev", true);
+        assert!(!h.path().join(".codex/config.toml").exists());
+        std::fs::write(h.path().join(".codex/config.toml"), "model = \"o\"\n").unwrap();
+        install(h.path(), Agent::Codex, "dev", false);
+        install(h.path(), Agent::Codex, "dev", true);
+        assert!(
+            h.path().join(".codex/config.toml").exists(),
+            "user config kept"
         );
     }
 

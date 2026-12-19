@@ -7,10 +7,7 @@ use clap::Command;
 use crate::output::{Doc, EXIT_OK, EXIT_USAGE};
 
 /// Flags that changed name: old → new.
-const RENAMED: &[(&str, &str)] = &[
-    ("-v", "--verbose"),
-    ("--version", "-V (only as the sole argument)"),
-];
+const RENAMED: &[(&str, &str, &str)] = &[("dev purge", "-v", "-v was renamed; use --verbose")];
 
 pub fn report(e: clap::Error, argv: &[String]) -> i32 {
     match e.kind() {
@@ -30,27 +27,71 @@ pub fn report(e: clap::Error, argv: &[String]) -> i32 {
 pub fn render(e: &clap::Error, argv: &[String], root: &Command) -> String {
     let (path, cmd) = subcommand_in_play(root, argv);
     let flags = valid_flags(&cmd);
-    let bad = e.get(ContextKind::InvalidArg).and_then(|v| match v {
-        ContextValue::String(s) => Some(s.split_whitespace().next().unwrap_or(s).to_string()),
-        _ => None,
-    });
+    let strings = |k: ContextKind| -> Vec<String> {
+        match e.get(k) {
+            Some(ContextValue::String(s)) => vec![s.clone()],
+            Some(ContextValue::Strings(v)) => v.clone(),
+            _ => Vec::new(),
+        }
+    };
+    let invalid = strings(ContextKind::InvalidArg);
     let mut help: Vec<String> = Vec::new();
-    let msg = match (e.kind(), &bad) {
-        (ErrorKind::UnknownArgument, Some(flag)) => {
-            if let Some((_, new)) = RENAMED.iter().find(|(old, _)| old == flag) {
-                help.push(format!("{flag} was renamed; use {new}"));
+    let msg = match e.kind() {
+        ErrorKind::UnknownArgument => {
+            let token = invalid
+                .first()
+                .map(|s| s.split_whitespace().next().unwrap_or(s).to_string())
+                .unwrap_or_default();
+            if let Some((_, _, hint)) = RENAMED
+                .iter()
+                .find(|(p, old, _)| *p == path && *old == token)
+            {
+                help.push(hint.to_string());
             }
-            format!("unknown flag {flag} for `{path}`")
+            if token == "--version" || token == "-V" {
+                help.push("the version flag works only alone: `dev --version`".into());
+            }
+            if token.starts_with('-') {
+                format!("unknown flag {token} for `{path}`")
+            } else {
+                format!("unexpected argument `{token}` for `{path}`")
+            }
+        }
+        ErrorKind::MissingRequiredArgument => format!(
+            "missing required argument(s) for `{path}`: {}",
+            invalid.join(", ")
+        ),
+        ErrorKind::InvalidValue | ErrorKind::ValueValidation => {
+            let value = strings(ContextKind::InvalidValue).join(", ");
+            let valid = strings(ContextKind::ValidValue);
+            if !valid.is_empty() {
+                help.push(format!(
+                    "valid values for {}: {}",
+                    invalid.join(", "),
+                    valid.join(", ")
+                ));
+            }
+            match e.kind() {
+                ErrorKind::ValueValidation => first_line(e),
+                _ => format!("invalid value `{value}` for {}", invalid.join(", ")),
+            }
+        }
+        ErrorKind::InvalidSubcommand => {
+            let sub = strings(ContextKind::InvalidSubcommand).join(", ");
+            format!("unknown subcommand `{sub}` for `{path}`")
         }
         _ => first_line(e),
     };
-    help.push(format!(
-        "valid flags for `{path}`: {} (--help always allowed)",
-        flags.join(", ")
-    ));
+    if !flags.is_empty() {
+        help.push(format!(
+            "valid flags for `{path}`: {} (--help always allowed)",
+            flags.join(", ")
+        ));
+    }
     let subs: Vec<String> = cmd
         .get_subcommands()
         .map(|s| s.get_name().to_string())
+        .filter(|n| n != "help")
         .collect();
     if !subs.is_empty() {
         help.push(format!("subcommands: {}", subs.join(", ")));

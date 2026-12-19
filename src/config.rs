@@ -182,7 +182,21 @@ impl Config {
         Self::load_from(Self::default_path(), Box::new(|k| std::env::var(k).ok()))
     }
 
+    /// Like `load` but keeps an inconsistent file (critical above warn) so
+    /// `dev config set/unset` can repair it.
+    pub fn load_lenient() -> Result<Self, String> {
+        Self::load_inner(
+            Self::default_path(),
+            Box::new(|k| std::env::var(k).ok()),
+            false,
+        )
+    }
+
     pub fn load_from(path: PathBuf, env: EnvFn) -> Result<Self, String> {
+        Self::load_inner(path, env, true)
+    }
+
+    fn load_inner(path: PathBuf, env: EnvFn, strict: bool) -> Result<Self, String> {
         let doc = match std::fs::read_to_string(&path) {
             Ok(text) => text.parse::<DocumentMut>().map_err(|e| {
                 format!(
@@ -204,6 +218,13 @@ impl Config {
             if let Some(Err(e)) = cfg.file_value(k) {
                 return Err(format!("{}: {}: {e}", cfg.path.display(), k.key));
             }
+            let var = env_name(k.key);
+            if let Some(Err(e)) = (cfg.env)(&var).map(|t| parse_value(k.kind, &t)) {
+                return Err(format!("environment variable {var}: {e}"));
+            }
+        }
+        if strict {
+            validate(&cfg.snapshot()).map_err(|e| format!("{}: {e}", cfg.path.display()))?;
         }
         Ok(cfg)
     }
@@ -424,6 +445,24 @@ mod tests {
         let e = c.set("disk.critical_free", 50 * GB).unwrap_err();
         assert!(e.contains("must not exceed disk.warn_free"), "{e}");
         assert!(c.set("nope.key", 1).is_err());
+    }
+
+    #[test]
+    fn bad_env_and_inconsistent_file_are_errors() {
+        let d = TempDir::new().unwrap();
+        let e = load(&d, &[("DEV_DISK_WARN_FREE", "junk")]).err().unwrap();
+        assert!(e.contains("DEV_DISK_WARN_FREE"), "{e}");
+        std::fs::create_dir_all(d.path().join("dev")).unwrap();
+        std::fs::write(
+            d.path().join("dev/config.toml"),
+            "[disk]\nwarn_pct = \"1%\"\n",
+        )
+        .unwrap();
+        let e = load(&d, &[]).err().unwrap();
+        assert!(
+            e.contains("disk.critical_pct (5%) must not exceed disk.warn_pct (1%)"),
+            "{e}"
+        );
     }
 
     #[test]

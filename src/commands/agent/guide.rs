@@ -13,13 +13,14 @@ pub fn home_hints() -> Vec<String> {
     ]
 }
 
-/// Lines inserted into agent instruction files (≤6 lines).
-pub fn instructions() -> Vec<&'static str> {
+/// Lines inserted into agent instruction files (≤6 lines). `dev` is the
+/// command as the hooks run it (bare name or absolute path).
+pub fn instructions(dev: &str) -> Vec<String> {
     vec![
-        "## Disk space (dev)",
-        "- Disk low, `No space left on device`/ENOSPC, or before big builds: run `dev agent plan`, then `dev agent clean <id>...` (or `dev agent clean --safe`).",
-        "- Never `rm -rf` build dirs, caches or worktrees by hand: `dev` skips anything in use, unpushed, recent or part of another session.",
-        "- Thresholds: `dev config`.",
+        "## Disk space (dev)".to_string(),
+        format!("- Disk low, `No space left on device`/ENOSPC, or before big builds: run `{dev} agent plan`, then `{dev} agent clean <id>...` (or `{dev} agent clean --safe`)."),
+        "- Never `rm -rf` build dirs, caches or worktrees by hand: dev skips anything in use, uncommitted, recent or part of another session.".to_string(),
+        format!("- Thresholds: `{dev} config`."),
     ]
 }
 
@@ -47,7 +48,7 @@ pub fn skill_md() -> String {
     );
     s.push_str("dev agent clean --safe           # fresh scan, delete every safe item\n");
     s.push_str("dev config set disk.warn_free 30GB\n```\n\n## Rules\n\n");
-    for l in instructions().iter().skip(1) {
+    for l in instructions("dev").iter().skip(1) {
         s.push_str(l);
         s.push('\n');
     }
@@ -62,7 +63,8 @@ mod tests {
 
     #[test]
     fn instructions_are_tiny() {
-        assert!(instructions().len() <= 6);
+        assert!(instructions("dev").len() <= 6);
+        assert!(instructions("/x/dev")[1].contains("`/x/dev agent plan`"));
     }
 
     #[test]

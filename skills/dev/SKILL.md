@@ -36,7 +36,7 @@ dev config set disk.warn_free 30GB
 ## Rules
 
 - Disk low, `No space left on device`/ENOSPC, or before big builds: run `dev agent plan`, then `dev agent clean <id>...` (or `dev agent clean --safe`).
-- Never `rm -rf` build dirs, caches or worktrees by hand: `dev` skips anything in use, unpushed, recent or part of another session.
+- Never `rm -rf` build dirs, caches or worktrees by hand: dev skips anything in use, uncommitted, recent or part of another session.
 - Thresholds: `dev config`.
 - `global` items are shared caches (Gradle, Cargo, npm…): agents may delete them only at critical disk level with no build running.
 - Exit codes: 0 done or no-op, 1 nothing could be done, 2 usage error. Errors print `error:` and `help:` on stdout.

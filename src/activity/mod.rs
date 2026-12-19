@@ -88,6 +88,11 @@ const WRITERS: &[(&[&str], &[&str])] = &[
     ),
 ];
 
+/// Runtimes that also host long-lived servers (MCP, LSP, IDE helpers).
+const INTERPRETERS: &[&str] = &[
+    "node", "python", "python3", "ruby", "java", "dart", "deno", "bun",
+];
+
 /// Writes newer than this inside an artifact dir mean a build is running.
 pub const RECENT_WRITE: Duration = Duration::from_secs(10 * 60);
 
@@ -109,6 +114,9 @@ pub struct Activity {
     /// Tail of every recently written agent transcript.
     pub transcripts: Vec<String>,
     pub now: SystemTime,
+    /// Set when the process list could not be read: then everything is in
+    /// use (fail closed).
+    pub blind: Option<String>,
 }
 
 impl Default for Activity {
@@ -119,26 +127,48 @@ impl Default for Activity {
             sessions: Vec::new(),
             transcripts: Vec::new(),
             now: SystemTime::now(),
+            blind: None,
         }
+    }
+}
+
+fn tool_path(candidates: &[&'static str], fallback: &'static str) -> &'static str {
+    candidates
+        .iter()
+        .copied()
+        .find(|p| Path::new(p).is_file())
+        .unwrap_or(fallback)
+}
+
+/// All processes with cwd + open files; `Err` when the list is unusable
+/// (lsof missing, timed out, or our own pid absent from its output).
+pub fn snapshot_procs(runner: &dyn Runner, self_pid: i32) -> Result<Vec<Proc>, String> {
+    let lsof = tool_path(&["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"], "lsof");
+    let out = runner.run_timeout(
+        lsof,
+        &["-n", "-P", "-w", "+c", "0", "-Fpcfn"],
+        None,
+        Duration::from_secs(15),
+    );
+    let procs = parse_lsof(&out.stdout);
+    if procs.iter().any(|p| p.pid == self_pid) {
+        Ok(procs)
+    } else {
+        Err("cannot check running processes (lsof failed or timed out)".to_string())
     }
 }
 
 impl Activity {
     /// Take the snapshot. `self_pid` is `dev`'s pid.
     pub fn capture(runner: &dyn Runner, home: &Path, self_pid: i32) -> Self {
-        let mut procs = parse_lsof(
-            &runner
-                .run_timeout(
-                    "lsof",
-                    &["-n", "-P", "-w", "+c", "0", "-Fpcfn"],
-                    None,
-                    Duration::from_secs(15),
-                )
-                .stdout,
-        );
+        let (mut procs, blind) = match snapshot_procs(runner, self_pid) {
+            Ok(p) => (p, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        let ps = tool_path(&["/bin/ps", "/usr/bin/ps"], "ps");
         let parents = parse_ps(
             &runner
-                .run_timeout("ps", &["-axo", "pid=,ppid="], None, Duration::from_secs(5))
+                .run_timeout(ps, &["-axo", "pid=,ppid="], None, Duration::from_secs(5))
                 .stdout,
         );
         for p in &mut procs {
@@ -156,11 +186,27 @@ impl Activity {
             sessions,
             transcripts,
             now,
+            blind,
         }
+    }
+
+    /// Re-read processes right before a delete (cheap: one lsof).
+    pub fn refresh_procs(&mut self, runner: &dyn Runner, self_pid: i32) {
+        match snapshot_procs(runner, self_pid) {
+            Ok(p) => {
+                self.procs = p;
+                self.blind = None;
+            }
+            Err(e) => self.blind = Some(e),
+        }
+        self.now = SystemTime::now();
     }
 
     /// Why `path` is in use right now, if it is.
     pub fn in_use(&self, path: &Path) -> Option<String> {
+        if let Some(b) = &self.blind {
+            return Some(b.clone());
+        }
         for p in &self.procs {
             if p.cwd.as_deref().is_some_and(|c| c.starts_with(path)) {
                 return Some(format!("in use: {} pid {} works inside", p.comm, p.pid));
@@ -192,19 +238,33 @@ impl Activity {
             return Some(format!("build running: {} pid {}", p.comm, p.pid));
         }
         if let Some(a) = artifact {
-            if recently_written(a, self.now, RECENT_WRITE) {
-                return Some("written in the last 10 min (build likely running)".to_string());
+            if let Some(why) = recently_written(a, self.now, RECENT_WRITE) {
+                return Some(why.to_string());
             }
         }
         None
     }
 
-    /// Any build tool running anywhere (gates shared global caches).
-    pub fn any_build(&self) -> Option<String> {
+    /// A build running (gates shared caches): a dedicated build tool
+    /// anywhere, a Gradle daemon, or an interpreter (node, python…) working
+    /// inside one of `projects`. Long-lived servers elsewhere don't count.
+    pub fn any_build(&self, projects: &[PathBuf]) -> Option<String> {
+        if let Some(b) = &self.blind {
+            return Some(b.clone());
+        }
         self.procs
             .iter()
             .find(|p| {
-                is_build_tool(&p.comm) && p.cwd.as_deref().is_some_and(|c| c != Path::new("/"))
+                let Some(cwd) = p.cwd.as_deref() else {
+                    return false;
+                };
+                let t = tool_name(&p.comm);
+                if INTERPRETERS.contains(&t) {
+                    projects.iter().any(|r| cwd.starts_with(r))
+                        || (t == "java" && cwd.components().any(|c| c.as_os_str() == ".gradle"))
+                } else {
+                    is_build_tool(&p.comm)
+                }
             })
             .map(|p| format!("{} pid {}", p.comm, p.pid))
     }
@@ -323,16 +383,17 @@ fn ancestor_cwds(procs: &[Proc], parents: &HashMap<i32, i32>, self_pid: i32) -> 
 
 /// `dir` or any entry up to two levels below it modified within `window`.
 /// Bounded: stops after 5000 entries.
-pub fn recently_written(dir: &Path, now: SystemTime, window: Duration) -> bool {
+pub fn recently_written(dir: &Path, now: SystemTime, window: Duration) -> Option<&'static str> {
+    const WRITTEN: &str = "written in the last 10 min (build likely running)";
     let fresh = |p: &Path| {
         std::fs::symlink_metadata(p)
             .and_then(|m| m.modified())
             .is_ok_and(|t| now.duration_since(t).map(|d| d < window).unwrap_or(true))
     };
     if fresh(dir) {
-        return true;
+        return Some(WRITTEN);
     }
-    let mut budget = 5000usize;
+    let mut budget = WRITE_SCAN_BUDGET;
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
     while let Some((d, depth)) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&d) else {
@@ -340,20 +401,24 @@ pub fn recently_written(dir: &Path, now: SystemTime, window: Duration) -> bool {
         };
         for e in entries.flatten() {
             if budget == 0 {
-                return false;
+                // Unchecked entries could be fresh: fail closed.
+                return Some("too many files to check for recent writes");
             }
             budget -= 1;
             let p = e.path();
             if fresh(&p) {
-                return true;
+                return Some(WRITTEN);
             }
             if depth < 1 && e.file_type().is_ok_and(|t| t.is_dir()) {
                 stack.push((p, depth + 1));
             }
         }
     }
-    false
+    None
 }
+
+/// Entries `recently_written` may stat before giving up (and blocking).
+const WRITE_SCAN_BUDGET: usize = 50_000;
 
 #[cfg(test)]
 mod tests {
@@ -409,7 +474,29 @@ mod tests {
             .unwrap()
             .contains("cargo"));
         assert!(a.build_running(Path::new("/Users/me/repo"), None).is_none());
-        assert!(a.any_build().is_some());
+        assert!(
+            a.any_build(&[]).unwrap().contains("cargo"),
+            "cargo counts anywhere"
+        );
+        let mut b = Activity::default();
+        b.procs.push(Proc {
+            pid: 5,
+            comm: "node".into(),
+            cwd: Some("/Users/me/mcp".into()),
+            ..Proc::default()
+        });
+        assert!(
+            b.any_build(&[PathBuf::from("/Users/me/proj")]).is_none(),
+            "MCP server elsewhere"
+        );
+        assert!(b.any_build(&[PathBuf::from("/Users/me/mcp")]).is_some());
+        b.procs[0] = Proc {
+            pid: 6,
+            comm: "java".into(),
+            cwd: Some("/Users/me/.gradle/daemon/8.5".into()),
+            ..Proc::default()
+        };
+        assert!(b.any_build(&[]).unwrap().contains("java"), "gradle daemon");
     }
 
     #[test]
@@ -458,9 +545,54 @@ mod tests {
     fn recent_writes_detected() {
         let d = tempfile::TempDir::new().unwrap();
         std::fs::create_dir_all(d.path().join("debug/deps")).unwrap();
-        assert!(recently_written(d.path(), SystemTime::now(), RECENT_WRITE));
+        assert!(recently_written(d.path(), SystemTime::now(), RECENT_WRITE).is_some());
         let later = SystemTime::now() + Duration::from_secs(3600);
-        assert!(!recently_written(d.path(), later, RECENT_WRITE));
+        assert!(recently_written(d.path(), later, RECENT_WRITE).is_none());
+    }
+
+    #[test]
+    fn too_many_entries_fails_closed() {
+        let d = tempfile::TempDir::new().unwrap();
+        for i in 0..(WRITE_SCAN_BUDGET / 1000 + 1) {
+            let sub = d.path().join(format!("s{i}"));
+            std::fs::create_dir(&sub).unwrap();
+            for j in 0..1000 {
+                std::fs::File::create(sub.join(j.to_string())).unwrap();
+            }
+        }
+        let later = SystemTime::now() + Duration::from_secs(3600);
+        assert_eq!(
+            recently_written(d.path(), later, RECENT_WRITE),
+            Some("too many files to check for recent writes")
+        );
+    }
+
+    #[test]
+    fn lsof_failure_blocks_everything() {
+        use crate::commands::purge::scan::test_support::FakeRunner;
+        let r = FakeRunner::new(&[]);
+        let a = Activity::capture(&r, Path::new("/nonexistent-home"), 4242);
+        assert!(a.blind.is_some());
+        assert!(a
+            .in_use(Path::new("/any/path"))
+            .unwrap()
+            .contains("cannot check"));
+        assert!(a.any_build(&[]).is_some());
+    }
+
+    #[test]
+    fn lsof_output_without_own_pid_is_unusable() {
+        use crate::commands::purge::scan::test_support::FakeRunner;
+        use crate::runner::RunResult;
+        let r = FakeRunner::new(&[]).respond_if(
+            "/usr/sbin/lsof",
+            "-Fpcfn",
+            RunResult::success(LSOF.into()),
+        );
+        assert!(snapshot_procs(&r, 4242).is_err());
+        let ok = format!("{LSOF}p4242\ncdev\n");
+        let r = FakeRunner::new(&[]).respond_if("/usr/sbin/lsof", "-Fpcfn", RunResult::success(ok));
+        assert_eq!(snapshot_procs(&r, 4242).unwrap().len(), 4);
     }
 
     #[test]

@@ -76,24 +76,50 @@ const PATTERNS: &[&str] = &[
     "disk full",
 ];
 
-/// JSON hook answer when the tool output mentions a full disk.
+/// JSON hook answer when the tool output shows a full disk.
+/// PostToolUseFailure: the `error` text. PostToolUse (command exited 0):
+/// only its stderr, and only when a watched volume really is low — so
+/// `grep ENOSPC src/` never cries wolf.
 pub fn enospc_response(input: &str) -> Option<String> {
+    enospc_response_with(input, &low_disk)
+}
+
+fn low_disk() -> bool {
+    crate::config::Config::load()
+        .map(|cfg| super::worst(&super::watched_volumes(&cfg, &[])) > Level::Ok)
+        .unwrap_or(true)
+}
+
+fn mentions_full(text: &str) -> bool {
+    let t = text.to_lowercase();
+    PATTERNS.iter().any(|p| t.contains(p))
+}
+
+pub fn enospc_response_with(input: &str, low: &dyn Fn() -> bool) -> Option<String> {
     let v: Value = serde_json::from_str(input).ok()?;
     let event = v
         .get("hook_event_name")
         .and_then(Value::as_str)
         .unwrap_or("PostToolUse");
-    let text = [v.get("error"), v.get("tool_response")]
-        .into_iter()
-        .flatten()
-        .map(|x| match x {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        .to_lowercase();
-    if !PATTERNS.iter().any(|p| text.contains(p)) {
+    let hit = if event == "PostToolUseFailure" {
+        let err = match v.get("error") {
+            Some(Value::String(s)) => s.clone(),
+            Some(other) => other.to_string(),
+            None => String::new(),
+        };
+        mentions_full(&err)
+    } else {
+        let stderr = match v.get("tool_response") {
+            Some(Value::Object(m)) => m
+                .get("stderr")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            _ => String::new(),
+        };
+        mentions_full(&stderr) && low()
+    };
+    if !hit {
         return None;
     }
     Some(
@@ -126,9 +152,19 @@ mod tests {
     }
 
     #[test]
-    fn post_tool_use_response_object_is_searched() {
-        let out = enospc_response(r#"{"hook_event_name":"PostToolUse","tool_response":{"stdout":"","stderr":"npm ERR! code ENOSPC"}}"#).unwrap();
+    fn post_tool_use_needs_stderr_and_low_disk() {
+        let input = r#"{"hook_event_name":"PostToolUse","tool_response":{"stdout":"","stderr":"npm ERR! code ENOSPC"}}"#;
+        let out = enospc_response_with(input, &|| true).unwrap();
         assert!(out.contains("\"hookEventName\":\"PostToolUse\""));
+        assert!(
+            enospc_response_with(input, &|| false).is_none(),
+            "disk fine: no false alarm"
+        );
+        let grep = r#"{"hook_event_name":"PostToolUse","tool_response":{"stdout":"src/a.rs: ENOSPC","stderr":""}}"#;
+        assert!(
+            enospc_response_with(grep, &|| true).is_none(),
+            "stdout matches are ignored"
+        );
     }
 
     #[test]

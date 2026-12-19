@@ -5,50 +5,113 @@ use std::time::{Duration, SystemTime};
 
 use crate::runner::Runner;
 
-/// Ignored paths that are rebuildable artifacts, not work.
+/// Ignored dirs a tool fully manages: rebuildable, never hand-made.
+const TOOL_OWNED: &[&str] = &[
+    "node_modules",
+    "target",
+    ".dart_tool",
+    "Pods",
+    "DerivedData",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".gradle",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    "coverage",
+    "htmlcov",
+    ".nyc_output",
+    ".bundle",
+    ".kotlin",
+    ".cxx",
+    ".expo",
+];
+
+/// Ignored path under `root` that is rebuildable output, not work. Dirs
+/// people also use by hand (`build`, `dist`, `vendor`…) must hold no git
+/// repo (a nested clone with local commits is work).
+fn is_artifact_at(root: &Path, rel: &str) -> bool {
+    if !is_artifact(rel) {
+        return false;
+    }
+    let first = rel.trim_end_matches('/').split('/').next().unwrap_or("");
+    TOOL_OWNED.contains(&first) || !holds_repo(&root.join(rel.trim_end_matches('/')))
+}
+
+/// A `.git` anywhere below `dir` (bounded; too big to check = yes).
+fn holds_repo(dir: &Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    let mut budget = 20_000usize;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            if budget == 0 {
+                return true;
+            }
+            budget -= 1;
+            if e.file_name() == ".git" {
+                return true;
+            }
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(e.path());
+            }
+        }
+    }
+    false
+}
+
+/// Ignored paths that are rebuildable artifacts, not work (name only).
 fn is_artifact(rel: &str) -> bool {
     let first = rel.trim_end_matches('/').split('/').next().unwrap_or("");
-    matches!(
-        first,
-        "node_modules"
-            | "target"
-            | "build"
-            | "dist"
-            | "out"
-            | ".dart_tool"
-            | "Pods"
-            | "DerivedData"
-            | ".venv"
-            | "venv"
-            | "__pycache__"
-            | ".gradle"
-            | ".next"
-            | ".nuxt"
-            | ".turbo"
-            | ".cache"
-            | ".pytest_cache"
-            | ".mypy_cache"
-            | ".ruff_cache"
-            | ".tox"
-            | "coverage"
-            | "htmlcov"
-            | ".nyc_output"
-            | "vendor"
-            | ".bundle"
-            | "tmp"
-            | "log"
-            | ".DS_Store"
-            | ".idea"
-            | ".kotlin"
-            | ".cxx"
-            | ".expo"
-    ) || rel.ends_with(".log")
+    TOOL_OWNED.contains(&first)
+        || matches!(
+            first,
+            "build"
+                | "dist"
+                | ".dart_tool"
+                | "Pods"
+                | "DerivedData"
+                | ".venv"
+                | "venv"
+                | "__pycache__"
+                | ".gradle"
+                | ".next"
+                | ".nuxt"
+                | ".turbo"
+                | ".cache"
+                | ".pytest_cache"
+                | ".mypy_cache"
+                | ".ruff_cache"
+                | ".tox"
+                | "coverage"
+                | "htmlcov"
+                | ".nyc_output"
+                | "vendor"
+                | ".bundle"
+                | ".DS_Store"
+                | ".idea"
+                | ".kotlin"
+                | ".cxx"
+                | ".expo"
+        )
+        || rel.ends_with(".log")
         || rel.ends_with("/__pycache__/")
         || rel.ends_with(".pyc")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WtState {
+    /// Full ref (`refs/heads/feat`), never an ambiguous short name.
     pub branch: Option<String>,
     /// Why agents must not remove it; empty = safe.
     pub reasons: Vec<String>,
@@ -106,7 +169,7 @@ pub fn inspect(
         match code {
             "??" => untracked = true,
             "!!" => {
-                if !is_artifact(rel) {
+                if !is_artifact_at(wt, rel) {
                     extra.push(rel.to_string());
                 }
             }
@@ -126,7 +189,17 @@ pub fn inspect(
     }
     st.dirty = changed || untracked || !extra.is_empty();
 
-    let head = git(&["symbolic-ref", "-q", "--short", "HEAD"]);
+    // Submodule objects live in <gitdir>/modules: removal would lose them
+    // (git itself refuses such removals).
+    let has_modules = gitdir
+        .as_ref()
+        .and_then(|g| std::fs::read_dir(g.join("modules")).ok())
+        .is_some_and(|mut r| r.next().is_some());
+    if wt.join(".gitmodules").exists() || has_modules {
+        st.reasons.push("contains submodules".to_string());
+    }
+
+    let head = git(&["symbolic-ref", "-q", "HEAD"]);
     if head.is_success() {
         st.branch = Some(head.stdout.trim().to_string());
     } else if head.exit_code == 1 {
@@ -154,8 +227,12 @@ pub fn inspect(
         st.reasons.push("git stash list failed".to_string());
     } else {
         for line in stash.stdout.lines().filter(|l| !l.trim().is_empty()) {
+            let short = st
+                .branch
+                .as_deref()
+                .map(|b| b.strip_prefix("refs/heads/").unwrap_or(b));
             match stash_branch(line) {
-                Some(b) if Some(b) == st.branch.as_deref() => {
+                Some(b) if Some(b) == short => {
                     st.reasons.push(format!("stash on branch {b}"));
                     break;
                 }
@@ -178,6 +255,69 @@ pub fn stash_branch(subject: &str) -> Option<&str> {
         .or_else(|| subject.strip_prefix("On "))?;
     let b = rest.split(':').next()?.trim();
     (!b.is_empty() && b != "(no branch)").then_some(b)
+}
+
+/// Confirm `wt` is still a linked worktree of the repo at `root` (not a
+/// clone or a stranger that took its path). Returns its admin dir
+/// (`<common git dir>/worktrees/<name>`).
+pub fn verify_linked(runner: &dyn Runner, root: &Path, wt: &Path) -> Result<PathBuf, String> {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let not_linked = || {
+        format!(
+            "{} is no longer a linked worktree of {}",
+            wt.display(),
+            root.display()
+        )
+    };
+    let admin = gitdir_of(wt).ok_or_else(not_linked)?;
+    let r = root.to_string_lossy();
+    let common = runner.run(
+        "git",
+        &[
+            "--no-optional-locks",
+            "-C",
+            &r,
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ],
+        None,
+    );
+    if !common.is_success() {
+        return Err("git rev-parse failed".into());
+    }
+    let admin = canon(&admin);
+    if admin.parent()
+        != Some(canon(&PathBuf::from(common.stdout.trim()).join("worktrees")).as_path())
+    {
+        return Err(not_linked());
+    }
+    let list = runner.run(
+        "git",
+        &[
+            "--no-optional-locks",
+            "-C",
+            &r,
+            "worktree",
+            "list",
+            "--porcelain",
+        ],
+        None,
+    );
+    if !list.is_success() {
+        return Err("git worktree list failed".into());
+    }
+    let want = canon(wt);
+    let listed = list
+        .stdout
+        .lines()
+        .filter_map(|l| l.strip_prefix("worktree "))
+        .any(|p| canon(Path::new(p)) == want);
+    if listed {
+        Ok(admin)
+    } else {
+        Err(not_linked())
+    }
 }
 
 pub fn gitdir_of(wt: &Path) -> Option<PathBuf> {
@@ -208,7 +348,7 @@ pub fn only_artifacts(dir: &Path) -> bool {
     };
     entries.flatten().all(|e| {
         let name = e.file_name().to_string_lossy().into_owned();
-        name == ".git" || is_artifact(&name)
+        name == ".git" || is_artifact_at(dir, &name)
     })
 }
 
@@ -230,7 +370,11 @@ mod tests {
                 "status",
                 RunResult::success("!! target/\n!! node_modules/\n".into()),
             )
-            .respond_if("git", "symbolic-ref", RunResult::success("feat\n".into()))
+            .respond_if(
+                "git",
+                "symbolic-ref",
+                RunResult::success("refs/heads/feat\n".into()),
+            )
             .respond_if(
                 "git",
                 "stash",
@@ -242,7 +386,7 @@ mod tests {
     fn clean_worktree_with_branch_is_safe() {
         let st = inspect(&clean_runner(), Path::new("/r/wt"), false, DAY, later());
         assert!(st.safe(), "{:?}", st.reasons);
-        assert_eq!(st.branch.as_deref(), Some("feat"));
+        assert_eq!(st.branch.as_deref(), Some("refs/heads/feat"));
         assert!(!st.dirty);
     }
 
@@ -261,7 +405,11 @@ mod tests {
                 "status",
                 RunResult::success(" M a.rs\n?? new.rs\n!! .env\n!! target/\n".into()),
             )
-            .respond_if("git", "symbolic-ref", RunResult::success("feat\n".into()))
+            .respond_if(
+                "git",
+                "symbolic-ref",
+                RunResult::success("refs/heads/feat\n".into()),
+            )
             .respond_if("git", "stash", RunResult::success(String::new()));
         let st = inspect(&r, Path::new("/r/wt"), false, DAY, later());
         assert_eq!(
@@ -303,7 +451,11 @@ mod tests {
     fn stash_on_branch_or_untraceable_blocks() {
         let r = FakeRunner::new(&["git"])
             .respond_if("git", "status", RunResult::success(String::new()))
-            .respond_if("git", "symbolic-ref", RunResult::success("feat\n".into()))
+            .respond_if(
+                "git",
+                "symbolic-ref",
+                RunResult::success("refs/heads/feat\n".into()),
+            )
             .respond_if("git", "stash", RunResult::success("On feat: wip\n".into()));
         let st = inspect(&r, Path::new("/r/wt"), false, DAY, later());
         assert_eq!(st.reasons, vec!["stash on branch feat"]);
@@ -330,6 +482,42 @@ mod tests {
         let st = inspect(&r, &wt, false, DAY, SystemTime::now());
         assert_eq!(st.reasons, vec!["active in the last 24h"]);
         assert!(r.calls().iter().all(|c| c[1] == "--no-optional-locks"));
+    }
+
+    #[test]
+    fn submodules_block() {
+        let d = tempfile::TempDir::new().unwrap();
+        std::fs::write(d.path().join(".gitmodules"), "[submodule \"s\"]").unwrap();
+        let st = inspect(
+            &clean_runner(),
+            d.path(),
+            false,
+            Duration::from_secs(3600),
+            later(),
+        );
+        assert!(
+            st.reasons.contains(&"contains submodules".to_string()),
+            "{st:?}"
+        );
+    }
+
+    #[test]
+    fn nested_repo_in_ignored_dir_blocks() {
+        let d = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(d.path().join("build/scratch/.git")).unwrap();
+        std::fs::create_dir_all(d.path().join("tmp")).unwrap();
+        assert!(!is_artifact_at(d.path(), "build/"));
+        assert!(!is_artifact_at(d.path(), "tmp/"), "tmp/ may be hand-made");
+        std::fs::create_dir_all(d.path().join("dist/x")).unwrap();
+        assert!(is_artifact_at(d.path(), "dist/"));
+        std::fs::create_dir_all(d.path().join("node_modules/pkg/.git")).unwrap();
+        assert!(
+            is_artifact_at(d.path(), "node_modules/"),
+            "tool-owned: no walk"
+        );
+        let o = d.path().join("orphan");
+        std::fs::create_dir_all(o.join("vendor/lib/.git")).unwrap();
+        assert!(!only_artifacts(&o));
     }
 
     #[test]

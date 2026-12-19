@@ -92,7 +92,10 @@ pub fn load_config(warn: Option<u64>, critical: Option<u64>) -> Result<Config, i
     let mut cfg = Config::load().map_err(|e| {
         output::error(
             &e,
-            vec!["Fix or delete the file, or run `dev config unset <key>`".into()],
+            vec![format!(
+                "Fix that value, or delete {} to go back to defaults",
+                Config::default_path().display()
+            )],
             output::EXIT_ERROR,
         )
     })?;
@@ -156,7 +159,7 @@ pub fn status(a: &StatusArgs, identify: bool) -> i32 {
     doc.put("disk", disk_table(&vols, &home));
     let mut hints = guide::home_hints();
     if worst(&vols) == Level::Ok {
-        hints.retain(|h| !h.contains("clean"));
+        hints.retain(|h| !h.contains("agent clean"));
     }
     doc.help(hints).print();
     output::EXIT_OK

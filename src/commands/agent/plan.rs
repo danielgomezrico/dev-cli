@@ -116,6 +116,13 @@ pub fn build(
 }
 
 pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
+    if let Some(missing) = a.paths.iter().find(|p| !p.exists()) {
+        return output::error(
+            &format!("path does not exist: {}", missing.display()),
+            vec!["dev agent plan [<existing dir>...]".into()],
+            output::EXIT_USAGE,
+        );
+    }
     let cfg = match super::load_config(a.warn, a.critical) {
         Ok(c) => c,
         Err(code) => return code,
@@ -162,7 +169,7 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         .count();
     let matching: Vec<&Item> = plan.items.iter().filter(|i| keep(&i.status)).collect();
     let shown: Vec<&Item> = matching.iter().take(limit).copied().collect();
-    let mut cut_paths = false;
+    let mut longest_cut = 0usize;
     let vol_name: HashMap<u64, String> = vols
         .iter()
         .map(|v| (v.device, display_path(&v.mount, &home)))
@@ -178,12 +185,15 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
                     Field::Size => ("size", json!(size_text(i.candidate.size))),
                     Field::Path => {
                         let p = classify::shown_path(&i.candidate, &home);
+                        let p_len = p.chars().count();
                         let (t, cut) = if a.full {
                             (p, false)
                         } else {
                             output::truncate_middle(&p, PATH_MAX)
                         };
-                        cut_paths |= cut;
+                        if cut {
+                            longest_cut = longest_cut.max(p_len);
+                        }
                         ("path", json!(t))
                     }
                     Field::Status => ("status", json!(i.status.text())),
@@ -206,8 +216,13 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
 
     let roots: Vec<String> = plan.roots.iter().map(|r| display_path(r, &home)).collect();
     let carry = carry_flags(a);
+    let status = if a.status.is_empty() {
+        String::new()
+    } else {
+        format!(" --status {}", filter_text(&wanted).replace('/', ","))
+    };
     let mut doc = Doc::new()
-        .set("roots", json!(roots.join(", ")))
+        .set("roots", json!(roots))
         .set("disk", super::disk_table(&vols, &home))
         .set(
             "count",
@@ -218,14 +233,8 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
                 filter_text(&wanted)
             )),
         )
-        .set(
-            "reclaimable",
-            json!(format!(
-                "safe {}, global {}",
-                compact_size(sum("safe")),
-                compact_size(sum("global"))
-            )),
-        )
+        .set("safe_total", json!(compact_size(sum("safe"))))
+        .set("global_total", json!(compact_size(sum("global"))))
         .set("blocked", json!(blocked));
     if shown.is_empty() {
         doc.put(
@@ -252,18 +261,21 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
             "Run `dev agent clean <id>...` to delete chosen ids (each is re-checked first)"
                 .to_string(),
         );
-        help.push("Run `dev agent clean --safe` to delete every safe item".to_string());
+        help.push(format!(
+            "Run `dev agent clean --safe{}` to delete every safe item in this scope",
+            safe_scope(a)
+        ));
     }
     if matching.len() > shown.len() {
         help.push(format!(
-            "Run `dev agent plan{carry} --limit {}` for all {}",
+            "Run `dev agent plan{carry}{status} --limit {}` for all {}",
             matching.len(),
             matching.len()
         ));
     }
-    if cut_paths {
+    if longest_cut > 0 {
         help.push(format!(
-            "Run `dev agent plan{carry} --full` for complete paths"
+            "Paths shortened to {PATH_MAX} chars (longest {longest_cut}); run `dev agent plan{carry}{status} --full` for complete paths"
         ));
     }
     if shown.iter().any(|i| i.status == Status::Global)
@@ -307,6 +319,35 @@ fn carry_flags(a: &PlanArgs) -> String {
     let mut s = String::new();
     for p in &a.paths {
         s.push_str(&format!(" {}", p.display()));
+    }
+    if !a.only.is_empty() {
+        s.push_str(&format!(
+            " --only {}",
+            a.only
+                .iter()
+                .map(|c| c.slug())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+    }
+    if !a.skip.is_empty() {
+        s.push_str(&format!(
+            " --skip {}",
+            a.skip
+                .iter()
+                .map(|c| c.slug())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+    }
+    s
+}
+
+/// Scope of `dev agent clean --safe` matching this plan.
+fn safe_scope(a: &PlanArgs) -> String {
+    let mut s = String::new();
+    for p in &a.paths {
+        s.push_str(&format!(" --path {}", p.display()));
     }
     if !a.only.is_empty() {
         s.push_str(&format!(
