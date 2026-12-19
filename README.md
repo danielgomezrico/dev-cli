@@ -1,100 +1,272 @@
-# dev
-
-Rust CLI that finds everything eating a developer's disk — project build artifacts (Flutter, Android, iOS, Node, Rust, Go, Ruby/Rails, Python), stale git worktrees, temp dirs, logs, Xcode leftovers, Android AVDs and iOS simulators, package-manager caches, Docker — shows it all in one tree with sizes, and deletes what you keep selected in parallel.
-
-## Why this?
-
-**Corrupted build caches send you hunting across Stack Overflow** — a weird build failure and suddenly you need to remember the right incantation: `~/.gradle/caches`, `flutter clean && flutter pub cache repair`, `pod deintegrate`, `rm -rf ~/Library/Developer/Xcode/DerivedData`, `pod cache clean --all`, `rm -rf node_modules`, `cargo clean`, `go clean -modcache`, `find . -name __pycache__ -exec rm -rf {} +`… different path, different flag, same wasted afternoon. Forgotten emulators are worse: a single AVD or simulator easily holds 5–15 GB. `dev purge` knows all of them, shows everything with sizes in one tree, and supports `--dry-run` so you can see what's about to go.
-
-## Purge
-
-`dev purge [PATH...]` is the one command to keep a developer machine clean. It runs in four steps:
-
-1. **Scan** — ten scanners run in parallel and collect candidates with their on-disk size. Project artifacts are looked for under `PATH...` (default: the current directory, recursing up to 6 levels so `~/projects/<group>/<repo>` layouts are found, and into projects too, so monorepo packages, `example/` apps and React Native `ios/`/`android/` are their own projects; a Flutter app's platform dirs are not). Everything else is home-wide. While it runs you see what takes the time: a spinner with the directory count and current folder during project discovery, one live line per category showing the path or command it is on, then a bar while sizes are computed in parallel.
-2. **Select** — a full-screen tree, Category → Group → Item, every row with its size, the header showing *selected of total*. Everything is pre-checked except the **◆ expensive-to-recreate** tier, which is listed and sized but unchecked.
-3. **Delete** — the selection is removed in parallel (a progress bar shows progress); command-backed items (`git worktree remove`, `go clean -modcache`, `pnpm store prune`, `xcrun simctl delete <udid>`, `xcrun simctl runtime delete <id>`, `docker … prune`) run one after another.
-4. **Report** — per-category counts and bytes freed (docker prunes report what docker says it reclaimed), a total, and any failures. Exit code is 1 when something failed.
-
-### Keys
-
-| Key | Action |
-|---|---|
-| `↑` `↓` (`j` `k`) | move |
-| `Space` | toggle the node **and everything below it** — toggle a whole category or group in one keystroke; parents show `[-]` when partially selected |
-| `←` `→` (`h` `l`) | collapse / expand |
-| `a` / `n` | select all / none |
-| `/` | filter by name or path (`Enter` keeps the filter, `Esc` clears it) |
-| `Enter` | delete the selection |
-| `q` / `Esc` | abort — nothing is deleted |
-
-### What is scanned
-
-| Category | Items | Default |
-|---|---|---|
-| Projects | per detected project: Flutter `build/ .dart_tool/ ios/Pods android/build …`, Android `build/ app/build .gradle`, iOS `Pods/ build/`, Node `node_modules/ .next/ dist/ …`, Rust `target/`, Go `bin/` (only when git-ignored), Ruby `vendor/bundle .bundle` (+ Rails `tmp/cache`, `log/*.log`), Python `__pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .coverage htmlcov` (+ Django `staticfiles`) | checked; `.venv/ venv/ env/` ◆ |
-| Extras | per project: JVM heap dumps / crash logs, core dumps, `npm-debug.log*`, editor backups, `.DS_Store`, `Thumbs.db`, linter caches, `.nyc_output/` | checked |
-| Git worktrees | linked worktrees from `git worktree list` (removed with `git worktree remove --force`) and orphaned checkouts (gitdir gone) in convention folders (`.worktree/`, `worktrees/*`, `.claude/worktrees/*`, `.agents/wt/*`); a folder holding a registered worktree is never listed | checked; locked or with uncommitted changes ◆ |
-| Temp dirs | entries directly under `/tmp`, `/var/tmp`, `$TMPDIR` owned by you with nothing modified within 2 levels for `--tmp-age` days (default 3), plus zombie worktree checkouts anywhere below them (not when the repo's `/Volumes/*` disk is unmounted). Sockets, FIFOs, symlinks, `com.apple.*`, lock files and live worktrees are never listed | checked |
-| Logs | each folder under `~/Library/Logs`, `~/.npm/_logs` | checked |
-| Xcode (macOS) | `DerivedData/*`, `Archives/*`, `iOS/watchOS/tvOS DeviceSupport/*`, Xcode caches, `CoreSimulator/Caches`; **simulator runtimes** from `xcrun simctl runtime list` (labelled with device count and last use, deleted with `xcrun simctl runtime delete <id>`; runtimes with a booted device are not listed) | checked; Archives, the 2 newest DeviceSupport versions, simulator runtimes and DerivedData while Xcode/xcodebuild runs ◆ |
-| Android SDK | `~/.android/cache`, `~/.android/build-cache`, `~/.gradle/daemon`, stale `*.lock` files in AVDs (only when no emulator runs); in the SDK (`$ANDROID_HOME`, `$ANDROID_SDK_ROOT`, else the Android Studio default, only under home) every `system-images/<api>` (labelled with the AVDs using it; used ones hidden while an emulator runs) and every NDK | checked; `~/.gradle/daemon` while a Gradle daemon runs, system images and NDKs ◆ |
-| Emulators | **Android emulators**: every AVD in `$ANDROID_AVD_HOME` (else `$ANDROID_EMULATOR_HOME/avd`, `$ANDROID_USER_HOME/avd`, `~/.android/avd`), labelled `name (target)`; deleting removes the `.avd` dir and its `.ini`; `.avd` dirs without an `.ini` are listed as orphaned. **iOS simulators**: every device under `~/Library/Developer/CoreSimulator/Devices`, labelled `name (runtime)` from its `device.plist`; deleted with `xcrun simctl delete <udid>` when `simctl` works (marked `unavailable` when its runtime is gone), else its directory is removed; unreadable devices are listed as orphaned. Running AVDs and booted simulators are never listed. Always sized | all ◆ |
-| Package caches | `~/.npm`, `~/.pnpm-store`, the pnpm home store, Yarn, Bun, `pnpm store prune` for each active store (resolved from home and each scan root), `~/.pub-cache`, Flutter SDK `bin/cache` (active, FVM and asdf versions), `~/.dartServer`, `~/.cargo/registry`, `~/.cargo/git/db`, `~/.gradle/caches`, `~/.gradle/wrapper/dists`, `~/.gradle/jdks`, `~/.kotlin`, `~/.m2/repository`, SwiftPM cache, Playwright and Cypress browsers, Hugging Face hub and xet caches (`$HF_HOME`, `$HF_HUB_CACHE`), Go build cache + `go clean -modcache`, pip, poetry, uv, pipenv, bundler, gem, CocoaPods, Homebrew | checked: `~/.dartServer` unless a Dart analysis server runs; the rest ◆ |
-| Docker | `docker builder prune -f` (build cache), `docker container prune -f` (stopped containers) and `docker image prune -af` (all unused images), sized from `docker system df`; when the daemon does not answer, a warning says so (with the Docker Desktop disk image size) | build cache checked; containers, images ◆ |
-
-Paths nested under another listed path are collapsed so one wipe covers the tree. Scan roots nested under another root are dropped; a git repo root that is itself a project (Cargo workspace, plugin + `example/`) is scanned along with its sub-projects. Scan-time tool calls (`git`, `xcrun`, `docker`, `go`…) give up after 10 s.
-
-### Flags
-
 ```
-dev purge [PATH...] [-n|--dry-run] [-y|--yes] [--all] [--only <cats>] [--skip <cats>] [--tmp-age <days>] [-v]
+                         _
+                      __| | _____   __
+                     / _` |/ _ \ \ / /
+                    | (_| |  __/\ V /
+                     \__,_|\___| \_/
+
+                     your disk, back.
+
+             a short story told in ascii. scroll.
+                              |
+                              |
+                              v
 ```
 
-- `-n` prints the whole tree with sizes and default marks, deletes nothing.
-- `-y` skips the tree and deletes the default selection; add `--all` to include the ◆ tier (whole emulators, simulator runtimes, SDK system images and NDKs, Hugging Face models included).
-- `--only` / `--skip` take comma-separated categories: `projects, extras, worktrees, temp, logs, xcode, android, emulators, package-caches, docker`.
-- When stdout is not a terminal and `-y` is absent, the tree is printed and nothing is deleted (exit 2).
+```
+ CHAPTER 1 ................................................ 2019
 
-### Safety
+            .---------------------------.
+            |  .---------------------.  |
+            |  | ~/projects/app      |  |     one laptop.
+            |  | $ git pull          |  |     one repo.
+            |  | $ flutter run       |  |     one build folder.
+            |  '---------------------'  |
+            '---------------------------'
+           /_____________________________\
 
-Before any removal every path must be absolute, exist, live under your home, a scan root or a temp root, and must not be the home, a scan root, a project root, a temp root, `/`, `/Users`, `/Volumes/<disk>` or another system location. Paths failing these rules (e.g. a Flutter SDK under Homebrew's Caskroom) are dropped at scan time instead of being listed and refused. Symlinks are never followed when sizing or deleting; hardlinked files count once and other mounted filesystems are not entered. A temp directory's modification time only changes when entries are added or removed, so an old directory may still contain recently written files — review the Temp group before confirming.
+   DISK  [#######...................................]  410 GB free
 
-## Installation
-
-### Homebrew
-
-```sh
-brew tap <user>/tap
-brew install dev
+                                                   life was good.
 ```
 
-### From source
+```
+ CHAPTER 2 ............................................... today
 
-Requires Rust. Run `make setup` if you don't have it.
+                              you
+                             .---.
+                             |o_o|   "ok agents, go build stuff"
+                             '-+-'
+            .--------+---------+---------+--------.
+            |        |         |         |        |
+          [o_o]    [o_o]     [o_o]     [o_o]    [o_o]
+           ai-1     ai-2      ai-3      ai-4     ai-5
+            |        |         |         |        |
+            v        v         v         v        v
+          wt/a     wt/b      wt/c      wt/d     wt/e
 
-```sh
-git clone https://github.com/<user>/dev
-cd dev
-make install
+                 one git worktree per agent.
+                 five branches at once. magic.
 ```
 
-## Usage
+```
+ CHAPTER 3 .............................. every worktree is a world
 
-```sh
-dev purge -n                              # dry run — full tree with sizes, nothing deleted
-dev purge                                 # interactive tree for projects under . + home-wide caches
-dev purge ~/projects                      # scan all projects under ~/projects
-dev purge --only emulators                # just pick which AVDs / simulators to delete
-dev purge --only projects,extras -y       # non-interactive: delete default selection of two categories
-dev purge --skip docker,xcode             # leave Docker and Xcode alone
-dev purge --tmp-age 7 --all               # temp entries older than 7 days, globals pre-selected
+   wt/feature-login/
+   |-- src/ ........................   38 MB   <- what you care about
+   |-- node_modules/ ...............  1.2 GB
+   |-- build/ ......................  640 MB
+   |-- .dart_tool/ .................  410 MB
+   |-- ios/Pods/ ...................  900 MB
+   |-- android/.gradle/ ............  1.1 GB
+   '-- target/ .....................  2.4 GB
+                                     -------
+                                    ~ 6.7 GB
+
+        6.7 GB   x   8 worktrees   x   3 repos   =   160 GB
+        ------                                       -------
+      one branch                            one tuesday afternoon
+
+        the agent finishes.  the branch merges.  the PR closes.
+
+                       the folder?
+
+                           .
+                           .
+                           .
+                   the folder stays.  forever.
 ```
 
-## Requirements
+```
+ CHAPTER 4 ................................. the part nobody sees
 
-- macOS or Linux. Xcode and iOS simulator items are macOS only; `xcrun simctl` is used when available.
-- Optional tools enrich the scan when present: `git`, `docker`, `go`, `pgrep`, `plutil`.
+                            /\
+                           /  \          your code
+                          / {} \         ~ 2 GB
+   ~~~~~~~~~~~~~~~~~~~~~~/------\~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                        /        \
+                       / DerivedData\         ~/.gradle/caches
+                      /  ~/.npm   Pods \      ~/.pnpm-store
+                     / iOS simulators    \    ~/.cargo/registry
+                    / Android AVDs  NDKs   \  ~/.pub-cache
+                   / system-images  logs     \  Hugging Face models
+                  / /tmp/zombie-worktrees      \  docker images
+                 / sim runtimes  DeviceSupport   \  stale lockfiles
+                /__________________________________\
+                                                      ~ 180 GB
+```
 
-## License
+```
+ CHAPTER 5 ...................................... tuesday, 3:47 pm
 
-MIT
+  .--------------------------------------------------------------.
+  | ai-3 > Compiling app v0.1.0                                  |
+  | ai-3 > error: failed to write target/debug/libapp.rlib       |
+  |        No space left on device (os error 28)                 |
+  | ai-4 > npm ERR! code ENOSPC                                  |
+  | ai-5 > FAILURE: Could not create Gradle cache dir            |
+  | ai-1 > xcodebuild: error: disk full                          |
+  | ai-2 > ...                                                   |
+  '--------------------------------------------------------------'
+
+   DISK  [############################################]  0 bytes free
+
+             (x_x)    (x_x)    (x_x)    (x_x)    (x_x)
+              ai-1     ai-2     ai-3     ai-4     ai-5
+```
+
+```
+ CHAPTER 6 ............................................ the ritual
+
+   browser tab #14:  "how to free disk space mac developer"
+
+     $ du -sh * | sort -h                          (again)
+     $ rm -rf ~/Library/Developer/Xcode/DerivedData
+     $ flutter clean && flutter pub cache repair
+     $ pod deintegrate && pod cache clean --all
+     $ rm -rf node_modules                         (x 23 folders)
+     $ cargo clean                                 (which ones?)
+     $ go clean -modcache
+     $ xcrun simctl delete unavailable
+     $ find . -name __pycache__ -exec rm -rf {} +
+     $ docker system prune -a                      (wait, my images)
+     $ git worktree prune                          (which repo??)
+
+               .-------.
+             .'   12    '.        3:47 pm  -->  6:20 pm
+            |      |      |
+            | 9    o-- 3  |       different path. different flag.
+            |             |       same wasted afternoon.
+             '.    6    .'
+               '-------'
+```
+
+```
+ CHAPTER 7 ............................................. enter dev
+
+   $ dev purge ~/projects
+
+     [projects] [extras] [worktrees] [temp]  [logs]
+     [xcode]  [android] [emulators] [caches] [docker]
+         \        \         |         /        /
+          '--------'--------+--------'--------'
+                            |
+                            v
+                  ten scanners, in parallel.
+                  everything, in one tree, with sizes.
+```
+
+```
+  .- dev purge -------------------------- 70.5 GB of 117.8 GB -.
+  |                                                            |
+  |  [x] Projects                                    31.2 GB   |
+  |    [x] app (flutter)                              6.7 GB   |
+  |      [x] build/                                   640 MB   |
+  |      [x] .dart_tool/                              410 MB   |
+  |  [-] Git worktrees                               24.9 GB   |
+  |    [x] wt/feature-login                           6.7 GB   |
+  |    [ ] wt/spike-ai                          <>    5.1 GB   |
+  |  [x] Xcode                                       18.3 GB   |
+  |  [ ] Emulators                                   22.0 GB   |
+  |    [ ] Pixel_7 (android-34)                 <>    9.2 GB   |
+  |  [-] Package caches                              13.0 GB   |
+  |  [ ] Docker                                       8.4 GB   |
+  |                                                            |
+  |  space toggle   / filter   enter delete   q abort          |
+  |  <> expensive to recreate: shown, never pre-checked        |
+  '------------------------------------------------------------'
+```
+
+```
+ CHAPTER 8 ................................................. after
+
+   deleting  [##############################################]  100%
+
+     Projects ............ 214 items ......  31.2 GB
+     Git worktrees .......   7 items ......  19.8 GB
+     Xcode ...............  41 items ......  18.3 GB
+     Package caches ......   1 item  ......   1.2 GB
+                                            ---------
+     freed                                   70.5 GB
+
+   DISK  [##################..........................]  312 GB free
+
+             (^_^)    (^_^)    (^_^)    (^_^)    (^_^)
+                       "ok. where were we?"
+```
+
+```
+ CHAPTER 9 ............................................. every day
+
+          .-----------> morning coffee ------------.
+          |                                        |
+          |                                        v
+    $ dev purge -y                          spin up agents
+    (seconds, not                                  |
+     an afternoon)                                 v
+          ^                               worktrees, builds,
+          |                               caches, simulators
+          |                                        |
+          '------- merge, ship, repeat <-----------'
+```
+
+```
+ CHAPTER 10 ................................... what it won't touch
+
+        .-----------.
+        |   .---.   |      x  anything outside home, scan roots, tmp
+        |  ( dev )  |      x  /  /Users  /Volumes/<disk>  your home
+        |   '---'   |      x  a project root itself
+         \  SAFE   /       x  running emulators, booted simulators
+          \       /        x  symlink targets
+           '.   .'         x  your source code
+             '-'
+                           <> tier (emulators, runtimes, SDK images,
+    $ dev purge -n            models, venvs, dirty worktrees) is
+    shows it all,             listed but never pre-checked.
+    deletes nothing.
+```
+
+```
+ INSTALL ............................................. 30 seconds
+
+  .------------------------------------------------------------------.
+  | $ cargo install --git https://github.com/danielgomezrico/dev-cli |
+  |                                                                  |
+  |   or                                                             |
+  |                                                                  |
+  | $ git clone https://github.com/danielgomezrico/dev-cli           |
+  | $ cd dev-cli && make setup install                               |
+  '------------------------------------------------------------------'
+
+   macOS or Linux.  git, docker, go, xcrun used when present.
+```
+
+```
+ CHEATSHEET ...........................................................
+
+   dev purge -n                    look, don't touch
+   dev purge                       pick from the tree
+   dev purge ~/projects            scan a whole folder of repos
+   dev purge -y                    default selection, no questions
+   dev purge -y --all              include the <> tier too
+   dev purge --only worktrees      just the agents' leftovers
+   dev purge --skip docker,xcode   leave those alone
+
+   keys   up/down move    space toggle    left/right fold
+          a all   n none   / filter   enter delete   q quit
+
+   every flag, scanner and rule  -->  docs/REFERENCE.md
+```
+
+```
+                         .-----------.
+                         |  THE END  |
+                         '-----------'
+
+             more agents.  more worktrees.  same disk.
+
+                          $ dev purge
+
+                                                                  MIT
+```
