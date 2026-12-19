@@ -13,7 +13,9 @@ use super::cache::{self, Loaded};
 use super::classify::{self, Item, Status};
 use crate::activity::{worktree, Activity};
 use crate::commands::purge::candidate::{Category, ItemId, Size, Target};
+use crate::commands::purge::deletion_log::{DeletionLog, Entry, Status as LogStatus};
 use crate::commands::purge::executor::{self, ExecOptions};
+use crate::commands::purge::preview;
 use crate::commands::purge::safety::{assert_deletable, SafetyCtx};
 use crate::commands::purge::scan;
 use crate::commands::purge::tree::SelectionTree;
@@ -113,6 +115,7 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         }
     };
     crate::trash::sweep(&cache_dir);
+    let log = (!a.dry_run).then(|| DeletionLog::open(&cache_dir, "agent-clean"));
 
     let mut rows: Vec<Row> = Vec::new();
     let (roots, projects, chosen) = if a.safe {
@@ -201,7 +204,7 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
                 item.candidate.size = Size::Bytes(bytes);
             }
         }
-        rows.push(match verdict {
+        let row = match verdict {
             Verdict::NoOp(why) => Row::new(&item.id, format!("no-op: {why}"), 0),
             Verdict::Refused(why) => Row::new(&item.id, format!("refused: {why}"), 0),
             Verdict::Go { .. } if a.dry_run => {
@@ -212,8 +215,14 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
                 Row::new(&item.id, r, f)
             }
             Verdict::Go { .. } => delete_one(&item, runner, &safety, &cache_dir),
-        });
+        };
+        if let (Some(l), Some(entry)) = (&log, log_entry(&item, &row)) {
+            l.record(&entry);
+        }
+        rows.push(row);
     }
+    let log_path = log.as_ref().map(|l| l.path().to_path_buf());
+    let log_error = log.and_then(DeletionLog::finish);
 
     let order: HashMap<&str, usize> = a
         .ids
@@ -264,7 +273,13 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         json!(compact_size(freed)),
     );
     doc.put("disk", super::disk_table(&vols_after, &home));
+    if let Some(p) = &log_path {
+        doc.put("log", json!(p.display().to_string()));
+    }
     let mut help = Vec::new();
+    if let Some(e) = log_error {
+        help.push(format!("The deletion log could not be written: {e}"));
+    }
     if refused > 0 {
         help.push("Refused items stay untouched; run `dev agent plan --status blocked` to see what is kept".to_string());
     }
@@ -283,6 +298,28 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
     } else {
         output::EXIT_ERROR
     }
+}
+
+/// Deletion-log record for a row that touched (or refused to touch) disk.
+/// No-ops and unknown ids attempted nothing and are not logged.
+fn log_entry(item: &Item, row: &Row) -> Option<Entry> {
+    let status = if row.result == "deleted" {
+        LogStatus::Deleted
+    } else if row.result.starts_with("refused") {
+        LogStatus::Refused
+    } else if row.result.starts_with("failed") {
+        LogStatus::Failed
+    } else {
+        return None;
+    };
+    Some(Entry {
+        category: item.candidate.category,
+        label: format!("{} {}", item.id, item.candidate.label),
+        target: preview::describe(&item.candidate),
+        bytes_freed: row.freed,
+        status,
+        error: (status != LogStatus::Deleted).then(|| row.result.clone()),
+    })
 }
 
 fn rerun(a: &CleanArgs) -> String {
@@ -842,5 +879,30 @@ mod tests {
             "{r}"
         );
         assert!(wt.exists());
+    }
+
+    #[test]
+    fn log_entry_maps_results_and_skips_noops() {
+        let it = item(Candidate::new(
+            Category::Projects,
+            "g",
+            "node_modules",
+            Target::dir(PathBuf::from("/p/node_modules")),
+            Size::Bytes(9),
+            Tier::Local,
+        ));
+        let e = log_entry(&it, &Row::new(&it.id, "deleted", 9)).unwrap();
+        assert_eq!(e.status, LogStatus::Deleted);
+        assert_eq!(e.target, "/p/node_modules");
+        assert_eq!(e.bytes_freed, 9);
+        assert!(e.error.is_none());
+        assert!(e.label.starts_with(&it.id));
+        let e = log_entry(&it, &Row::new(&it.id, "refused: in use", 0)).unwrap();
+        assert_eq!(e.status, LogStatus::Refused);
+        assert_eq!(e.error.as_deref(), Some("refused: in use"));
+        let e = log_entry(&it, &Row::new(&it.id, "failed: EACCES", 0)).unwrap();
+        assert_eq!(e.status, LogStatus::Failed);
+        assert!(log_entry(&it, &Row::new(&it.id, "no-op: gone", 0)).is_none());
+        assert!(log_entry(&it, &Row::new(&it.id, "would delete", 9)).is_none());
     }
 }

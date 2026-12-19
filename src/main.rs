@@ -40,7 +40,7 @@ enum Commands {
     /// Find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators (interactive)
     #[command(
         visible_alias = "p",
-        after_help = "Examples:\n  dev purge\n  dev purge ~/projects --dry-run\n  dev purge --only projects,worktrees --yes"
+        after_help = "Examples:\n  dev purge\n  dev purge ~/projects --dry-run\n  dev purge --only projects,worktrees --yes\n  dev purge --log            # what the last run deleted"
     )]
     Purge(PurgeArgs),
     /// AI-agent interface: status, plan, clean (TOON output, never prompts)

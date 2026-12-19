@@ -88,6 +88,53 @@ pub fn render(summary: &Summary, elapsed: Duration, dry_run: bool) -> String {
     out
 }
 
+/// Human view of one deletion-log run (`dev purge --log`).
+pub fn render_log(run: &[serde_json::Value]) -> String {
+    let mut out = String::new();
+    if let Some(start) = run.first().filter(|v| v["event"] == "run-start") {
+        out.push_str(&format!(
+            "{} {} ({})\n",
+            "Last run".cyan().bold(),
+            start["ts"].as_str().unwrap_or("?"),
+            start["source"].as_str().unwrap_or("?")
+        ));
+    }
+    for v in run.iter().filter(|v| v["event"] == "item") {
+        let status = v["status"].as_str().unwrap_or("?");
+        let mark = match status {
+            "deleted" => "✓".green(),
+            "covered" => "↳".dimmed(),
+            _ => "✗".red(),
+        };
+        let size = human_size(v["bytes_freed"].as_u64().unwrap_or(0));
+        let tail = match v["error"].as_str() {
+            Some(e) => format!("  {}", e.red()),
+            None if status == "covered" => format!("  {}", "inside a deleted parent".dimmed()),
+            None => String::new(),
+        };
+        out.push_str(&format!(
+            "  {mark} {:>10}  {}{tail}\n",
+            size,
+            v["target"].as_str().unwrap_or("?")
+        ));
+    }
+    match run.last().filter(|v| v["event"] == "run-end") {
+        Some(end) => out.push_str(&format!(
+            "  {} {} in {} item(s)\n",
+            "Freed".bold(),
+            human_size(end["bytes_freed"].as_u64().unwrap_or(0))
+                .green()
+                .bold(),
+            end["deleted"].as_u64().unwrap_or(0)
+        )),
+        None => out.push_str(&format!(
+            "  {}\n",
+            "run did not finish (interrupted?)".yellow()
+        )),
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +196,25 @@ mod tests {
         assert!(text.contains("1 failed"));
         assert!(text.contains("/b: busy"));
         assert!(text.contains("15 B"));
+    }
+
+    #[test]
+    fn render_log_lists_items_and_totals() {
+        colored::control::set_override(false);
+        let run = vec![
+            serde_json::json!({"event":"run-start","ts":"2026-01-01T00:00:00Z","source":"purge"}),
+            serde_json::json!({"event":"item","status":"deleted","target":"/a","bytes_freed":2048}),
+            serde_json::json!({"event":"item","status":"failed","target":"/b","bytes_freed":0,"error":"busy"}),
+            serde_json::json!({"event":"item","status":"covered","target":"/a/x","bytes_freed":0}),
+            serde_json::json!({"event":"run-end","deleted":1,"bytes_freed":2048}),
+        ];
+        let text = render_log(&run);
+        assert!(text.contains("2026-01-01T00:00:00Z (purge)"), "{text}");
+        assert!(text.contains("✓     2.0 KB  /a"), "{text}");
+        assert!(text.contains("/b  busy"), "{text}");
+        assert!(text.contains("inside a deleted parent"), "{text}");
+        assert!(text.contains("Freed 2.0 KB in 1 item(s)"), "{text}");
+        let cut = render_log(&run[..2]);
+        assert!(cut.contains("did not finish"), "{cut}");
     }
 }

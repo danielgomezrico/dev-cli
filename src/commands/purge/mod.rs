@@ -1,7 +1,8 @@
 //! `dev purge` — scan everything purgeable, pick in a tree, delete in parallel.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use clap::Args;
@@ -15,15 +16,20 @@ use crate::runner::Runner;
 use crate::tui;
 
 pub mod candidate;
+pub mod deletion_log;
 pub mod executor;
+#[cfg(test)]
+mod perf_tests;
+pub mod preview;
 pub mod report;
 pub mod safety;
 pub mod scan;
 pub mod text_ui;
 pub mod tree;
 
-use candidate::{display_path, outermost, Category, Tier};
-use executor::ExecOptions;
+use candidate::{display_path, outermost, Category, ItemId, Tier};
+use deletion_log::{DeletionLog, Entry, Status};
+use executor::{ExecOptions, Outcome};
 use scan::ScanEvent;
 use tree::SelectionTree;
 
@@ -62,10 +68,18 @@ pub struct PurgeArgs {
     /// Verbose output
     #[arg(long)]
     pub verbose: bool,
+
+    /// Print what the last purge / agent clean deleted (from the deletion
+    /// log) and exit
+    #[arg(long, conflicts_with_all = ["dry_run", "yes", "all"])]
+    pub log: bool,
 }
 
 pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
     let logger = Logger::new();
+    if args.log {
+        return show_log(&logger, &crate::trash::cache_dir());
+    }
     let started = Instant::now();
     let home = dirs::home_dir().unwrap_or_default();
     let roots = scan_roots(&args.paths);
@@ -187,6 +201,10 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
     let width = tui::terminal_width().unwrap_or(100);
     if args.dry_run {
         print!("{}", text_ui::render(&tree, width));
+        print!(
+            "{}",
+            text_ui::render_would_delete(&preview::build(&tree), width)
+        );
         let t = tree.totals();
         logger.info(&format!(
             "\n{} selected of {} ({} of {}) — dry run, nothing deleted.",
@@ -201,6 +219,10 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
     if !args.yes {
         if !tui::stdout_is_tty() {
             print!("{}", text_ui::render(&tree, width));
+            print!(
+                "{}",
+                text_ui::render_would_delete(&preview::build(&tree), width)
+            );
             logger
                 .warn("stdout is not a terminal; re-run with --yes to delete the selection above.");
             return 2;
@@ -240,6 +262,11 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
         }
     };
     crate::trash::sweep(&cache);
+    let log = DeletionLog::open(&cache, "purge");
+    let covered: HashSet<ItemId> = executor::covered_by_parent(&tree, &items)
+        .into_iter()
+        .collect();
+    let planned = tree.totals().selected_bytes;
     let opts = ExecOptions {
         dry_run: false,
         safety: ctx.safety(),
@@ -248,10 +275,18 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
     };
     let bar = logger.progress_bar(items.len() as u64, "deleting…");
     let verbose = args.verbose;
+    let freed = AtomicU64::new(0);
     let outcomes = executor::execute(&tree, &items, runner, &opts, &|o| {
+        log.record(&log_entry(&tree, o, &covered));
+        let so_far = freed.fetch_add(o.bytes_freed, Ordering::Relaxed) + o.bytes_freed;
         bar.inc(1);
         let cand = tree.candidate(o.item);
-        bar.set_message(format!("deleted {}", cand.label));
+        bar.set_message(format!(
+            "freed {} of ~{} · {}",
+            human_size(so_far),
+            human_size(planned),
+            cand.label
+        ));
         if verbose {
             let line = match &o.error {
                 None => format!("  {} {}", "✓".green(), cand.label),
@@ -262,13 +297,58 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
     });
     bar.finish_and_clear();
 
+    let log_path = log.path().to_path_buf();
+    let log_error = log.finish();
     let summary = report::summarize(&tree, &outcomes);
     print!("{}", report::render(&summary, started.elapsed(), false));
+    match log_error {
+        None => logger.detail(&format!(
+            "Deletion log: {}  (dev purge --log)",
+            log_path.display()
+        )),
+        Some(e) => logger.warn(&format!(
+            "could not write the deletion log {}: {e}",
+            log_path.display()
+        )),
+    }
     if summary.failures.is_empty() {
         0
     } else {
         1
     }
+}
+
+/// Log record for one executor outcome.
+pub fn log_entry(tree: &tree::SelectionTree, o: &Outcome, covered: &HashSet<ItemId>) -> Entry {
+    let c = tree.candidate(o.item);
+    let status = if o.error.is_none() && covered.contains(&o.item) {
+        Status::Covered
+    } else {
+        Status::from_error(o.error.as_deref())
+    };
+    Entry {
+        category: c.category,
+        label: c.label.clone(),
+        target: preview::describe(c),
+        bytes_freed: o.bytes_freed,
+        status,
+        error: o.error.clone(),
+    }
+}
+
+/// `dev purge --log`: the newest run from the deletion log.
+fn show_log(logger: &Logger, cache: &Path) -> i32 {
+    let path = deletion_log::path_in(cache);
+    let run = match deletion_log::last_run(cache) {
+        Ok(r) if !r.is_empty() => r,
+        Ok(_) | Err(_) => {
+            logger.info(&format!("No deletions logged yet ({}).", path.display()));
+            return 0;
+        }
+    };
+    print!("{}", report::render_log(&run));
+    logger.detail(&format!("Full history: {}", path.display()));
+    0
 }
 
 /// What a non-interactive scan needs.
@@ -534,5 +614,55 @@ mod tests {
         let got = collect_projects(tmp.path(), &mut |_| {});
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].1, tmp.path().to_path_buf());
+    }
+
+    #[test]
+    fn log_entry_marks_covered_refused_and_failed() {
+        use candidate::{Candidate, Size, Target};
+        let tree = tree::SelectionTree::build(vec![
+            Candidate::new(
+                Category::Projects,
+                "g",
+                "parent",
+                Target::dir(PathBuf::from("/a")),
+                Size::Bytes(10),
+                Tier::Local,
+            ),
+            Candidate::new(
+                Category::Projects,
+                "g",
+                "child",
+                Target::dir(PathBuf::from("/a/b")),
+                Size::Bytes(4),
+                Tier::Local,
+            ),
+        ]);
+        let items = tree.selected_items();
+        let covered: HashSet<ItemId> = executor::covered_by_parent(&tree, &items)
+            .into_iter()
+            .collect();
+        let o = |i: usize, bytes: u64, err: Option<&str>| Outcome {
+            item: ItemId(i),
+            bytes_freed: bytes,
+            error: err.map(String::from),
+        };
+        let parent = log_entry(&tree, &o(0, 10, None), &covered);
+        assert_eq!(parent.status, Status::Deleted);
+        assert_eq!(parent.target, "/a");
+        let child = log_entry(&tree, &o(1, 0, None), &covered);
+        assert_eq!(child.status, Status::Covered);
+        let refused = log_entry(&tree, &o(0, 0, Some("refused: home")), &covered);
+        assert_eq!(refused.status, Status::Refused);
+        let failed = log_entry(&tree, &o(1, 0, Some("EBUSY")), &covered);
+        assert_eq!(failed.status, Status::Failed, "an error beats covered");
+    }
+
+    #[test]
+    fn show_log_handles_missing_and_present_logs() {
+        let tmp = TempDir::new().unwrap();
+        assert_eq!(show_log(&Logger::new(), tmp.path()), 0);
+        let log = DeletionLog::open(tmp.path(), "purge");
+        log.finish();
+        assert_eq!(show_log(&Logger::new(), tmp.path()), 0);
     }
 }

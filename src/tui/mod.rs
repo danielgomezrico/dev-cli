@@ -20,6 +20,12 @@ pub fn select_tree(tree: &mut SelectionTree, title: &str) -> std::io::Result<Sel
     tree_select::run(tree, title)
 }
 
+/// Draw one frame of the selection UI off-screen (tests, perf checks).
+#[cfg(test)]
+pub fn render_to_string(tree: &mut SelectionTree, width: u16, height: u16) -> String {
+    tree_select::render_to_string(tree, width, height)
+}
+
 pub fn stdout_is_tty() -> bool {
     std::io::stdout().is_terminal()
 }

@@ -189,7 +189,7 @@ fn freed_by_action(affects: &[PathBuf], size: Size, mode: SizeMode) -> u64 {
 }
 
 /// Path items whose path lies under another selected path item.
-fn covered_by_parent(tree: &SelectionTree, items: &[ItemId]) -> Vec<ItemId> {
+pub fn covered_by_parent(tree: &SelectionTree, items: &[ItemId]) -> Vec<ItemId> {
     let paths: Vec<(ItemId, &Path)> = items
         .iter()
         .filter_map(|id| tree.candidate(*id).target.path().map(|p| (*id, p)))
@@ -654,5 +654,119 @@ mod tests {
             .is_some_and(|e| e.starts_with("refused")));
         assert!(inside.exists(), "nothing removed when any path is refused");
         assert!(elsewhere.path().exists());
+    }
+
+    mod props {
+        use super::*;
+        use crate::commands::purge::deletion_log::{self, DeletionLog};
+        use crate::commands::purge::log_entry;
+        use proptest::prelude::*;
+        use std::collections::{BTreeSet, HashSet};
+
+        /// Random nested layout: up to 24 distinct relative dirs, depth 1–3,
+        /// over a 3-letter alphabet so nesting is common.
+        fn layout() -> impl Strategy<Value = Vec<(PathBuf, u64, bool)>> {
+            prop::collection::btree_set(prop::collection::vec(0u8..3, 1..4), 1..24).prop_flat_map(
+                |set: BTreeSet<Vec<u8>>| {
+                    let rels: Vec<PathBuf> = set
+                        .into_iter()
+                        .map(|v| v.iter().map(|c| ["a", "b", "c"][*c as usize]).collect())
+                        .collect();
+                    let n = rels.len();
+                    (
+                        Just(rels),
+                        prop::collection::vec(0u64..300, n),
+                        prop::collection::vec(any::<bool>(), n),
+                    )
+                        .prop_map(|(r, s, p)| {
+                            r.into_iter()
+                                .zip(s)
+                                .zip(p)
+                                .map(|((r, s), p)| (r, s, p))
+                                .collect()
+                        })
+                },
+            )
+        }
+
+        fn materialise(home: &Path, spec: &[(PathBuf, u64, bool)]) -> (SelectionTree, Vec<ItemId>) {
+            let mut cands = Vec::new();
+            for (rel, size, _) in spec {
+                let d = home.join(rel);
+                fs::create_dir_all(&d).unwrap();
+                fs::write(d.join("f"), vec![0u8; *size as usize]).unwrap();
+                cands.push(dir_cand(&d, *size));
+            }
+            let tree = SelectionTree::build(cands);
+            let items = spec
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.2)
+                .map(|(i, _)| ItemId(i))
+                .collect();
+            (tree, items)
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(48))]
+
+            /// A real run removes exactly the selected paths (and what is
+            /// under them), leaves every other path alone, reports one
+            /// outcome per item, never claims more than was scanned, and
+            /// logs one record per outcome.
+            #[test]
+            fn deletes_exactly_the_selection(spec in layout()) {
+                let home = TempDir::new().unwrap();
+                let (tree, items) = materialise(home.path(), &spec);
+                let covered: HashSet<ItemId> = covered_by_parent(&tree, &items).into_iter().collect();
+                let logdir = TempDir::new().unwrap();
+                let log = DeletionLog::open(logdir.path(), "purge");
+                let out = execute(&tree, &items, &FakeRunner::new(&[]), &opts(home.path()), &|o| {
+                    log.record(&log_entry(&tree, o, &covered));
+                });
+                prop_assert!(log.finish().is_none());
+
+                prop_assert_eq!(out.len(), items.len());
+                prop_assert!(out.iter().all(|o| o.error.is_none()), "{:?}", out);
+                let selected: Vec<PathBuf> = items.iter().map(|i| home.path().join(&spec[i.0].0)).collect();
+                for (rel, _, _) in &spec {
+                    let p = home.path().join(rel);
+                    let under_selected = selected.iter().any(|s| p.starts_with(s));
+                    prop_assert_eq!(p.exists(), !under_selected, "{}", p.display());
+                }
+                let freed: u64 = out.iter().map(|o| o.bytes_freed).sum();
+                let scanned: u64 = items.iter().map(|i| spec[i.0].1).sum();
+                prop_assert!(freed <= scanned);
+                for o in &out {
+                    if covered.contains(&o.item) {
+                        prop_assert_eq!(o.bytes_freed, 0);
+                    }
+                }
+                let run = deletion_log::last_run(logdir.path()).unwrap();
+                prop_assert_eq!(run.len(), out.len() + 2);
+                let covered_logged = run.iter().filter(|v| v["status"] == "covered").count();
+                prop_assert_eq!(covered_logged, covered.len());
+            }
+
+            /// Dry run touches nothing yet reports the scan size for every
+            /// outermost item.
+            #[test]
+            fn dry_run_touches_nothing(spec in layout()) {
+                let home = TempDir::new().unwrap();
+                let (tree, items) = materialise(home.path(), &spec);
+                let mut o = opts(home.path());
+                o.dry_run = true;
+                let out = execute(&tree, &items, &FakeRunner::new(&[]), &o, &|_| {});
+                prop_assert_eq!(out.len(), items.len());
+                for (rel, _, _) in &spec {
+                    prop_assert!(home.path().join(rel).exists());
+                }
+                let covered: HashSet<ItemId> = covered_by_parent(&tree, &items).into_iter().collect();
+                for o in &out {
+                    let want = if covered.contains(&o.item) { 0 } else { spec[o.item.0].1 };
+                    prop_assert_eq!(o.bytes_freed, want);
+                }
+            }
+        }
     }
 }

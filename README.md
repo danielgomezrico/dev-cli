@@ -254,7 +254,7 @@
 | | YOU PICK. NOTHING'S GONE YET.  | |
 | '--------------------------------' |
 |                                    |
-| .- 75.5 GB of 121.2 GB ----------. |
+| .- will delete 75.5 GB of 121 ---. |
 | |>[x] Projects           31.4 GB | |
 | |  [x] ~/p/shop          12.1 GB | |
 | |    [x] node_modules/    9.0 GB | |
@@ -267,7 +267,7 @@
 | | [x] Docker              4.1 GB | |
 | '--------------------------------' |
 |  Space toggle  / filter  q abort   |
-|  Enter = purge selected            |
+|  Enter = review, then y = purge    |
 |                                    |
 |   .----------------------------.   |
 |   | WAIT-- it SIZED everything,|   |
@@ -337,7 +337,7 @@
 |  Temp / Logs / etc .  2.4 GB   ok  |
 |  --------------------------------  |
 |  FREED ............. 75.5 GB       |
-|                                    |
+|  log: ~/.cache/dev/purge.log       |
 |  SSD [###.................] 14% :) |
 +------------------------------------+
 

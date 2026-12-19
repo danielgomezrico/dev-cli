@@ -4,12 +4,13 @@ The full manual. The story lives in the [README](../README.md).
 
 ## How it works
 
-`dev purge [PATH...]` is the one command to keep a developer machine clean. It runs in four steps:
+`dev purge [PATH...]` is the one command to keep a developer machine clean. It runs in five steps:
 
 1. **Scan** — ten scanners run in parallel and collect candidates with their on-disk size. Project artifacts are looked for under `PATH...` (default: the current directory, recursing up to 6 levels so `~/projects/<group>/<repo>` layouts are found, and into projects too, so monorepo packages, `example/` apps and React Native `ios/`/`android/` are their own projects; a Flutter app's platform dirs are not). Everything else is home-wide. While it runs you see what takes the time: a spinner with the directory count and current folder during project discovery, one live line per category showing the path or command it is on, then a bar while sizes are computed in parallel.
-2. **Select** — a full-screen tree, Category → Group → Item, every row with its size, the header showing *selected of total*. Everything is pre-checked except the **◆ expensive-to-recreate** tier, which is listed and sized but unchecked.
-3. **Delete** — the selection is removed in parallel (a progress bar shows progress); command-backed items (`git worktree remove`, `go clean -modcache`, `pnpm store prune`, `xcrun simctl delete <udid>`, `xcrun simctl runtime delete <id>`, `docker … prune`) run one after another.
-4. **Report** — per-category counts and bytes freed (docker prunes report what docker says it reclaimed), a total, and any failures. Exit code is 1 when something failed.
+2. **Select** — a full-screen tree, Category → Group → Item. The header always says what a confirm would do: **will delete N items · X** (rolling as you toggle) next to *of M · Y found*. Every row shows its size; category and group rows add a bar for their share of the space (categories against everything found, groups against their category) and categories a `selected/total` count. Sizes that could not be measured read `unknown` (or `~X` when partly known). A details pane — on the right from 110 columns, below on narrower terminals, hidden when there is no room — describes the focused row: the exact path(s) deleted or command run, size, category, how the data comes back (*Restore*), any scan warning (*Held*), and whether it will be deleted; for a category or group, its selected/total items and bytes and its largest items. Everything is pre-checked except the **◆ expensive-to-recreate** tier, which is listed and sized but unchecked. Items marked **[held]** were flagged by a scanner (unpushed work…) and are never offered to agents.
+3. **Confirm** — `Enter` opens a confirm screen: item count and bytes freed, a per-category breakdown, the 10 largest paths/commands, and warnings for ◆ and [held] items in the selection. `Enter`/`y` deletes, `Esc` goes back to the tree, `q` aborts.
+4. **Delete** — the selection is removed in parallel (a progress bar shows bytes freed so far and the item just finished); command-backed items (`git worktree remove`, `go clean -modcache`, `pnpm store prune`, `xcrun simctl delete <udid>`, `xcrun simctl runtime delete <id>`, `docker … prune`) run one after another. Every attempted item is written to the deletion log as it finishes (see [Deletion log](#deletion-log)).
+5. **Report** — per-category counts and bytes freed (docker prunes report what docker says it reclaimed), a total, any failures, and the deletion-log path. Exit code is 1 when something failed.
 
 ### Keys
 
@@ -20,7 +21,9 @@ The full manual. The story lives in the [README](../README.md).
 | `←` `→` (`h` `l`) | collapse / expand |
 | `a` / `n` | select all / none |
 | `/` | filter by name or path (`Enter` keeps the filter, `Esc` clears it) |
-| `Enter` | delete the selection |
+| `Enter` | review the selection on the confirm screen |
+| `Enter` / `y` (confirm screen) | delete the selection |
+| `Esc` (confirm screen) | back to the tree |
 | `q` / `Esc` | abort — nothing is deleted |
 
 ### What is scanned
@@ -44,12 +47,26 @@ Paths nested under another listed path are collapsed so one wipe covers the tree
 
 ```
 dev purge [PATH...] [-n|--dry-run] [-y|--yes] [--all] [--only <cats>] [--skip <cats>] [--tmp-age <days>] [--verbose]
+dev purge --log
 ```
 
-- `-n` prints the whole tree with sizes and default marks, deletes nothing.
+- `-n` prints the whole tree with sizes, share bars and default marks, then the exact *Would delete* list (largest first, ◆ and [held] flagged), and deletes nothing.
+- `--log` prints what the last `dev purge` / `dev agent clean` run deleted and exits.
 - `-y` skips the tree and deletes the default selection; add `--all` to include the ◆ tier (whole emulators, simulator runtimes, SDK system images and NDKs, Hugging Face models included).
 - `--only` / `--skip` take comma-separated categories: `projects, extras, worktrees, temp, logs, xcode, android, emulators, package-caches, docker`.
-- When stdout is not a terminal and `-y` is absent, the tree is printed and nothing is deleted (exit 2).
+- When stdout is not a terminal and `-y` is absent, the tree and the *Would delete* list are printed and nothing is deleted (exit 2).
+
+### Deletion log
+
+Every real run of `dev purge` and `dev agent clean` appends to `~/.cache/dev/purge.log` (`$XDG_CACHE_HOME/dev/purge.log` when set), one JSON object per line, written as each item finishes so a crash still leaves a record:
+
+```
+{"ts":"2026-12-19T21:35:04Z","run":"1797716104411-57864","event":"run-start","source":"purge"}
+{"ts":"…","run":"…","event":"item","status":"deleted","category":"projects","label":"node_modules","target":"/Users/me/app/node_modules","bytes_freed":3002368}
+{"ts":"…","run":"…","event":"run-end","items":3,"deleted":3,"bytes_freed":4706304,"elapsed_ms":12}
+```
+
+`status` is `deleted`, `covered` (inside a selected parent that removed it), `refused` (failed a safety check) or `failed` (with `error`). `target` is the path(s) removed or the command run. Dry runs are not logged; agent no-ops are not logged. The file rotates to `purge.log.1` at 5 MB. `dev purge --log` shows the newest run; a run with no `run-end` record was interrupted.
 
 ### Safety
 
@@ -58,7 +75,8 @@ Before any removal every path must be absolute, exist, live under your home, a s
 ## Usage
 
 ```sh
-dev purge -n                              # dry run — full tree with sizes, nothing deleted
+dev purge -n                              # dry run — full tree with sizes + the would-delete list
+dev purge --log                           # what the last run deleted
 dev purge                                 # interactive tree for projects under . + home-wide caches
 dev purge ~/projects                      # scan all projects under ~/projects
 dev purge --only emulators                # just pick which AVDs / simulators to delete
@@ -84,6 +102,8 @@ dev agent clean <id>...           # delete ids from the last plan (valid plan.tt
 dev agent clean --safe [--path P] [--only C,..] [--skip C,..]  # fresh scan, delete every safe item
 dev agent clean <id> --dry-run    # re-check only
 ```
+
+`dev agent clean` writes every deleted, refused or failed item to the [deletion log](#deletion-log) and prints its path as `log:`.
 
 Every id is re-checked right before its own deletion against a fresh snapshot of all processes (`lsof`; if that fails or times out, everything is refused), so an item is refused when:
 
