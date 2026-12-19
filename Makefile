@@ -1,4 +1,4 @@
-.PHONY: setup build release install uninstall clean
+.PHONY: setup build release install uninstall clean test skill check-skill
 
 setup:
 	@if ! command -v cargo >/dev/null 2>&1; then \
@@ -24,3 +24,12 @@ uninstall:
 
 clean:
 	cargo clean
+
+test:
+	cargo test
+
+skill:
+	cargo run -q -- agent skill > skills/dev/SKILL.md
+
+check-skill:
+	cargo run -q -- agent skill --check skills/dev/SKILL.md

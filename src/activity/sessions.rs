@@ -1,0 +1,191 @@
+//! Live AI agent sessions and their recent transcripts.
+//! Sources are undocumented app internals: read best-effort, never trusted
+//! to *allow* a delete — only to block one.
+
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+/// Rollouts / transcripts written within this window count as live.
+pub const RECENT: Duration = Duration::from_secs(2 * 3600);
+const TAIL_BYTES: u64 = 1 << 20;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub agent: &'static str,
+    pub cwd: PathBuf,
+}
+
+/// Claude Code `~/.claude/sessions/<pid>.json` (pid alive) and Codex
+/// rollouts under `~/.codex/sessions` modified within `RECENT`.
+pub fn live(home: &Path, now: SystemTime, alive: &dyn Fn(i32) -> bool) -> Vec<Session> {
+    let mut out = Vec::new();
+    for f in files_in(&home.join(".claude/sessions"), 1, |p| {
+        p.extension().is_some_and(|e| e == "json")
+    }) {
+        let Ok(text) = std::fs::read_to_string(&f) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
+        let pid = v.get("pid").and_then(|p| p.as_i64()).unwrap_or(0) as i32;
+        let cwd = v.get("cwd").and_then(|c| c.as_str()).map(PathBuf::from);
+        if let (true, Some(cwd)) = (alive(pid), cwd) {
+            out.push(Session {
+                agent: "claude",
+                cwd,
+            });
+        }
+    }
+    for f in recent_files(&home.join(".codex/sessions"), 4, now, "jsonl") {
+        if let Some(cwd) = first_line(&f).and_then(|l| find_cwd(&l)) {
+            out.push(Session {
+                agent: "codex",
+                cwd,
+            });
+        }
+    }
+    out
+}
+
+/// Tails of Claude Code and Codex transcripts written within `RECENT`.
+pub fn recent_transcripts(home: &Path, now: SystemTime) -> Vec<String> {
+    let mut files = recent_files(&home.join(".claude/projects"), 2, now, "jsonl");
+    files.extend(recent_files(&home.join(".codex/sessions"), 4, now, "jsonl"));
+    files.iter().filter_map(|f| tail(f, TAIL_BYTES)).collect()
+}
+
+fn recent_files(dir: &Path, depth: usize, now: SystemTime, ext: &str) -> Vec<PathBuf> {
+    files_in(dir, depth, |p| p.extension().is_some_and(|e| e == ext))
+        .into_iter()
+        .filter(|p| {
+            std::fs::metadata(p)
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| now.duration_since(t).map(|d| d < RECENT).unwrap_or(true))
+        })
+        .collect()
+}
+
+/// Files up to `depth` levels below `dir` (dir's own files = depth 1).
+/// Directories are pruned by mtime-agnostic walk, bounded to 20k entries.
+fn files_in(dir: &Path, depth: usize, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut budget = 20_000usize;
+    let mut stack = vec![(dir.to_path_buf(), 1usize)];
+    while let Some((d, level)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            if budget == 0 {
+                return out;
+            }
+            budget -= 1;
+            let p = e.path();
+            match e.file_type() {
+                Ok(t) if t.is_dir() && level < depth => stack.push((p, level + 1)),
+                Ok(t) if t.is_file() && keep(&p) => out.push(p),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+fn first_line(path: &Path) -> Option<String> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let n = f.read(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf[..n]);
+    text.lines().next().map(str::to_string)
+}
+
+/// First `"cwd":"…"` value anywhere in a JSON line.
+fn find_cwd(line: &str) -> Option<PathBuf> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    fn walk(v: &serde_json::Value) -> Option<String> {
+        match v {
+            serde_json::Value::Object(m) => {
+                if let Some(s) = m.get("cwd").and_then(|c| c.as_str()) {
+                    return Some(s.to_string());
+                }
+                m.values().find_map(walk)
+            }
+            _ => None,
+        }
+    }
+    walk(&v).map(PathBuf::from)
+}
+
+fn tail(path: &Path, bytes: u64) -> Option<String> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(bytes))).ok()?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn write(p: &Path, s: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn claude_sessions_need_live_pid() {
+        let h = TempDir::new().unwrap();
+        write(
+            &h.path().join(".claude/sessions/11.json"),
+            r#"{"pid":11,"cwd":"/w/a"}"#,
+        );
+        write(
+            &h.path().join(".claude/sessions/12.json"),
+            r#"{"pid":12,"cwd":"/w/b"}"#,
+        );
+        let s = live(h.path(), SystemTime::now(), &|pid| pid == 11);
+        assert_eq!(
+            s,
+            vec![Session {
+                agent: "claude",
+                cwd: PathBuf::from("/w/a")
+            }]
+        );
+    }
+
+    #[test]
+    fn codex_rollout_cwd_when_recent() {
+        let h = TempDir::new().unwrap();
+        write(
+            &h.path().join(".codex/sessions/2026/12/19/rollout-1.jsonl"),
+            "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/w/c\"}}\n{}\n",
+        );
+        let s = live(h.path(), SystemTime::now(), &|_| false);
+        assert_eq!(
+            s,
+            vec![Session {
+                agent: "codex",
+                cwd: PathBuf::from("/w/c")
+            }]
+        );
+        let later = SystemTime::now() + Duration::from_secs(3 * 3600);
+        assert!(live(h.path(), later, &|_| false).is_empty());
+    }
+
+    #[test]
+    fn transcripts_tail_recent_files() {
+        let h = TempDir::new().unwrap();
+        write(
+            &h.path().join(".claude/projects/-x/abc.jsonl"),
+            "cd /repo/wt/feat\n",
+        );
+        let t = recent_transcripts(h.path(), SystemTime::now());
+        assert_eq!(t.len(), 1);
+        assert!(t[0].contains("/repo/wt/feat"));
+    }
+}

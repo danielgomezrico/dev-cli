@@ -10,13 +10,18 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 colored = "2"
 indicatif = "0.17"
 dirs = "5"
 ratatui = "0.30"
 tui-tree-widget = "0.24"
 rayon = "1.12"
+toon-format = { version = "0.7", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+toml_edit = "0.25.22"
+libc = "0.2.191"
+dialoguer = "0.12.1"
 
 [dev-dependencies]
 tempfile = "3"

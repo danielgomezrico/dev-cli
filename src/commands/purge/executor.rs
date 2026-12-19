@@ -25,6 +25,8 @@ pub struct ExecOptions {
     pub dry_run: bool,
     pub safety: SafetyCtx,
     pub size_mode: SizeMode,
+    /// Where the trash journal lives (see `crate::trash`).
+    pub journal: PathBuf,
 }
 
 /// Delete `items`. Nested path items are skipped (their parent removal
@@ -65,7 +67,7 @@ pub fn execute(
         if opts.dry_run {
             return done(id, size, None, on_done);
         }
-        match remove(path, kind) {
+        match remove(path, kind, &opts.journal) {
             Ok(()) => done(id, size, None, on_done),
             Err(e) => done(id, 0, Some(e.to_string()), on_done),
         }
@@ -80,7 +82,7 @@ pub fn execute(
             let result = if opts.dry_run {
                 Ok(())
             } else {
-                remove_all(paths, &opts.safety)
+                remove_all(paths, &opts.safety, &opts.journal)
             };
             outcomes.push(match result {
                 Ok(()) => done(id, size, None, on_done),
@@ -144,7 +146,7 @@ fn done(
 
 /// Safety-check every path first, then remove them in order; a path that is
 /// already gone counts as removed.
-fn remove_all(paths: &[PathBuf], safety: &SafetyCtx) -> Result<(), String> {
+fn remove_all(paths: &[PathBuf], safety: &SafetyCtx, journal: &Path) -> Result<(), String> {
     for p in paths {
         if std::fs::symlink_metadata(p).is_err() {
             continue;
@@ -152,7 +154,7 @@ fn remove_all(paths: &[PathBuf], safety: &SafetyCtx) -> Result<(), String> {
         assert_deletable(p, safety).map_err(|e| format!("refused: {e}"))?;
     }
     for p in paths {
-        match remove(p, EntryKind::Dir) {
+        match remove(p, EntryKind::Dir, journal) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("{}: {e}", p.display())),
@@ -161,12 +163,14 @@ fn remove_all(paths: &[PathBuf], safety: &SafetyCtx) -> Result<(), String> {
     Ok(())
 }
 
-fn remove(path: &Path, kind: EntryKind) -> std::io::Result<()> {
+/// Directories go through the trash rename so no half-deleted tree is
+/// ever visible to a build that starts meanwhile.
+pub fn remove(path: &Path, kind: EntryKind, journal: &Path) -> std::io::Result<()> {
     let meta = std::fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() || kind == EntryKind::File || !meta.is_dir() {
         std::fs::remove_file(path)
     } else {
-        std::fs::remove_dir_all(path)
+        crate::trash::remove_dir(path, journal)
     }
 }
 
@@ -233,6 +237,7 @@ mod tests {
                 ..Default::default()
             },
             size_mode: SizeMode::Apparent,
+            journal: home.join(".cache/dev"),
         }
     }
 

@@ -61,6 +61,8 @@ pub struct ScanContext<'a> {
     pub home: PathBuf,
     pub tmp_roots: Vec<PathBuf>,
     pub tmp_age: Duration,
+    /// Worktrees whose git state changed more recently are held.
+    pub worktree_active: Duration,
     pub now: SystemTime,
     pub runner: &'a (dyn Runner + Sync),
     pub size_mode: SizeMode,
@@ -361,6 +363,7 @@ pub(crate) mod test_support {
             home: home.to_path_buf(),
             tmp_roots,
             tmp_age: Duration::from_secs(3 * 24 * 3600),
+            worktree_active: Duration::from_secs(24 * 3600),
             now: SystemTime::now(),
             runner,
             size_mode: SizeMode::Apparent,

@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "axi": {
+      "commit": "afbd4f612a40bb764e2d83158a60edee3bd38f02",
+      "computedHash": "cfc70265e8ae8fd7c6aa4ca30c85cd5a7c3460f074f5e832de05f024361c2ba3",
+      "skillPath": ".agents/skills/axi/SKILL.md",
+      "source": "kunchenguid/axi",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

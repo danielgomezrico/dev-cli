@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
 use super::{is_heavy_or_owned_dir, ScanContext, Scanner};
+use crate::activity::worktree::{inspect, only_artifacts, WtState};
 use crate::parallel;
 
 /// Max walk depth from a root (root = 0). Bounds monorepo scans.
@@ -62,13 +63,14 @@ impl Scanner for WorktreesScanner {
             );
         }
 
-        let dirty = parallel::map(listed.iter().map(|l| l.path.as_path()).collect(), |p| {
-            is_dirty(ctx, p)
+        let states = parallel::map(listed.iter().collect(), |l: &Listed| {
+            ctx.note(format!("git status {}", display_path(&l.path, &ctx.home)));
+            inspect(ctx.runner, &l.path, l.locked, ctx.worktree_active, ctx.now)
         });
         let mut out: Vec<Candidate> = listed
             .into_iter()
-            .zip(dirty)
-            .map(|(l, dirty)| l.candidate(dirty, &ctx.home))
+            .zip(states)
+            .map(|(l, st)| l.candidate(st, &ctx.home))
             .collect();
         // Only orphaned checkouts git no longer knows about; never a folder
         // holding a git-listed (possibly dirty) worktree.
@@ -77,14 +79,20 @@ impl Scanner for WorktreesScanner {
                 .into_iter()
                 .filter(|(_, _, p)| !seen.iter().any(|g| g.starts_with(p)))
                 .map(|(group, root, p)| {
-                    Candidate::new(
+                    let clean = only_artifacts(&p);
+                    let c = Candidate::new(
                         Category::Worktrees,
                         group,
                         relative_label(&p, &root, &ctx.home),
                         Target::dir(p),
                         Size::Skipped,
-                        Tier::Local,
-                    )
+                        if clean { Tier::Local } else { Tier::Global },
+                    );
+                    if clean {
+                        c
+                    } else {
+                        c.with_hold("orphaned checkout with files besides build output")
+                    }
                 }),
         );
         out
@@ -100,36 +108,39 @@ struct Listed {
 }
 
 impl Listed {
-    fn candidate(self, dirty: bool, home: &Path) -> Candidate {
-        let tier = if dirty || self.locked {
-            Tier::Global
-        } else {
-            Tier::Local
-        };
-        let note: Vec<&str> = [(self.locked, "locked"), (dirty, "uncommitted changes")]
-            .into_iter()
-            .filter_map(|(on, n)| on.then_some(n))
-            .collect();
+    /// Safe (no reasons) → plain `git worktree remove`, which refuses if
+    /// anything changed meanwhile. Otherwise held for agents, ◆ for humans,
+    /// and removal needs `--force` (twice when locked).
+    fn candidate(self, st: WtState, home: &Path) -> Candidate {
         let shown = display_path(&self.path, home);
-        let label = if note.is_empty() {
+        let label = if st.reasons.is_empty() {
             shown
         } else {
-            format!("{shown} ({})", note.join(", "))
+            format!("{shown} ({})", st.reasons.join(", "))
         };
         let wt_str = self.path.to_string_lossy().into_owned();
-        let mut args = vec!["-C", self.root.as_str(), "worktree", "remove", "--force"];
+        let mut args = vec!["-C", self.root.as_str(), "worktree", "remove"];
+        if st.dirty || self.locked {
+            args.push("--force");
+        }
         if self.locked {
             args.push("--force");
         }
         args.push(wt_str.as_str());
-        Candidate::new(
+        let tier = if st.safe() { Tier::Local } else { Tier::Global };
+        let c = Candidate::new(
             Category::Worktrees,
             self.group,
             label,
             Target::action("git", &args, None, Freed::Paths(vec![self.path.clone()])),
             Size::Skipped,
             tier,
-        )
+        );
+        if st.safe() {
+            c
+        } else {
+            c.with_hold(st.reasons.join(", "))
+        }
     }
 }
 
@@ -152,17 +163,6 @@ fn repo_roots(ctx: &ScanContext) -> Vec<PathBuf> {
         }
     }
     out
-}
-
-fn is_dirty(ctx: &ScanContext, worktree: &Path) -> bool {
-    ctx.note(format!("git status {}", display_path(worktree, &ctx.home)));
-    let wt = worktree.to_string_lossy();
-    let status = ctx.runner.run(
-        "git",
-        &["--no-optional-locks", "-C", &wt, "status", "--porcelain"],
-        None,
-    );
-    status.is_success() && !status.stdout.trim().is_empty()
 }
 
 /// A worktree entry parsed from `git worktree list --porcelain`. The first

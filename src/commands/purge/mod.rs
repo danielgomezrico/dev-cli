@@ -60,7 +60,7 @@ pub struct PurgeArgs {
     pub tmp_age: u64,
 
     /// Verbose output
-    #[arg(short = 'v', long)]
+    #[arg(long)]
     pub verbose: bool,
 }
 
@@ -117,6 +117,7 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
         home,
         tmp_roots: scan::tmp_roots(),
         tmp_age: Duration::from_secs(args.tmp_age * 24 * 3600),
+        worktree_active: worktree_active(),
         now: SystemTime::now(),
         runner,
         size_mode: SizeMode::Disk,
@@ -223,10 +224,27 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
         return 0;
     }
 
+    let cache = crate::trash::cache_dir();
+    let _lock = match crate::trash::lock(&cache) {
+        Ok(Some(l)) => l,
+        Ok(None) => {
+            logger.err("another dev purge / dev agent clean is deleting right now; try again when it finishes.");
+            return 1;
+        }
+        Err(e) => {
+            logger.err(&format!(
+                "cannot take the clean lock in {}: {e}",
+                cache.display()
+            ));
+            return 1;
+        }
+    };
+    crate::trash::sweep(&cache);
     let opts = ExecOptions {
         dry_run: false,
         safety: ctx.safety(),
         size_mode: SizeMode::Disk,
+        journal: cache,
     };
     let bar = logger.progress_bar(items.len() as u64, "deleting…");
     let verbose = args.verbose;
@@ -253,6 +271,81 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
     }
 }
 
+/// What a non-interactive scan needs.
+pub struct ScanRequest<'a> {
+    pub paths: &'a [PathBuf],
+    pub only: &'a [Category],
+    pub skip: &'a [Category],
+    pub tmp_age_days: u64,
+}
+
+/// Scan result for agent commands.
+pub struct Collected {
+    pub roots: Vec<PathBuf>,
+    pub projects: Vec<PathBuf>,
+    pub candidates: Vec<candidate::Candidate>,
+    pub warnings: Vec<String>,
+}
+
+/// Same scan as `dev purge`, silent (no stdout, no progress).
+pub fn collect(req: &ScanRequest, runner: &(dyn Runner + Sync)) -> Collected {
+    let home = dirs::home_dir().unwrap_or_default();
+    let roots = scan_roots(req.paths);
+    let scanners: Vec<Box<dyn scan::Scanner>> = scan::all_scanners()
+        .into_iter()
+        .filter(|s| enabled(s.category(), req.only, req.skip))
+        .collect();
+    let needs_projects = scanners.iter().any(|s| {
+        matches!(
+            s.category(),
+            Category::Projects | Category::Extras | Category::Worktrees
+        )
+    });
+    let projects: Vec<(ProjectType, PathBuf)> = if needs_projects {
+        roots
+            .iter()
+            .flat_map(|r| collect_projects(r, &mut |_| {}))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let ctx = scan::ScanContext {
+        roots: &roots,
+        projects: &projects,
+        home,
+        tmp_roots: scan::tmp_roots(),
+        tmp_age: Duration::from_secs(req.tmp_age_days * 24 * 3600),
+        worktree_active: worktree_active(),
+        now: SystemTime::now(),
+        runner,
+        size_mode: SizeMode::Disk,
+        progress: scan::silent(),
+        warnings: scan::silent(),
+    };
+    let warnings: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let candidates = scan::run_all(&scanners, &ctx, &|ev| {
+        if let ScanEvent::Warn(cat, msg) = ev {
+            if let Ok(mut w) = warnings.lock() {
+                w.push(format!("{}: {msg}", cat.slug()));
+            }
+        }
+    });
+    Collected {
+        roots: roots.clone(),
+        projects: projects.iter().map(|(_, p)| p.clone()).collect(),
+        candidates,
+        warnings: warnings.into_inner().unwrap_or_default(),
+    }
+}
+
+/// `worktree.active_hours` from the config (default on a broken config).
+pub fn worktree_active() -> Duration {
+    let hours = crate::config::Config::load()
+        .map(|c| c.get("worktree.active_hours"))
+        .unwrap_or(24);
+    Duration::from_secs(hours * 3600)
+}
+
 fn elapsed_text(d: Duration) -> String {
     let s = d.as_secs_f64();
     if s < 1.0 {
@@ -273,7 +366,7 @@ fn enabled(cat: Category, only: &[Category], skip: &[Category]) -> bool {
 
 /// Canonical scan roots, sorted, without roots nested under another (the
 /// outer walk covers them); cwd when none given.
-fn scan_roots(paths: &[PathBuf]) -> Vec<PathBuf> {
+pub fn scan_roots(paths: &[PathBuf]) -> Vec<PathBuf> {
     let given: Vec<PathBuf> = if paths.is_empty() {
         vec![std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))]
     } else {

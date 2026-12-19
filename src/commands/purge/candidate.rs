@@ -4,9 +4,13 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
 
 /// Top level of the selection tree. Declaration order is display order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, ValueEnum)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, ValueEnum, Serialize, Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
 pub enum Category {
     Projects,
     Extras,
@@ -34,6 +38,13 @@ impl Category {
         Category::Docker,
     ];
 
+    /// CLI spelling (`package-caches`).
+    pub fn slug(self) -> String {
+        self.to_possible_value()
+            .map(|v| v.get_name().to_string())
+            .unwrap_or_default()
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Category::Projects => "Projects",
@@ -52,19 +63,19 @@ impl Category {
 
 /// `Global` = expensive to recreate (package caches, simulator data, dirty
 /// worktrees…) — listed but unchecked by default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tier {
     Local,
     Global,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EntryKind {
     Dir,
     File,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Size {
     Bytes(u64),
     /// Not measured yet; the scan post-pass sizes it.
@@ -82,7 +93,7 @@ impl Size {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {
     /// A file or directory removed with `std::fs`.
     Path { path: PathBuf, kind: EntryKind },
@@ -99,7 +110,7 @@ pub enum Target {
 }
 
 /// How an action's freed bytes are known.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Freed {
     /// Scan size minus what remains of these paths afterwards.
     Paths(Vec<PathBuf>),
@@ -172,7 +183,7 @@ impl Target {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Candidate {
     pub category: Category,
     /// Second level of the tree (project root, "DerivedData", temp root…).
@@ -181,6 +192,10 @@ pub struct Candidate {
     pub target: Target,
     pub size: Size,
     pub tier: Tier,
+    /// Why AI agents must never delete this (set by scanners that know,
+    /// e.g. a worktree with unpushed state). Humans can still pick it.
+    #[serde(default)]
+    pub hold: Option<String>,
 }
 
 impl Candidate {
@@ -199,7 +214,13 @@ impl Candidate {
             target,
             size,
             tier,
+            hold: None,
         }
+    }
+
+    pub fn with_hold(mut self, reason: impl Into<String>) -> Self {
+        self.hold = Some(reason.into());
+        self
     }
 
     pub fn default_selected(&self) -> bool {

@@ -6,6 +6,7 @@ use std::io::IsTerminal;
 use crate::commands::purge::tree::SelectionTree;
 
 mod keys;
+pub mod prompt;
 mod tree_select;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

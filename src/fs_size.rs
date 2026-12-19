@@ -155,10 +155,69 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
+/// Compact size for agent output: `12.3GB`, `512MB`, `0B` (binary units).
+pub fn compact_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = bytes as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 || v >= 100.0 {
+        format!("{:.0}{}", v, UNITS[i])
+    } else {
+        let s = format!("{:.1}", v);
+        let s = s.strip_suffix(".0").unwrap_or(&s).to_string();
+        format!("{s}{}", UNITS[i])
+    }
+}
+
+/// Parse `20GB`, `1.5TB`, `500MB`, `4096` (bytes) — binary units, case-insensitive.
+pub fn parse_size(text: &str) -> Option<u64> {
+    let t = text.trim().to_ascii_uppercase();
+    let split = t
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(t.len());
+    let (num, unit) = t.split_at(split);
+    let n: f64 = num.parse().ok()?;
+    let mult: u64 = match unit.trim() {
+        "" | "B" => 1,
+        "K" | "KB" => 1 << 10,
+        "M" | "MB" => 1 << 20,
+        "G" | "GB" => 1 << 30,
+        "T" | "TB" => 1 << 40,
+        _ => return None,
+    };
+    if n < 0.0 || !n.is_finite() {
+        return None;
+    }
+    Some((n * mult as f64).round() as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn compact_size_formats() {
+        assert_eq!(compact_size(0), "0B");
+        assert_eq!(compact_size(512 << 20), "512MB");
+        assert_eq!(compact_size(20 << 30), "20GB");
+        assert_eq!(compact_size((12 << 30) + (300 << 20)), "12.3GB");
+    }
+
+    #[test]
+    fn parse_size_accepts_units() {
+        assert_eq!(parse_size("20GB"), Some(20 << 30));
+        assert_eq!(parse_size("20gb"), Some(20 << 30));
+        assert_eq!(parse_size("1.5TB"), Some(3 << 39));
+        assert_eq!(parse_size("500 MB"), Some(500 << 20));
+        assert_eq!(parse_size("4096"), Some(4096));
+        assert_eq!(parse_size("ten"), None);
+        assert_eq!(parse_size("5XB"), None);
+    }
     use tempfile::TempDir;
 
     #[test]
