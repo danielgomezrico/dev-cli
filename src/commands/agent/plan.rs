@@ -58,7 +58,8 @@ pub struct PlanArgs {
     /// Do not shorten long paths
     #[arg(long)]
     pub full: bool,
-    /// Temp entries younger than this many days are left alone
+    /// Temp entries and AI agent / editor leftovers younger than this many
+    /// days are left alone
     #[arg(long, default_value_t = 3)]
     pub tmp_age: u64,
     /// One-off override of disk.warn_free (e.g. 50GB)

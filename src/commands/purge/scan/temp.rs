@@ -128,7 +128,11 @@ const STALE_DEPTH: usize = 2;
 
 /// Newest mtime of `path` and its descendants down to `depth` levels,
 /// without following symlinks. `None` when `path`'s own mtime is unreadable.
-fn newest_mtime(path: &Path, meta: &std::fs::Metadata, depth: usize) -> Option<SystemTime> {
+pub(super) fn newest_mtime(
+    path: &Path,
+    meta: &std::fs::Metadata,
+    depth: usize,
+) -> Option<SystemTime> {
     let own = meta.modified().ok()?;
     if depth == 0 || !meta.is_dir() {
         return Some(own);
@@ -145,13 +149,13 @@ fn newest_mtime(path: &Path, meta: &std::fs::Metadata, depth: usize) -> Option<S
 }
 
 #[cfg(unix)]
-fn is_special(ft: &std::fs::FileType) -> bool {
+pub(super) fn is_special(ft: &std::fs::FileType) -> bool {
     use std::os::unix::fs::FileTypeExt;
     ft.is_socket() || ft.is_fifo() || ft.is_block_device() || ft.is_char_device()
 }
 
 #[cfg(not(unix))]
-fn is_special(_ft: &std::fs::FileType) -> bool {
+pub(super) fn is_special(_ft: &std::fs::FileType) -> bool {
     false
 }
 

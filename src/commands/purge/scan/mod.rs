@@ -14,6 +14,7 @@ use crate::runner::{Runner, Timed};
 use super::candidate::{dedupe_covered, Candidate, Category, Size, Tier};
 use super::safety::{assert_deletable, SafetyCtx};
 
+pub mod agents;
 pub mod android_sdk;
 pub mod docker;
 pub mod emulators;
@@ -106,6 +107,7 @@ pub fn all_scanners() -> Vec<Box<dyn Scanner>> {
         Box::new(worktrees::WorktreesScanner),
         Box::new(temp::TempScanner),
         Box::new(logs::LogsScanner),
+        Box::new(agents::AgentsScanner),
         Box::new(xcode::XcodeScanner),
         Box::new(android_sdk::AndroidSdkScanner),
         Box::new(emulators::EmulatorsScanner),

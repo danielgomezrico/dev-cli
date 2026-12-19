@@ -76,8 +76,10 @@ fn matches_pid_pattern(name: &str, prefix: &str, suffix: &str) -> bool {
     !mid.is_empty() && mid.chars().all(|c| c.is_ascii_digit())
 }
 
+/// `.aider.tags.cache.v4` and Playwright MCP screenshots/traces are
+/// regenerated on demand.
 pub fn is_extra_dir(name: &str) -> bool {
-    matches!(name, ".nyc_output")
+    matches!(name, ".nyc_output" | ".playwright-mcp") || name.starts_with(".aider.tags.cache.v")
 }
 
 /// Directories other scanners own — skip so paths are not double-listed —
@@ -197,6 +199,18 @@ mod tests {
         assert!(is_extra_file("main.rs~"));
         assert!(is_extra_file(".main.rs.swp"));
         assert!(!is_extra_file("~"));
+    }
+
+    #[test]
+    fn matches_agent_tool_caches() {
+        assert!(is_extra_dir(".playwright-mcp"));
+        assert!(is_extra_dir(".aider.tags.cache.v4"));
+        assert!(!is_extra_dir(".aider"));
+        assert!(!is_extra_file(".aider.chat.history.md"));
+        let tmp = TempDir::new().unwrap();
+        fs::create_dir_all(tmp.path().join("app/.playwright-mcp/shots")).unwrap();
+        let found = find_extras(tmp.path());
+        assert_eq!(found, vec![(tmp.path().join("app/.playwright-mcp"), true)]);
     }
 
     #[test]

@@ -49,6 +49,45 @@ pub fn live(home: &Path, now: SystemTime, alive: &dyn Fn(i32) -> bool) -> Vec<Se
     out
 }
 
+/// Live Claude Code sessions as purge needs them: their ids (which name
+/// their transcript, file history, todos…) and the oldest start time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClaudeLive {
+    pub ids: Vec<String>,
+    /// Anything an agent wrote after this may belong to a live session.
+    /// `UNIX_EPOCH` when a live session's start is unreadable (fail closed).
+    pub since: Option<SystemTime>,
+}
+
+/// `~/.claude/sessions/<pid>.json` whose pid is alive.
+pub fn claude_live(home: &Path, alive: &dyn Fn(i32) -> bool) -> ClaudeLive {
+    let mut live = ClaudeLive::default();
+    for f in files_in(&home.join(".claude/sessions"), 1, |p| {
+        p.extension().is_some_and(|e| e == "json")
+    }) {
+        let Some(v) = std::fs::read_to_string(&f)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        else {
+            continue;
+        };
+        let pid = v.get("pid").and_then(|p| p.as_i64()).unwrap_or(0) as i32;
+        if !alive(pid) {
+            continue;
+        }
+        if let Some(id) = v.get("sessionId").and_then(|i| i.as_str()) {
+            live.ids.push(id.to_string());
+        }
+        let start = v
+            .get("startedAt")
+            .and_then(|s| s.as_u64())
+            .map(|ms| SystemTime::UNIX_EPOCH + Duration::from_millis(ms))
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        live.since = Some(live.since.map_or(start, |s| s.min(start)));
+    }
+    live
+}
+
 /// Tails of Claude Code and Codex transcripts written within `RECENT`.
 pub fn recent_transcripts(home: &Path, now: SystemTime) -> Vec<String> {
     let mut files = recent_files(&home.join(".claude/projects"), 2, now, "jsonl");
@@ -156,6 +195,39 @@ mod tests {
                 cwd: PathBuf::from("/w/a")
             }]
         );
+    }
+
+    #[test]
+    fn claude_live_ids_and_oldest_start() {
+        let h = TempDir::new().unwrap();
+        write(
+            &h.path().join(".claude/sessions/11.json"),
+            r#"{"pid":11,"sessionId":"aaa","startedAt":2000}"#,
+        );
+        write(
+            &h.path().join(".claude/sessions/12.json"),
+            r#"{"pid":12,"sessionId":"bbb","startedAt":1000}"#,
+        );
+        write(
+            &h.path().join(".claude/sessions/13.json"),
+            r#"{"pid":13,"sessionId":"dead","startedAt":10}"#,
+        );
+        let mut l = claude_live(h.path(), &|pid| pid != 13);
+        l.ids.sort();
+        assert_eq!(l.ids, vec!["aaa", "bbb"]);
+        assert_eq!(
+            l.since,
+            Some(SystemTime::UNIX_EPOCH + Duration::from_millis(1000))
+        );
+    }
+
+    #[test]
+    fn claude_live_unreadable_start_fails_closed() {
+        let h = TempDir::new().unwrap();
+        write(&h.path().join(".claude/sessions/11.json"), r#"{"pid":11}"#);
+        let l = claude_live(h.path(), &|_| true);
+        assert_eq!(l.since, Some(SystemTime::UNIX_EPOCH));
+        assert!(claude_live(h.path(), &|_| false).since.is_none());
     }
 
     #[test]

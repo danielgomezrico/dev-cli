@@ -61,7 +61,8 @@ pub struct PurgeArgs {
     #[arg(long, value_enum, value_delimiter = ',')]
     pub skip: Vec<Category>,
 
-    /// Temp entries younger than this many days are left alone
+    /// Temp entries and AI agent / editor leftovers younger than this many
+    /// days are left alone
     #[arg(long, default_value_t = 3)]
     pub tmp_age: u64,
 

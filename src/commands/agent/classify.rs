@@ -184,10 +184,11 @@ pub fn device_of(c: &Candidate, home: &Path) -> Option<u64> {
 pub fn shown_path(c: &Candidate, home: &Path) -> String {
     match &c.target {
         Target::Path { path, .. } => display_path(path, home),
-        Target::Paths(ps) => ps
-            .first()
-            .map(|p| display_path(p, home))
-            .unwrap_or_default(),
+        Target::Paths(ps) => match ps.as_slice() {
+            [] => String::new(),
+            [one] => display_path(one, home),
+            [first, rest @ ..] => format!("{} (+{} more)", display_path(first, home), rest.len()),
+        },
         Target::Action { .. } if is_worktree_removal(c) => freed_paths(c)
             .first()
             .map(|p| display_path(p, home))
@@ -284,6 +285,26 @@ mod tests {
         assert_eq!(
             classify(&h, &idle(), &projects),
             Status::Blocked("uncommitted changes".into())
+        );
+    }
+
+    #[test]
+    fn multi_path_items_say_how_many_paths_they_remove() {
+        let home = Path::new("/h");
+        let mk = |ps: &[&str]| {
+            Candidate::new(
+                Category::AgentData,
+                "g",
+                "x",
+                Target::Paths(ps.iter().map(PathBuf::from).collect()),
+                Size::Unknown,
+                Tier::Local,
+            )
+        };
+        assert_eq!(shown_path(&mk(&["/h/a"]), home), "~/a");
+        assert_eq!(
+            shown_path(&mk(&["/h/a", "/h/b", "/h/c"]), home),
+            "~/a (+2 more)"
         );
     }
 
