@@ -1,406 +1,437 @@
-```
+[Install](#get-it) · [Full reference](docs/REFERENCE.md) · Rust · macOS & Linux
+
+```text
 #====================================#
-| ISSUE #1                    $0.00  |
-| .................................. |
+| DEV COMICS * #01 * FREE * RUST CLI |
+|====================================|
+|          _                         |
+|       __| | _____   __             |
+|      / _` |/ _ \ \ / /             |
+|     | (_| |  __/\ V /              |
+|      \__,_|\___| \_/               |
+|  --------------------------------  |
+|  *   THE DISK THAT ATE ITSELF   *  |
+|  --------------------------------  |
 |                                    |
-|            _                       |
-|         __| | _____   __           |
-|        / _` |/ _ \ \ / /           |
-|       | (_| |  __/\ V /            |
-|        \__,_|\___| \_/             |
+|           .------------.           |
+|         .'  @@@@@@@@@@  '.         |
+|        /  @@(O)    (O)@@  \        |
+|       |  @@@   /  \   @@@  |       |
+|       |  @@ \vvvvvvvv/ @@  |       |
+|        \  @@ \^^^^^^/ @@  /        |
+|     ,---'-.@@@@@@@@@@@@.-'---,     |
+|    / Pods  '-.  ||  .-' target\    |
+|   (  .--------'----'--------.  )   |
+|    \ | .------------------. | /    |
+|     \| | $ cargo build    | |/     |
+|      | | ERR: DISK FULL!  | |      |
+|      | '------------------' |      |
+|     /________________________\     |
 |                                    |
-|   ~ THE  DISK  THAT  ATE  ITSELF ~ |
-|                                    |
-|                \  |  /             |
-|             --  (O_O)  --          |
-|                /  /|\  \           |
-|                   / \              |
-|                                    |
-| [################################] |
-|  "it was fine this morning..."     |
-|                                    |
-| .................................. |
-|  a true story. it happened to you. |
+|  || ||| | ||  "it was fine at 9am" |
+|  || ||| | ||  A TRUE DEV STORY.    |
 #====================================#
 
-                  :
+                  |
+                  v
 
 +------------------------------------+
-| .------------------.               |
-| | MONDAY. 9:02 AM. |               |
-| | A FRESH CLONE.   |               |
-| '------------------'               |
+| .--------------------------------. |
+| | MONDAY. 9:02 AM. CLEAN SLATE.  | |
+| '--------------------------------' |
 |                                    |
-|    .--------------------.          |
-|    | .----------------. |     ( (  |
-|    | | $ git clone app| |      ) ) |
-|    | |                | |    c[___]|
-|    | |     (^_^)      | |          |
-|    | '----------------' |          |
-|    '--------------------'          |
-|   /______________________\         |
+|     .--------------------.   ( (   |
+|     | .----------------. |    ) )  |
+|     | | $ git clone    | |  c[___] |
+|     | |   ready. (^_^) | |         |
+|     | '----------------' |  fresh  |
+|     '--------------------'  brew.  |
+|    /______________________\        |
 |                                    |
-| disk [##..................] 9% ahh |
+|  SSD [##..................]  9%    |
 +------------------------------------+
 
-                  :
+                  |
+                  v
 
 +------------------------------------+
-| .--------------------------.       |
-| | 9:15. YOU GET AMBITIOUS. |       |
-| '--------------------------'       |
-|          .-------------------.     |
-|          | hey AI, build all |     |
-|          | five features.    |     |
-|          '-----.-------------'     |
-|                 \                  |
-|                (^_^)               |
-|                 /|\                |
-|                 / \                |
-|     .------+-----+-----+------.    |
-|     |      |     |     |      |    |
-|   [o_o] [o_o] [o_o] [o_o] [o_o]    |
-|   wt/a  wt/b  wt/c  wt/d  wt/e     |
-|     "on it!" x5   (one worktree    |
-|                    each, of course)|
+| .--------------------------------. |
+| | 9:15 AM. YOU GET AMBITIOUS.    | |
+| '--------------------------------' |
+|       .----------------------.     |
+|       | Spin up four agents. |     |
+|       | One worktree each!   |     |
+|       '----------.-----------'     |
+|                   \                |
+|                  (^_^)             |
+|                   /|\              |
+|    .--------+----+---+--------.    |
+|    |        |        |        |    |
+| +-----+  +-----+  +-----+  +-----+ |
+| |[o_o]|  |[o_o]|  |[o_o]|  |[o_o]| |
+| |wt-01|  |wt-02|  |wt-03|  |wt-04| |
+| +-----+  +-----+  +-----+  +-----+ |
+|   *CLACK!*  *BZZT!*  *INSTALL!*    |
 |                                    |
-| disk [####................] 22%    |
+|  SSD [####................] 22%    |
 +------------------------------------+
 
-                  :
+                  |
+                  v
 
 +------------------------------------+
-| .--------------------.             |
-| | ZOOM. INSIDE wt/a. |             |
-| '--------------------'             |
+| .--------------------------------. |
+| | X-RAY: INSIDE JUST ONE BRANCH. | |
+| '--------------------------------' |
+|  ________________________________  |
+| /  wt-01/   (one single tree)    \ |
+| |  node_modules/ [#######] 2.1G  | |
+| |  target/       [#####..] 1.6G  | |
+| |  ios/Pods/     [####...] 1.1G  | |
+| |  build/.gradle [#####..] 1.6G  | |
+| |  ----------------------------  | |
+| |  ONE WORKTREE:         6.4 GB  | |
+| \________________________________/ |
 |                                    |
-|   npm install..  cargo build..     |
-|       pod install..  gradle..      |
+|     ...now multiply by four.       |
 |                                    |
-|    node_modules/  [#########] 2.1G |
-|    target/        [#######..] 1.6G |
-|    ios/Pods/      [#####....] 1.1G |
-|    build/         [####.....] 0.9G |
-|    .gradle/       [###......] 0.7G |
-|                              ------|
-|                     one tree: 6.4G |
-|                                    |
-|    ...now multiply by five.        |
-|                                    |
-| disk [##########..........] 48%    |
+|  SSD [#########...........] 47%    |
 +------------------------------------+
 
-                  :
+                  |
+                  v
+
+   TUE   [####] [####]    merged.
+      \      \
+   WED    [####] [####]   closed.
+        \      \
+   THU     [####] [####]  forgotten.
+          \      \
+   FRI  +---+---+---+---+---+---+
+        |###|###|###|###|###|###|
+        |###|###|###|###|###|###|
+        +---+---+---+---+---+---+
+          ...every byte still here.
+
+   SSD [#############.......] 66%
+
+                  |
+                  v
+
+    .----------------------------.
+    |  AND THAT'S ONLY THE TIP.  |
+    '----------------------------'
+
+                  /\
+                 /  \   your code:
+                /src/\     18 MB
+  ~^~^~^~^~^~^~/------\~^~^~^~^~^~^~^~
+   ~  ~   ~   /  .::.  \   ~   ~   ~
+             /  ::  ::  \
+  -20 GB    / DerivedData\
+           /  Sim Runtimes\
+          / .:: Android :::\
+  -50 GB /   AVDs  SysImgs  \
+        /  NDKs  .gradle     \
+       / :::: ~/.cargo :::::::\
+      /  ~/.npm  pnpm  pub     \
+  -90|  Playwright   Docker     |
+  GB |  Zombie wt/  stale /tmp  |
+      \  HF AI Models  caches  /
+       \ ::: ############ ::: /
+        \   ##############   /
+         \   ############   /
+  -118 GB '-.   ######   .-'
+             '-._####_.-'
+                 '##'
+
+   SSD [##################..] 94% !!
+
+                  |
+                  v
+
+  .----------.
+  | 3:47 PM. |
+  '----------'
+
+    \     |   /    \   |     /
+      \   |  /  !!  \  |   /
+  ======  *  K R A K !  *  ======
+      /  ___ _  _  ___  ___ ___  \
+     /  | __| \| |/ _ \/ __| _ \  \
+    --  | _|| .` | (_) \__ \  _/  --
+     \  |___|_|\_|\___/|___/_|    /
+      /   |  \  !!  /  |   \
+    /     |   \    /   |     \
+
+  No space left on device (os err 28)
+  xcodebuild: disk full
+
+ +-----------------+ +--------------+
+ |     .-----.     | | [X_X]  [X_X] |
+ |    / O   O \    | | wt-01  wt-02 |
+ |   |    O    | ! | | [X_X]  [X_X] |
+ |    \  ___  /    | | wt-03  wt-04 |
+ |     '-----'     | |  ALL DOWN.   |
+ +-----------------+ +--------------+
+ SSD [####################] 100% FULL
+
+                  |
+                  v
+
+ +-----------------+ +--------------+
+ | THE 19-TAB HUNT | |  BOMB SQUAD  |
+ +-----------------+ +--------------+
+ | [so][rd][gh][x] | |  .---.       |
+ | [gh][so][rd][x] | | / ;_; \  'o  |
+ |                 | |  \ ~ /  drip |
+ | "safe to nuke   | |  /---\       |
+ |  DerivedData?"  | |  \ /  SNIP?! |
+ |                 | |   X          |
+ | "why is System  | | -=[.gradle]  |
+ |  Data 180 GB?!" | | -=[Derived]  |
+ |                 | |              |
+ | 3:47 -> 6:15 PM | | RED OR BLUE? |
+ +-----------------+ +--------------+
+
+
+                  .
+                  .
+                  .
+        there's a better way.
+
+
+        \    \     |     /    /
+         \    \    |    /    /
+          \  .--------------.  /
+     ------  | $ dev purge_ |  ------
+          /  '--------------'  \
+         /    /    |    \    \
+        /    /     |     \    \
+
+        ___  _   _ ___  ___ ___
+       | _ \| | | | _ \/ __| __|
+       |  _/| |_| |   / (_ | _|
+       |_|   \___/|_|_\\___|___|
+
+     one command. zero guessing.
+         (or just: $ dev p)
+
+                  |
+                  v
 
 +------------------------------------+
-| .---------.                        |
-| | FRIDAY. |                        |
-| '---------'                        |
+| .--------------------------------. |
+| | TEN SCANNERS. ALL IN PARALLEL. | |
+| '--------------------------------' |
 |                                    |
-|   x8 worktrees  x3 repos  x5 days  |
+|        .---.                       |
+|       /  |  \   )))  RUST / RAYON  |
+|      | --*-- |  )))  10 SCANNERS   |
+|       \  |  /   )))  ZERO DELETES  |
+|        '---'                       |
 |                                    |
-| .---..---..---..---..---..---..---.|
-| |###||###||###||###||###||###||###||
-| |###||###||###||###||###||###||###||
-| |###||###||###||###||###||###||###||
-| '---''---''---''---''---''---''---'|
-|   merged. closed. forgotten.       |
-|                    ...still here.  |
+|  Projects    [#########]  31.4 GB  |
+|  Emulators   [#######..]  22.0 GB  |
+|  Worktrees   [#######..]  21.8 GB  |
+|  Xcode       [######...]  18.2 GB  |
+|  Pkg Caches  [####.....]  11.4 GB  |
+|  Android SDK [###......]   9.6 GB  |
+|  Docker      [##.......]   4.1 GB  |
+|  Temp dirs   [#........]   1.4 GB  |
+|  Logs        [#........]   0.9 GB  |
+|  Extras      [#........]   0.4 GB  |
 |                                    |
-| disk [#############.......] 63%    |
+|  Flutter / Node / Rust / Go / iOS  |
+|  Android / Ruby / Python / etc.    |
 +------------------------------------+
 
-                  :
+                  |
+                  v
 
 +------------------------------------+
-| .-------------------------------.  |
-| | AND THAT'S JUST WHAT YOU SEE. |  |
-| '-------------------------------'  |
+| .--------------------------------. |
+| | YOU PICK. NOTHING'S GONE YET.  | |
+| '--------------------------------' |
 |                                    |
-|                /\                  |
-|               /  \  <- what you see|
-| ~~~~~~~~~~~~~/----\~~~~~~~~~~~~~~~~|
-|              /      \              |
-|             / Derived\             |
-|            /Data  AVDs\            |
-|           /  simulator \           |
-|          /   runtimes   \          |
-|         / ~/.gradle ~/.npm\        |
-|        / pnpm  Pods  docker\       |
-|       /HF models /tmp  NDKs \      |
-|      /_______________________\     |
-|            ^ what you pay          |
+| .- 75.5 GB of 121.2 GB ----------. |
+| |>[x] Projects           31.4 GB | |
+| |  [x] ~/p/shop          12.1 GB | |
+| |    [x] node_modules/    9.0 GB | |
+| |    [x] .next/           3.1 GB | |
+| | [-] Git worktrees      21.8 GB | |
+| |  [ ] wt/wip (dirty) <>  2.4 GB | |
+| | [x] Xcode              18.2 GB | |
+| | [ ] Emulators       <> 22.0 GB | |
+| | [-] Package caches     11.4 GB | |
+| | [x] Docker              4.1 GB | |
+| '--------------------------------' |
+|  Space toggle  / filter  q abort   |
+|  Enter = purge selected            |
 |                                    |
-| disk [##################..] 91% !  |
+|   .----------------------------.   |
+|   | WAIT-- it SIZED everything,|   |
+|   | pre-checked the safe stuff,|   |
+|   | & left <> items UNCHECKED?!|   |
+|   '--------------.-------------'   |
+|                   \   *AHA!*       |
+|                     (^o^)          |
+|                                    |
+|  <> = costly to rebuild: AVDs,     |
+|   sim runtimes, venvs, HF models,  |
+|   global caches, dirty worktrees.  |
 +------------------------------------+
 
-                  :
+                  |
+                  v
 
 +------------------------------------+
-| .----------.                       |
-| | 3:47 PM. |                       |
-| '----------'                       |
+| .--------------------------------. |
+| | PARANOID RULES. ZERO EXCUSES.  | |
+| '--------------------------------' |
 |                                    |
-| No space left on device (os err 28)|
-| npm ERR! code ENOSPC               |
-| Gradle: could not create cache dir |
-| xcodebuild: disk full              |
+|  .-----------.  NEVER TOUCHES:     |
+|  |\         /|  /, $HOME, /Users,  |
+|  | \  SAFE / |  project roots, or  |
+|  |  | RUST|  |  /Volumes/<disk>    |
+|  |  \  *  /  |                     |
+|   \  \   /  /   NEVER FOLLOWS      |
+|    \  \ /  /    SYMLINKS           |
+|     '-.V.-'     (checks real root) |
 |                                    |
-|     \   ___  ___   ___  __  __  /  |
-|   --  | _ )/ _ \ / _ \|  \/  | --  |
-|   --  | _ \ (_) | (_) | |\/| | --  |
-|     / |___/\___/ \___/|_|  |_| \   |
-|                                    |
-|   [x_x] [x_x] [x_x] [x_x] [x_x]    |
-|     all five agents: down.         |
-|                                    |
-| disk [####################] FULL   |
+|  [x] Booted iOS sims & live AVDs   |
+|      are NEVER even listed         |
+|  [x] Dirty / locked worktrees:     |
+|      shown, never pre-checked      |
+|  [x] Non-TTY without -y?           |
+|      dry-run only (exit 2)         |
+|  [x] Press [q] anytime = 0 B gone  |
 +------------------------------------+
 
-                  :
+                  |
+                  v
+
+           .-------------.
+           |  [ ENTER ]  |  *CLACK!*
+           '------v------'
+                  |
+     \     \      v      /     /
+      \  [####] [####] [####]  /
+       \    \     |     /     /
+  __      ___  _  ___  ___  ___ _  _
+  \ \    / / || |/ _ \/ _ \/ __| || |
+   \ \/\/ /| __ | (_) | (_) \__ \ __ |
+    \_/\_/ |_||_|\___/ \___/|___/_||_|
+            \     |     /
+             \   \|/   /
+              '-.   .-'
+                |:::|
+                '---'
+          * parallel wipe *
 
 +------------------------------------+
-| .------------------------.         |
-| | THE OLD WAY: THE HUNT. |         |
-| '------------------------'         |
+|  Projects .......... 31.4 GB   ok  |
+|  Git worktrees ..... 19.4 GB   ok  |
+|  Xcode ............. 18.2 GB   ok  |
+|  Docker ............  4.1 GB   ok  |
+|  Temp / Logs / etc .  2.4 GB   ok  |
+|  --------------------------------  |
+|  FREED ............. 75.5 GB       |
 |                                    |
-| .--..--..--..--..--..--..--.       |
-| |so||rd||gh||so||gh||rd||..|  x14  |
-| '--''--''--''--''--''--''--'  tabs |
-|                                    |
-|  rm -rf DerivedData ...?           |
-|      flutter clean  (x23)          |
-|  pod deintegrate?   cargo clean?   |
-|     docker system prune -a ?!?!    |
-|                                    |
-|     .---------------------------.  |
-|     | is ~/.gradle safe to nuke |  |
-|     | or will it eat my week??  |  |
-|     '------------.--------------'  |
-|            o  O                    |
-|        (T_T);;      3:47 pm        |
-|         /|\            ...         |
-|         / \         6:20 pm        |
+|  SSD [###.................] 14% :) |
 +------------------------------------+
 
-                  :
+                  |
+                  v
 
 +------------------------------------+
-| .-----------------.                |
-| | OR... ONE LINE. |                |
-| '-----------------'                |
+| .--------------------------------. |
+| | 3:49 PM. TWO MINUTES LATER.    | |
+| '--------------------------------' |
 |                                    |
-|       \      \   |   /      /      |
-|        \      \  |  /      /       |
-|           .----------------.       |
-|    ----   |  $ dev purge_  |   ----|
-|           '----------------'       |
-|        /      /  |  \      \       |
-|       /      /   |   \      \      |
+|   [^_^]   [^_^]   [^_^]   [^_^]    |
+|   wt-01   wt-02   wt-03   wt-04    |
+|       all agents: back online.     |
 |                                    |
-|        _ __ _  _ _ _ __ _ ___      |
-|       | '_ \ || | '_/ _` / -_)     |
-|       | .__/\_,_|_| \__, \___|     |
-|       |_|           |___/          |
-|                                    |
-|     one command. no guessing.      |
-|                                    |
-+------------------------------------+
-
-                  :
-
-+------------------------------------+
-| .----------------------------.     |
-| | TEN SCANNERS. ALL AT ONCE. |     |
-| '----------------------------'     |
-|                                    |
-|  projects     [==========]  31 GB  |
-|  extras       [==========] 0.4 GB  |
-|  worktrees    [==========]  21 GB  |
-|  temp         [==========] 1.2 GB  |
-|  logs         [==========] 0.8 GB  |
-|  xcode        [==========]  18 GB  |
-|  android      [==========] 9.6 GB  |
-|  emulators    [==========]  22 GB  |
-|  pkg caches   [==========]  11 GB  |
-|  docker       [==========] 3.4 GB  |
-|                    whirrrrrrrr...  |
-|                                    |
-|  every folder, every cache, every  |
-|  orphaned worktree. sized. sorted. |
-+------------------------------------+
-
-                  :
-
-+------------------------------------+
-| .-------------------------------.  |
-| | YOU PICK. NOTHING'S GONE YET. |  |
-| '-------------------------------'  |
-|                                    |
-| .- 70 GB of 118 GB -------------.  |
-| |>[x] Projects            31 GB |  |
-| |    [x] ~/p/shop         12 GB |  |
-| |      [x] node_modules/   9 GB |  |
-| |      [x] .next/          3 GB |  |
-| | [x] Git worktrees       21 GB |  |
-| | [x] Xcode               18 GB |  |
-| | [ ] Emulators     <>    22 GB |  |
-| | [-] Package caches      11 GB |  |
-| '-------------------------------'  |
-|  space toggle   / filter   q bail  |
-|  enter = go                        |
-|                                    |
-|  <> = costly to rebuild (AVDs,     |
-|       runtimes, venvs, models):    |
-|       listed & sized, NOT checked. |
-+------------------------------------+
-
-                  :
-
-+------------------------------------+
-| .----------------------------.     |
-| | IT HAS RULES. STRICT ONES. |     |
-| '----------------------------'     |
-|                                    |
-| .-----------.                      |
-| |  \     /  |  never: $HOME, /,    |
-| |   \   /   |  a project root,     |
-| |   SAFE    |  /Volumes/<disk>     |
-| |    \ /    |                      |
-|  \    V    /   never follows a     |
-|   \       /    symlink             |
-|    '-._.-'                         |
-|                never lists booted  |
-|                sims or live        |
-|                emulators           |
-|                                    |
-|  dirty / locked worktree?          |
-|  -> listed, never pre-checked      |
-|                                    |
-|  [q] at any time = zero bytes gone |
-+------------------------------------+
-
-                  :
-
-+------------------------------------+
-| .--------.                         |
-| | ENTER. |                         |
-| '--------'                         |
-|                                    |
-| [####] [####] [####] [####] [####] |
-|    \      \     |     /      /     |
-|     \      \    |    /      /      |
-|        ___  ___   ___  ___ _       |
-|       | _ \/ _ \ / _ \| __| |      |
-|       |  _/ (_) | (_) | _||_|      |
-|       |_|  \___/ \___/|_| (_)      |
-|               \  |  /              |
-|              .-------.             |
-|             .---------.            |
-|             | | | | | |            |
-|             | | | | | |            |
-|             '---------'            |
-|                                    |
-|   Projects ......... 31.0 GB  ok   |
-|   Git worktrees .... 21.2 GB  ok   |
-|   Xcode ............ 18.1 GB  ok   |
-|   ------------------------------   |
-|   freed ............ 70.3 GB       |
-|                                    |
-| disk [##..................] 12% :) |
-+------------------------------------+
-
-                  :
-
-+------------------------------------+
-| .-----------------------------.    |
-| | 3:49 PM. TWO MINUTES LATER. |    |
-| '-----------------------------'    |
-|                                    |
-|   [^_^] [^_^] [^_^] [^_^] [^_^]    |
-|    wt/a  wt/b  wt/c  wt/d  wt/e    |
-|           back online.             |
-|                                    |
-|             .-----------------.    |
-|             | where were we?  |    |
-|             '--.--------------'    |
+|            .------------------.    |
+|            | Where were we?   |    |
+|            '---.--------------'    |
 |               /                    |
-|          (^_^)                     |
-|           /|\c[_]                  |
-|           / \                      |
+|        .-----.      ( (            |
+|       / B _ B \      ) )   *shhh*  |
+|        \  u  /     c[___]  (fans   |
+|        /|   |\             silent) |
 |                                    |
-|  two minutes. not two hours.       |
+|   two minutes. not two hours.      |
 +------------------------------------+
 
-                  :
+                  |
+                  v
 
 +------------------------------------+
-| .-----------------.                |
-| | THE NEW NORMAL. |                |
-| '-----------------'                |
+| .--------------------------------. |
+| | YOUR UTILITY BELT.             | |
+| '--------------------------------' |
+|  _   _   _   ____   _   _   _   _  |
+| |=|=|=|=|=|=[DEV ]=|=|=|=|=|=|=|=| |
+|  '   '   '   ''''   '   '   '   '  |
+|                                    |
+|  $ dev purge -n                    |
+|    X-ray dry run: 0 bytes deleted  |
+|                                    |
+|  $ dev purge ~/projects            |
+|    sweep all repos & monorepos     |
+|                                    |
+|  $ dev purge --only emulators      |
+|    sniper: AVDs & iOS sims only    |
+|                                    |
+|  $ dev purge --skip docker,xcode   |
+|    hands off those two zones       |
+|                                    |
+|  $ dev purge -y                    |
+|    autopilot (safe defaults only)  |
+|                                    |
+|  $ dev purge -y --all              |
+|    full wipe (incl. <> tier)       |
+|                                    |
+|  $ dev p                           |
+|    quick-draw alias                |
++------------------------------------+
+
+                  |
+                  v
+
+#====================================#
+|                                    |
+|         ~  T H E   E N D  ~        |
+|      .----------------------.      |
+|      |  ...of full disks.   |      |
+|      '----------------------'      |
 |                                    |
 |    .--> coffee ---> agents --.     |
 |    |                         |     |
 |    |                         v     |
-| dev purge -y            worktrees  |
+|  dev purge               worktrees |
 |    ^                         |     |
 |    |                         v     |
-|    '---- ship <--- caches <-'      |
+|    '---- ship <--- caches --'      |
 |                                    |
-|   build without fear.              |
-|   purge without guessing.          |
-+------------------------------------+
-
-                  :
-
-+------------------------------------+
-| .--------------------.             |
-| | YOUR UTILITY BELT. |             |
-| '--------------------'             |
+|  --------------------------------  |
+|  NEXT ISSUE:                       |
+|  "The Laptop That Never Filled Up" |
 |                                    |
-|  $ dev purge -n                    |
-|    dry run: see it, touch nothing  |
-|                                    |
-|  $ dev purge ~/projects            |
-|    every repo under ~/projects     |
-|                                    |
-|  $ dev purge --only emulators      |
-|    pick which AVDs / sims to drop  |
-|                                    |
-|  $ dev purge --skip docker,xcode   |
-|    hands off those two             |
-|                                    |
-|  $ dev purge -y                    |
-|    no questions, safe defaults     |
-|                                    |
-|  $ dev purge -y --all              |
-|    ...including the <> tier        |
-+------------------------------------+
-
-                  :
-
-#====================================#
-|                                    |
-|          T H E    E N D            |
-|       .-------------------.        |
-|       |  ...or is it?     |        |
-|       '-------------------'        |
-|                                    |
-|   NEXT ISSUE:                      |
-|   "The Laptop That Never Filled Up"|
-|                                    |
-|   starring: you, five agents and   |
-|   70 GB you didn't know you had.   |
-|                                    |
+|  STARRING: you, four agents, and   |
+|  75 GB you didn't know you had.    |
+|  --------------------------------  |
+|  RUST * MACOS & LINUX * MIT * #01  |
 #====================================#
 ```
 
 ## Get it
 
 ```sh
-cargo install --git \
-  https://github.com/danielgomezrico/dev-cli
-dev purge -n  # look first
+cargo install --git https://github.com/danielgomezrico/dev-cli
+dev purge -n  # look first, zero bytes deleted
 ```
 
-macOS or Linux. Every flag, scanner and safety rule: [docs/REFERENCE.md](docs/REFERENCE.md).
+macOS or Linux. Every flag, scanner, keybinding, and safety rule: [docs/REFERENCE.md](docs/REFERENCE.md).
