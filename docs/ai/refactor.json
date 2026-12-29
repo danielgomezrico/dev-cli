@@ -80,6 +80,9 @@
         ],
         "typed-router": [
           "src/*"
+        ],
+        "clippy-strict": [
+          "src/*"
         ]
       },
       "files": [

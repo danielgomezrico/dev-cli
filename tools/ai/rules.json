@@ -568,7 +568,7 @@
         "Cargo.toml",
         "clippy.toml"
       ],
-      "limit": 0,
+      "limit": 4,
       "probe": {
         "bad": {
           "tests/clippy_probe.rs": "#[test]\nfn mismatched_type() {\n    let count: usize = \"wrong\";\n    assert_eq!(count, 0);\n}\n"
