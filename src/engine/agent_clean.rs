@@ -82,17 +82,22 @@ pub fn recheck(item: &Item, act: &Activity, level: Level, ctx: &Ctx) -> Verdict 
     if !paths.is_empty() && paths.iter().all(|p| !path_exists(p)) {
         return Verdict::NoOp("already gone".into());
     }
+    let mut verified_wt: Option<&Path> = None;
     let mut branch = None;
     if classify::is_worktree_removal(c) {
         let Some(wt) = paths.first() else {
             return Verdict::Refused("worktree path unknown".into());
         };
-        if let Err(e) = worktree::verify_linked(ctx.runner, &action_root(c), wt) {
+        let main_root = action_root(c);
+        if let Err(e) = worktree::verify_linked(ctx.runner, &main_root, wt) {
             return Verdict::Refused(e);
         }
         let st = worktree::inspect(ctx.runner, wt, false, ctx.active, SystemTime::now());
         if !st.safe() {
             return Verdict::Refused(st.reasons.join(", "));
+        }
+        if wt != &main_root {
+            verified_wt = Some(wt.as_path());
         }
         branch = st.branch;
     } else if c.category == Category::Worktrees {
@@ -122,8 +127,24 @@ pub fn recheck(item: &Item, act: &Activity, level: Level, ctx: &Ctx) -> Verdict 
     if matches!(c.target, Target::Action { .. }) {
         check.extend(paths.iter().cloned());
     }
+    let adjusted_safety;
+    let safety_ref = if let Some(wt_path) = verified_wt {
+        adjusted_safety = SafetyCtx {
+            project_roots: ctx
+                .safety
+                .project_roots
+                .iter()
+                .filter(|r| r.as_path() != wt_path)
+                .cloned()
+                .collect(),
+            ..ctx.safety.clone()
+        };
+        &adjusted_safety
+    } else {
+        ctx.safety
+    };
     for p in check.iter().filter(|p| path_exists(p)) {
-        if let Err(e) = assert_deletable(p, ctx.safety) {
+        if let Err(e) = assert_deletable(p, safety_ref) {
             return Verdict::Refused(e);
         }
     }
@@ -555,6 +576,59 @@ mod tests {
         let (r, _) = remove_worktree(&i, branch.as_deref(), &clean_runner, &d.path().join("c"));
         assert_eq!(r, "deleted");
         assert!(!path_exists(&wt) && !path_exists(&admin));
+    }
+
+    #[test]
+    fn linked_worktree_in_project_roots_is_allowed_while_main_repo_stays_protected() {
+        let d = TempSandbox::new();
+        let (repo, wt, _) = setup_linked_fixture(d.path());
+        let i = item(wt_cand(&repo, &wt));
+        let clean_runner = linked_runner(&repo, &wt, "", Some("refs/heads/feat"));
+        let mut s = safety(d.path());
+        s.project_roots = vec![repo.clone(), wt.clone()];
+        let v = recheck(
+            &i,
+            &idle(),
+            Level::Ok,
+            &Ctx {
+                projects: &[repo.clone(), wt.clone()],
+                safety: &s,
+                runner: &clean_runner,
+                active: Duration::ZERO,
+                allow_global: false,
+            },
+        );
+        assert_eq!(
+            v,
+            Verdict::Go {
+                branch: Some("refs/heads/feat".into())
+            }
+        );
+
+        let main_item = item(
+            candidate_mother()
+                .category(Category::Temp)
+                .label("repo")
+                .target(Target::dir(repo.clone()))
+                .size(Size::Bytes(10))
+                .build(),
+        );
+        let refused_main = recheck(
+            &main_item,
+            &idle(),
+            Level::Ok,
+            &Ctx {
+                projects: &[repo.clone(), wt],
+                safety: &s,
+                runner: &clean_runner,
+                active: Duration::ZERO,
+                allow_global: false,
+            },
+        );
+        assert!(
+            matches!(&refused_main, Verdict::Refused(r) if r.contains("is a project root")),
+            "{refused_main:?}"
+        );
     }
 
     #[test]
