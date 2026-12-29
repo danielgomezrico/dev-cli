@@ -14,20 +14,27 @@ The visitor must leave able to answer: where does it run, who runs it, when, wha
 
 ## Pinned visual
 
-- **Type:** clay desk with a clay monitor
-- **Description:** a terminal that never leaves the frame. Every step shows its command or output there, in the format `dev` really prints. The disk and four agents react below it.
-- **Asset notes:** the clay frame is sculpted in `site/world.ts` and fitted to real HTML text by `site/clay/panel.ts`
+- **Type:** one clay computer, in the centre of every step
+- **Screen:** the terminal. Every step shows its command or output there, in the format `dev` really prints
+- **Disk:** the open bay of the case, labelled DISK. Leftovers fill it, a red block finds no room, deleted items leave it empty. The folder with a sprout is uncommitted work and never leaves
+- **Processes:** four gears marked AI. They turn while they work, throw their leftovers into the bay, and stop when the disk is full
+- **Keyboard:** its keys go down when somebody types. **Seal:** `dev` itself, from the step where it arrives
+- **Asset notes:** sculpted in `site/world.ts`. The screen is real HTML text, laid on the clay by `site/clay/panel.ts`
+
+## Text
+
+The computer keeps the centre, so text lives at its sides. The title takes one side and the second line answers from the other. Sides and heights change with the step. Each word starts big over the computer, crosses the screen and settles in its place. On phones the text goes above and below, and swaps in the steps marked `low`.
 
 ## Beats
 
 | # | Headline | Sub-line | Visual state | Transition |
 |---|---|---|---|---|
 | 1 | Free disk space from your terminal. | You run it. Your AI agent can too. | the two commands, typed | initial |
-| 2 | Four AI agents start building. | Each downloads its own packages. | four commands, four agents | whip |
-| 3 | Build leftovers bury the disk. | Nobody deletes them. | usage climbs to 94%, lumps pile up | slam |
-| 4 | Your agent gets stuck. | It stops and waits for you. | build error, agent gives up | hush |
-| 5 | One command finds it all. | Nothing is deleted until you confirm. | `dev purge` list | iris |
-| 6 | Caches go. Your work stays. | Your tools rebuild what it deletes. | items checked off, branch kept | punch |
+| 2 | Four AI agents start building. | Four processes, one disk. | four gears arrive, the first one throws node_modules on the disk | whip |
+| 3 | Build leftovers bury the disk. | Nobody deletes them. | usage climbs to 94%, the bay fills up | slam |
+| 4 | Your agent gets stuck. | It stops and waits for you. | the red block finds no room, the gears stop | hush |
+| 5 | One command finds it all. | Nothing is deleted until you confirm. | `dev purge` list, a tick on every item, a ring around your work | iris |
+| 6 | Caches go. Your work stays. | Your tools rebuild what it deletes. | the bay empties, your work stays | punch |
 | 7 | Now the agent unblocks itself. | Live, mid-task, and only safe items. | error, hook, clean, build finished | slam |
 | 8 | It runs at three moments. | Nothing stays running in between. | you type, agent starts, disk is full | whip |
 | 9 | Install it with one line. | Install copies it. You paste it. | the command in your terminal | dusk |
@@ -42,9 +49,9 @@ The visitor must leave able to answer: where does it run, who runs it, when, wha
 
 ## Mobile fallback
 
-- **Strategy:** same steps, restacked: caption, terminal, desk
+- **Strategy:** same steps, restacked: text, computer, text; the gears line up in front of it
 - **Breakpoint:** portrait windows (`max-aspect-ratio: 1/1`); short landscape windows have their own layout
-- **Notes:** on 320 px phones the monitor hides the top of the pile. The terminal still tells the step.
+- **Notes:** on 320 px phones the lower text lies over the edge of the desk
 
 ## Accessibility
 

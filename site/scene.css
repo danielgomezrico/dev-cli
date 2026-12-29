@@ -83,6 +83,10 @@ h1, h2, p, pre {
 .story {
   --ink: var(--color-ink);
   --paper: var(--color-paper-ink);
+  /* the screen of the computer, as wide as the camera of world.ts shows it, and the room left beside it */
+  --mon: min(90svh, 54vw);
+  --edge-x: 2vw;
+  --side: calc((100vw - var(--mon) * 1.08) / 2 - var(--edge-x) - 1.8vw);
 }
 
 /* Override story.css default 30% bar track for >= 3:1 non-text contrast across all skies */
@@ -90,14 +94,27 @@ h1, h2, p, pre {
   background: color-mix(in srgb, currentColor 48%, transparent);
 }
 
-/* Replace story.css `.on .line` opacity fade-up with a crisp spring settle so no banned fade-ups occur */
-.on .line {
-  animation: line-settle calc(var(--beat, 0.625s) * 0.36) var(--ease-spring) both;
+/* Titles are spoken through the picture: each word leaves the computer, crosses the screen big, and settles at its side */
+.on .word {
+  animation: fly calc(var(--beat, 0.625s) * 0.95) calc(var(--beat, 0.625s) * (var(--after, 0) + var(--w) * 0.22)) both;
+  /* on the way it crosses a dark screen and a light desk, so it carries its own outline */
+  paint-order: stroke fill;
+}
+.word:nth-child(even) { --from-y: 4vh; }
+.on .line { animation: none; }
+
+@keyframes fly {
+  0% { opacity: 0; color: var(--color-accent); -webkit-text-stroke: 0.16em var(--color-screen); transform: translate(var(--from-x), var(--from-y)) scale(2.4) rotate(var(--lean)); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); }
+  14% { opacity: 1; }
+  52% { color: var(--color-accent); -webkit-text-stroke: 0.16em var(--color-screen); }
+  72% { opacity: 1; color: inherit; -webkit-text-stroke: 0 transparent; transform: translate(calc(var(--from-x) * -0.03), 0) scale(0.97) rotate(0deg); animation-timing-function: ease-in-out; }
+  100% { opacity: 1; transform: none; }
 }
 
-@keyframes line-settle {
-  0% { transform: translateY(7px) scale(0.985); }
-  100% { transform: none; }
+@keyframes drift {
+  0%, 100% { translate: 0 0; }
+  30% { translate: 5px -8px; }
+  65% { translate: -4px 6px; }
 }
 
 .dawn { background: linear-gradient(180deg, var(--sky-dawn-top), var(--sky-dawn-bot) 64%); }
@@ -109,8 +126,8 @@ h1, h2, p, pre {
 .dusk { background: linear-gradient(180deg, var(--sky-dusk-top), var(--sky-dusk-bot) 72%); }
 
 .sky {
-  --iris-x: 66%;
-  --iris-y: 58%;
+  --iris-x: 50%;
+  --iris-y: 44%;
 }
 
 /* Pressed directly into the sculpted 3D clay sheet so surface lumps & grain show through */
@@ -135,16 +152,17 @@ h1, h2, p, pre {
 .term {
   --row: 1.5em;
   position: absolute;
-  left: 44.5%;
-  right: 6.5%;
-  top: calc(3% + 48px);
-  height: calc(var(--row) * 8.4);
-  border-radius: 10px;
+  left: calc(50% - var(--mon) / 2);
+  top: 6.5%;
+  width: var(--mon);
+  aspect-ratio: 4.25 / 2;
+  transform-origin: 0 0;
+  border-radius: 0.5em;
   background: var(--color-screen);
   color: var(--color-screen-ink);
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: clamp(14px, min(1.55vw, 2.6vh), 26px);
+  font-size: calc(var(--mon) / 27.8);
   line-height: var(--row);
   overflow: hidden;
 }
@@ -152,7 +170,7 @@ h1, h2, p, pre {
 .term .screen {
   position: absolute;
   inset: 0;
-  padding: 0 1em;
+  padding: 0 0.9em;
   display: grid;
   grid-template-rows: auto 1fr auto;
   align-content: stretch;
@@ -186,7 +204,7 @@ h1, h2, p, pre {
 .cmd::before { content: "$ "; color: var(--color-screen-gold); }
 .a1::before { color: oklch(74% 0.15 32); }
 .a2::before { color: oklch(76% 0.1 240); }
-.a3::before { color: var(--color-screen-gold); }
+.a3::before { color: oklch(76% 0.13 355); }
 .a4::before { color: oklch(76% 0.11 305); }
 .bad { color: var(--color-screen-red); }
 .bad::before { content: "error: "; }
@@ -258,16 +276,30 @@ h1, h2, p, pre {
 
 .caption {
   position: absolute;
-  left: max(24px, 5vw);
-  top: 44px;
-  bottom: 84px;
-  width: min(39vw, 530px);
-  display: grid;
-  align-content: center;
-  justify-items: start;
-  gap: 14px;
+  inset: 0;
   color: var(--color-ink);
 }
+
+/* The computer has the centre. The title takes one side and the rest answers from the other */
+.head,
+.tail {
+  position: absolute;
+  width: var(--side);
+  display: grid;
+  justify-items: start;
+  gap: 0.7em;
+  font-size: clamp(16px, calc(var(--side) * 0.074), 30px);
+  animation: drift calc(var(--beat, 0.625s) * 16) ease-in-out infinite;
+}
+
+.head { left: var(--edge-x); top: 21%; --from-x: 36vw; --from-y: 16vh; --lean: -7deg; }
+.tail { right: var(--edge-x); top: 33%; --from-x: -58vw; --from-y: 10vh; --lean: 5deg; --after: 1; animation-delay: calc(var(--beat, 0.625s) * -7); }
+[data-at^="right"] .head { left: auto; right: var(--edge-x); --from-x: -36vw; --lean: 7deg; }
+[data-at^="right"] .tail { right: auto; left: var(--edge-x); --from-x: 58vw; --lean: -5deg; }
+[data-at$="high"] .head { top: 9%; }
+[data-at$="high"] .tail { top: 40%; }
+[data-at$="low"] .head { top: 27%; }
+[data-at$="low"] .tail { top: 13%; }
 
 .step[data-tone="dark"] .caption {
   color: var(--color-paper-ink);
@@ -275,35 +307,32 @@ h1, h2, p, pre {
 
 /* Plain stamped timestamp — no pill box so it never mimics or competes with 3D clay bubbles */
 .when {
-  display: inline-block;
   color: var(--color-ink-soft);
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: clamp(14px, 1.15vw, 17px);
-  line-height: 1.2;
+  font-size: 0.9em;
+  line-height: 1.25;
 }
 
 .step[data-tone="dark"] .when {
   color: var(--color-paper-muted);
 }
 
-.caption :is(h1, h2) {
+.caption :is(h1, h2, .shout) {
   min-width: 0;
-  overflow-wrap: break-word;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(33px, 4.6vw, 70px);
-  line-height: 1.01;
+  font-size: clamp(25px, calc(var(--side) * 0.185), 92px);
+  line-height: 1;
   letter-spacing: -0.03em;
-  text-wrap: balance;
 }
 
-.caption p {
+.caption .line {
   font-family: var(--font-body);
-  font-size: clamp(19px, 1.95vw, 27px);
+  font-size: clamp(18px, calc(var(--side) * 0.118), 56px);
   font-weight: 600;
-  line-height: 1.32;
-  max-width: 24em;
+  line-height: 1.16;
+  letter-spacing: -0.015em;
 }
 
 .actions {
@@ -311,7 +340,6 @@ h1, h2, p, pre {
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  font-size: clamp(19px, 1.95vw, 27px);
 }
 
 .cta,
@@ -548,35 +576,45 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--color-pape
 }
 
 @media (max-aspect-ratio: 1/1) {
-  .sky {
-    --iris-x: 50%;
-    --iris-y: 62%;
+  .story {
+    --mon: min(88vw, 51svh);
+    --edge-x: 20px;
+    --side: calc(100vw - 40px);
   }
-  .caption {
-    left: 20px;
-    right: 20px;
-    width: auto;
-    top: 48px;
-    bottom: auto;
-    align-content: start;
-    gap: 8px;
+  .bubble {
+    padding: 0.4em 0.7em 0.45em;
+    font-size: clamp(12px, 3.2vw, 19px);
   }
   .term {
-    left: calc(3% + 14px);
-    right: calc(3% + 14px);
-    top: calc(3% + 246px);
-    font-size: clamp(12px, 3.3vw, 24px);
-    --row: 1.44em;
-    height: calc(var(--row) * 8.4);
+    top: 24%;
+  }
+  .head,
+  .tail,
+  [data-at] .head,
+  [data-at] .tail {
+    left: var(--edge-x);
+    right: var(--edge-x);
+    top: auto;
+    gap: 6px;
+    font-size: clamp(16px, 4.6vw, 26px);
+    --from-x: 0vw;
+    --from-y: 34vh;
+  }
+  [data-at] .head { top: 44px; }
+  [data-at] .tail { bottom: calc(var(--ctl) + 26px); --from-y: -42vh; }
+  [data-at$="low"] .head { top: auto; bottom: calc(var(--ctl) + 26px); --from-y: -34vh; }
+  [data-at$="low"] .tail { bottom: auto; top: 52px; --from-y: 42vh; }
+  .word:nth-child(even) { --from-y: 26vh; --from-x: 30vw; }
+  :is([data-at$="low"] .head, [data-at] .tail) .word:nth-child(even) { --from-y: -26vh; }
+  [data-at$="low"] .tail .word:nth-child(even) { --from-y: 26vh; }
+  .caption :is(h1, h2, .shout) {
+    font-size: clamp(26px, 8.4vw, 60px);
+  }
+  .caption .line {
+    font-size: clamp(18px, 5.2vw, 34px);
   }
   .moments > div {
     grid-template-columns: 1fr;
-  }
-  .caption :is(h1, h2) {
-    font-size: clamp(27px, 8.2vw, 44px);
-  }
-  .caption p {
-    font-size: clamp(18px, 4.6vw, 22px);
   }
   .cta {
     min-height: 44px;
@@ -600,51 +638,35 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--color-pape
   }
 }
 
-@media (max-width: 360px) and (max-aspect-ratio: 1/1) {
-  .term {
-    top: calc(3% + 208px);
-  }
-}
-
 @media (max-height: 480px) {
-  .term {
-    left: 51%;
-    top: calc(3% + 30px);
-    font-size: 12px;
+  .bubble {
+    padding: 0.35em 0.6em 0.4em;
+    font-size: 11.5px;
   }
-  .caption {
-    top: 38px;
-    bottom: 68px;
-    width: min(42vw, 420px);
-    gap: 6px;
+  .head,
+  .tail {
+    gap: 5px;
   }
-  .when {
-    font-size: 13px;
-  }
-  .caption :is(h1, h2) {
-    font-size: clamp(23px, 4vw, 34px);
-  }
-  .caption p {
-    font-size: 18px;
-    line-height: 1.22;
+  .caption :is(h1, h2, .shout) {
+    font-size: clamp(21px, calc(var(--side) * 0.13), 34px);
   }
   .cta {
     min-height: 44px;
-    padding: 0 14px;
+    padding: 0 13px;
     font-size: 14px;
   }
 }
 
 @media (max-width: 360px) {
-  .caption {
-    left: 12px;
-    right: 12px;
-    top: 44px;
-    gap: 6px;
-  }
-  .caption :is(h1, h2) {
-    font-size: 25px;
-  }
+  .story { --mon: 82vw; }
+  .caption :is(h1, h2, .shout) { font-size: 23px; }
+  .caption .line { font-size: 18px; letter-spacing: -0.03em; }
+  .step:not([data-step-id="install"]) .when { font-size: 13px; }
+  [data-at] .head { top: 34px; }
+  [data-at] .tail,
+  [data-at$="low"] .head { bottom: calc(var(--ctl) + 22px); }
+  [data-at$="low"] .tail { bottom: auto; top: 40px; }
+  [data-at$="low"] .head { top: auto; }
   .actions {
     gap: 8px;
     flex-wrap: nowrap;
