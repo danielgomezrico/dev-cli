@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>dev — Clear disk bloat without touching live work</title>
-<meta name="description" content="A Rust CLI for developers and AI coding agents on macOS and Linux. Ten parallel scanners size build artifacts, caches, stale worktrees and emulators while keeping dirty branches safe.">
+<title>dev: free disk space from your terminal, for you and your AI agents</title>
+<meta name="description" content="A command-line tool for macOS and Linux. Run dev purge yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
+<link rel="canonical" href="https://danielgomezrico.github.io/dev-cli/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="dev — Clear disk bloat without touching live work">
-<meta property="og:description" content="Ten parallel Rust scanners size build caches, stale worktrees and emulators while holding uncommitted work safe.">
-<meta property="og:image" content="og.png">
+<meta property="og:url" content="https://danielgomezrico.github.io/dev-cli/">
+<meta property="og:title" content="dev: free disk space from your terminal, for you and your AI agents">
+<meta property="og:description" content="A command-line tool for macOS and Linux. Run dev purge yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
+<meta property="og:image" content="https://danielgomezrico.github.io/dev-cli/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="dev — Clear disk bloat without touching live work">
-<meta name="twitter:description" content="One command for developers, plus dev agent so coding agents heal full disks safely.">
-<meta name="twitter:image" content="og.png">
+<meta name="twitter:title" content="dev: free disk space from your terminal, for you and your AI agents">
+<meta name="twitter:description" content="A command-line tool for macOS and Linux. Run dev purge yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
+<meta name="twitter:image" content="https://danielgomezrico.github.io/dev-cli/og.png">
 <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +25,7 @@
 <link rel="stylesheet" href="scene.css">
 </head>
 <body>
-<main class="story" data-tone="light" aria-label="How dev clears disk bloat without touching live work">
+<main class="story" data-tone="light" aria-label="How dev frees disk space from the terminal, for you and your AI agents">
   <script>document.currentScript.parentElement.dataset.live=''</script>
   <div class="world" aria-hidden="true">
     <div class="sky dawn on" data-in="morning"></div>
@@ -32,8 +34,9 @@
     <div class="sky outage" data-in="crash"></div>
     <div class="sky gold" data-in="scan"></div>
     <div class="sky mint" data-in="clean"></div>
-    <div class="sky dusk" data-in="rest"></div>
-    <img class="flat" src="og.png" alt="">
+    <div class="sky gold" data-in="agent"></div>
+    <div class="sky studio" data-in="when"></div>
+    <div class="sky dusk" data-in="install"></div>
     <div class="rig"><div class="camera"><div class="jolt">
       <div class="clay">
         <div data-in="spawn">
@@ -45,110 +48,275 @@
           <b class="bubble" data-bubble="grad" data-cue="grad" data-late="0.125">.gradle</b>
           <b class="bubble" data-bubble="dirty" data-cue="dirty" data-late="0.125">wip branch</b>
         </div>
-        <div data-in="crash">
-          <b class="bubble" data-bubble="err" data-cue="err" data-late="0.125">disk full</b>
-        </div>
         <div data-in="scan">
-          <b class="bubble" data-bubble="cmd" data-cue="cmd" data-late="0.125">dev purge</b>
-          <b class="bubble" data-bubble="shield" data-cue="shield" data-late="0.125">dirty held</b>
+          <b class="bubble" data-bubble="shield" data-cue="shield" data-late="0.125">held back</b>
         </div>
         <div data-in="clean">
-          <b class="bubble" data-bubble="hook" data-cue="hook" data-late="0.125">dev agent</b>
           <b class="bubble" data-bubble="kept" data-cue="kept" data-late="0.125">branch safe</b>
+        </div>
+      </div>
+      <div class="screens">
+        <div class="term" data-panel>
+          <div class="screen" data-in="morning">
+            <p class="tab">Terminal</p>
+            <div class="rows">
+              <p class="row cmd" data-cue="pick">dev purge <span class="dim"># you</span></p>
+              <p class="row cmd" data-cue="auto">dev agent clean --safe <span class="dim"># your agent</span></p>
+            </div>
+            <p class="disk" style="--used:61%"><i></i><b>disk 61% full</b></p>
+          </div>
+          <div class="screen" data-in="spawn">
+            <p class="tab">4 agents, 4 branches</p>
+            <div class="rows">
+              <p class="row cmd a1" data-cue="ag1">npm ci</p>
+              <p class="row cmd a2" data-cue="ag2">cargo build</p>
+              <p class="row cmd a3" data-cue="ag3">pod install</p>
+              <p class="row cmd a4" data-cue="ag4">gradlew build</p>
+            </div>
+            <p class="disk" style="--used:66%"><i></i><b>disk 66% full</b></p>
+          </div>
+          <div class="screen" data-in="bloat">
+            <p class="tab">disk usage</p>
+            <div class="meter">
+              <div class="ticker"><span data-cue="targ" data-now="71%"></span><span data-cue="xcode" data-now="78%"></span><span data-cue="pods" data-now="84%"></span><span data-cue="grad" data-now="89%"></span><span data-cue="sim" data-now="94%"></span></div>
+              <div class="segs"><i class="seg" data-cue="targ"></i><i class="seg" data-cue="xcode"></i><i class="seg" data-cue="pods"></i><i class="seg" data-cue="grad"></i><i class="seg" data-cue="sim"></i></div>
+            </div>
+            <p class="status">every build adds more</p>
+          </div>
+          <div class="screen" data-in="crash">
+            <p class="tab">AI agent, without dev</p>
+            <div class="rows">
+              <p class="row cmd still">cargo build</p>
+              <p class="row bad" data-cue="err">No space left on device</p>
+              <p class="row say" data-cue="ask">Stopped. 8.5 GB free now: big builds could fail again.</p>
+            </div>
+            <p class="disk" style="--used:98%"><i></i><b>disk 98% full</b></p>
+          </div>
+          <div class="screen" data-in="scan">
+            <p class="tab">you, in the terminal</p>
+            <div class="rows">
+              <p class="row cmd" data-cue="cmd">dev purge</p>
+              <p class="row on-list" data-cue="lift">node_modules, target/</p>
+              <p class="row on-list" data-cue="safe">DerivedData, .gradle</p>
+              <p class="row off-list" data-cue="shield">branch: uncommitted work</p>
+              <p class="row ask" data-cue="stamp">Delete selected? Enter</p>
+            </div>
+            <p class="disk" style="--used:98%"><i></i><b>disk 98% full</b></p>
+          </div>
+          <div class="screen" data-in="clean">
+            <p class="tab">you, in the terminal</p>
+            <div class="rows">
+              <p class="row gone" data-cue="w1">node_modules</p>
+              <p class="row gone" data-cue="w2">target/</p>
+              <p class="row gone" data-cue="w3">DerivedData</p>
+              <p class="row gone" data-cue="w4">Pods, .gradle</p>
+              <p class="row kept" data-cue="kept">kept: uncommitted branch</p>
+            </div>
+            <p class="disk" style="--used:98%"><i></i><b>disk 98% full</b></p>
+            <p class="disk" style="--used:70%" data-cue="w5"><i></i><b>disk 70% full</b></p>
+          </div>
+          <div class="screen" data-in="agent">
+            <p class="tab">Claude Code, with dev</p>
+            <div class="rows">
+              <p class="row cmd" data-cue="run">cargo build</p>
+              <p class="row bad" data-cue="fail">No space left on device</p>
+              <p class="row hook" data-cue="hook">hook: run dev agent plan</p>
+              <p class="row cmd" data-cue="fix">dev agent clean --safe</p>
+              <p class="row good" data-cue="free">freed 42GB</p>
+              <p class="row good" data-cue="pass">cargo build: finished</p>
+            </div>
+            <p class="disk" style="--used:98%"><i></i><b>disk 98% full</b></p>
+            <p class="disk" style="--used:88%" data-cue="free"><i></i><b>disk 88% full</b></p>
+          </div>
+          <div class="screen" data-in="when">
+            <p class="tab">what wakes dev</p>
+            <div class="rows">
+              <p class="row pair" data-cue="you"><b>You type</b> dev purge</p>
+              <p class="row pair" data-cue="open"><b>Agent starts</b> disk check</p>
+              <p class="row pair" data-cue="error"><b>Disk is full</b> dev agent clean</p>
+            </div>
+            <p class="status">nothing runs in the background</p>
+          </div>
+          <div class="screen" data-in="install">
+            <p class="tab">your terminal</p>
+            <div class="rows">
+              <p class="row cmd" data-cue="paste">cargo install --git <span class="whole">https://github.com/danielgomezrico/dev-cli</span></p>
+              <p class="row dim" data-cue="hooks">optional, for your AI agents:</p>
+              <p class="row cmd" data-cue="hooks">dev install --agent <span class="whole">claude,codex,opencode --yes</span></p>
+            </div>
+            <p class="status" data-status>Press Install to copy the install line</p>
+          </div>
         </div>
       </div>
     </div></div></div>
   </div>
 
-  <article class="step on" data-step-id="morning" data-tone="light" data-name="Clean drive">
+  <article class="step on" data-step-id="morning" data-tone="light" data-name="What dev is">
     <div class="caption">
-      <span class="when">9:02 am</span>
-      <h1 data-words>dev clears bloat, not work.</h1>
-      <p class="line">Rust CLI for macOS and Linux.</p>
+      <span class="when">a command-line tool</span>
+      <h1 data-words>Free disk space from your terminal.</h1>
+      <p class="line">You run it. Your AI agent can too.</p>
       <div class="actions">
-        <a class="cta" data-copy href="#install">Copy cargo install</a>
-        <a class="cta secondary" href="#install">Commands</a>
+        <a class="cta" data-install href="#install">Install</a>
+        <a class="cta secondary" href="#details">How it works</a>
       </div>
     </div>
   </article>
 
-  <article class="step" data-step-id="spawn" data-tone="light" data-name="Four branches">
+  <article class="step" data-step-id="spawn" data-tone="light" data-name="Agents build">
     <div class="caption">
-      <span class="when">9:15 am, four branches</span>
-      <h2 data-words>Four agents branch out.</h2>
-      <p class="line">Each clones its own packages.</p>
+      <span class="when">9:15 am</span>
+      <h2 data-words>Four AI agents start building.</h2>
+      <p class="line">Each downloads its own packages.</p>
     </div>
   </article>
 
   <article class="step" data-step-id="bloat" data-tone="light" data-name="The pile-up">
     <div class="caption">
-      <span class="when">2:10 pm, 94% full</span>
-      <h2 data-words>Caches bury the drive.</h2>
-      <p class="line">Build trees stack on hidden SDKs.</p>
+      <span class="when">2:10 pm</span>
+      <h2 data-words>Build leftovers bury the disk.</h2>
+      <p class="line">Nobody deletes them.</p>
     </div>
   </article>
 
-  <article class="step" data-step-id="crash" data-tone="dark" data-name="Disk full">
+  <article class="step" data-step-id="crash" data-tone="dark" data-name="Without dev">
     <div class="caption">
-      <span class="when">3:47 pm, error 28</span>
-      <h2 data-words>No space left.</h2>
-      <p class="line">Builds crash. Guessing rm risks your branch.</p>
+      <span class="when">3:47 pm, without dev</span>
+      <h2 data-words>Your agent gets stuck.</h2>
+      <p class="line">It stops and waits for you.</p>
     </div>
   </article>
 
-  <article class="step" data-step-id="scan" data-tone="light" data-name="Parallel scan">
+  <article class="step" data-step-id="scan" data-tone="light" data-name="You run dev purge">
     <div class="caption">
-      <span class="when">3:48 pm, ten scanners</span>
-      <h2 data-words>Sizes everything. Deletes nothing yet.</h2>
-      <p class="line">Safe caches checked. Dirty branches held back.</p>
+      <span class="when">3:48 pm, you type</span>
+      <h2 data-words>One command finds it all.</h2>
+      <p class="line">Nothing is deleted until you confirm.</p>
     </div>
   </article>
 
-  <article class="step" data-step-id="clean" data-tone="light" data-name="Safe wipe">
+  <article class="step" data-step-id="clean" data-tone="light" data-name="What it clears">
     <div class="caption">
-      <span class="when">3:49 pm, parallel wipe</span>
-      <h2 data-words>Bloat morphs away. Work stays.</h2>
-      <p class="line">Run dev purge, or let dev agent clean.</p>
+      <span class="when">3:49 pm, you confirm</span>
+      <h2 data-words>Caches go. Your work stays.</h2>
+      <p class="line">Your tools rebuild what it deletes.</p>
     </div>
   </article>
 
-  <article class="step" data-step-id="rest" data-tone="dark" data-name="Back to work">
+  <article class="step" data-step-id="agent" data-tone="light" data-name="Your agent runs it">
     <div class="caption">
-      <span class="when">3:50 pm, disk breathing</span>
-      <h2 data-words>Two minutes, not two hours.</h2>
-      <p class="line">Open source in Rust for macOS and Linux.</p>
+      <span class="when">next week, with dev</span>
+      <h2 data-words>Now the agent unblocks itself.</h2>
+      <p class="line">Live, mid-task, and only safe items.</p>
+    </div>
+  </article>
+
+  <article class="step" data-step-id="when" data-tone="light" data-name="When it runs">
+    <div class="caption">
+      <span class="when">no background process</span>
+      <h2 data-words>It runs at three moments.</h2>
+      <p class="line">Nothing stays running in between.</p>
+    </div>
+  </article>
+
+  <article class="step" data-step-id="install" data-tone="dark" data-name="Install">
+    <div class="caption">
+      <span class="when">your turn</span>
+      <h2 class="before-copy" data-words>Install it with one line.</h2>
+      <h2 class="after-copy" data-words>Copied. Paste it in your terminal.</h2>
+      <p class="line before-copy">Install copies it. You paste it.</p>
+      <p class="line after-copy">Then press Enter. Needs Rust.</p>
       <div class="actions">
-        <a class="cta" data-copy href="#install">Copy cargo install</a>
-        <a class="cta secondary" href="https://github.com/danielgomezrico/dev-cli">View on GitHub</a>
+        <a class="cta" data-install href="#install">Install</a>
+        <button type="button" class="cta secondary" data-hook>Let my AI agents use it</button>
       </div>
     </div>
   </article>
 
-  <a data-dock data-copy href="#install">Copy cargo install</a>
+  <a data-dock data-install href="#install">Install</a>
 </main>
 
 <p class="sr-live" aria-live="polite" id="copy-status"></p>
 
-<section class="after" id="install" aria-labelledby="install-heading">
+<section class="after" id="details" aria-labelledby="details-heading">
   <div class="after-inner">
     <div class="install-head">
-      <h2 id="install-heading">Install dev in one command.</h2>
-      <p>Start with a dry run (<code>dev purge -n</code>) that deletes zero bytes, or wire coding agents so full disks heal automatically without touching live worktrees.</p>
+      <h2 id="details-heading">The same full disk, twice.</h2>
+      <p>AI agents install packages and build in every branch they open. The leftovers add up until a command fails. What happens next depends on whether the agent has <code>dev</code>.</p>
     </div>
 
-    <div class="command-grid">
-      <div class="command-card">
-        <span class="command-label">1. Install the Rust binary</span>
-        <pre><code>cargo install --git https://github.com/danielgomezrico/dev-cli</code></pre>
-        <p class="command-note">Then run <code>dev purge -n</code> to inspect every sized item before deleting a byte.</p>
-        <button type="button" class="copy-btn" data-copy-text="cargo install --git https://github.com/danielgomezrico/dev-cli">Copy cargo install</button>
-      </div>
+    <div class="versus">
+      <figure class="session stuck">
+        <figcaption>Without dev, the agent hands it to you</figcaption>
+        <pre><code><b>$</b> cargo build
+<i>error: No space left on device (os error 28)</i>
 
-      <div class="command-card">
-        <span class="command-label">2. Add the coding-agent session hook</span>
-        <pre><code>dev install --agent claude,codex,opencode --yes</code></pre>
-        <p class="command-note">Agents automatically answer disk-full errors with <code>dev agent plan</code> and <code>dev agent clean --safe</code>.</p>
-        <button type="button" class="copy-btn secondary" data-copy-text="dev install --agent claude,codex,opencode --yes">Copy agent hook</button>
+I removed the failed build. Still open:
+- Disk space: 8.5 GB free, so big builds or test runs could fail again.</code></pre>
+        <p>The task stays unfinished. You look for what is safe to delete, and a wrong <code>rm -rf</code> takes unsaved work with it.</p>
+      </figure>
+      <figure class="session moving">
+        <figcaption>With dev, the agent clears it and goes on</figcaption>
+        <pre><code><b>$</b> cargo build
+<i>error: No space left on device (os error 28)</i>
+<u>hook: The disk is full. Run `dev agent plan`…</u>
+<b>$</b> dev agent clean --safe
+<u>freed: 42GB</u>
+<b>$</b> cargo build
+<u>Finished</u></code></pre>
+        <p>The hook answers the failed command right away. The agent frees space, runs the build again and keeps working.</p>
+      </figure>
+    </div>
+    <p class="example-note">Example sessions. Sizes depend on your machine.</p>
+
+    <div class="block">
+      <h2>When it runs</h2>
+      <p>There is no daemon and no schedule. <code>dev</code> runs when one of these happens, then exits.</p>
+      <dl class="moments">
+        <div><dt>You type it</dt><dd><code>dev purge</code> opens a list with the size of every item. Nothing is deleted until you confirm.</dd></div>
+        <div><dt>An agent session starts</dt><dd>A hook tells the agent how much disk is free, in one line. It deletes nothing.</dd></div>
+        <div><dt>A command fails with “No space left on device”</dt><dd>In Claude Code, a hook tells the agent to run <code>dev agent plan</code>, then <code>dev agent clean</code>, then retry. Codex and OpenCode learn the same steps when the session starts.</dd></div>
+      </dl>
+    </div>
+
+    <div class="block split">
+      <div>
+        <h2>What it clears</h2>
+        <ul class="list goes">
+          <li><b>Build output</b> node_modules, target/, Pods, .next, build/</li>
+          <li><b>Xcode and Android</b> DerivedData, old device support, SDK images no emulator uses</li>
+          <li><b>Finished git worktrees</b> clean ones, and their branches survive</li>
+          <li><b>Leftovers</b> old temp files, logs, app updaters, Docker build cache</li>
+        </ul>
+        <p>Items that are slow to get back, like emulators and AI models, are listed but never pre-selected.</p>
+      </div>
+      <div>
+        <h2>What it keeps for you</h2>
+        <ul class="list stays">
+          <li><b>Uncommitted work</b> agents can never delete that worktree, and for you it starts unselected</li>
+          <li><b>Anything in use</b> agents are refused when a process, a build or another session has it open</li>
+          <li><b>Running emulators</b> booted simulators and live Android emulators are not even listed</li>
+          <li><b>Agent settings</b> credentials, memory and skills are never listed</li>
+        </ul>
+        <p>Look first with <code>dev purge -n</code>: it prints everything and deletes zero bytes.</p>
+      </div>
+    </div>
+
+    <div class="block" id="install">
+      <h2>Install</h2>
+      <div class="command-grid">
+        <div class="command-card">
+          <span class="command-label">1. Paste this in your terminal</span>
+          <pre><code>cargo install --git https://github.com/danielgomezrico/dev-cli</code></pre>
+          <p class="command-note">Needs Rust. If <code>cargo</code> is not found, get it at <a href="https://rustup.rs">rustup.rs</a> first.</p>
+          <a class="copy-btn" data-install href="#install">Install</a>
+        </div>
+        <div class="command-card">
+          <span class="command-label">2. Optional: let your AI agents use it</span>
+          <pre><code>dev install --agent claude,codex,opencode --yes</code></pre>
+          <p class="command-note">Adds the hooks and a short note for the agent. Preview with <code>--dry-run</code>, remove with <code>--uninstall</code>.</p>
+          <button type="button" class="copy-btn secondary" data-copy-text="dev install --agent claude,codex,opencode --yes">Copy agent setup</button>
+        </div>
       </div>
     </div>
 

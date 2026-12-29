@@ -28,7 +28,7 @@ export type StoryOptions = {
 /** A step that starts this close to the end of a repeat, in ms, belongs right on it. */
 const SEAM = 100;
 
-/** Plays the markup in `story`: see kit/example/index.html for what it expects. Returns how to stop it. */
+/** Plays the markup in `story`: see kit/example/index.html for what it expects. Returns how to stop it, and how to go to a step by name: false when it is there already. */
 export function playStory(story: HTMLElement, options: StoryOptions) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -163,7 +163,7 @@ export function playStory(story: HTMLElement, options: StoryOptions) {
     openLab({ story, score, stage, clock, drawing, go, startedAt: () => startedAt, stop: () => autoplay.clear() });
   }
 
-  return () => {
+  function stop() {
     controller.abort();
     stage.clear();
     drawing?.clear();
@@ -171,5 +171,16 @@ export function playStory(story: HTMLElement, options: StoryOptions) {
     clearTimeout(readyTimer);
     remove();
     delete story.dataset.live;
+  }
+
+  return {
+    stop,
+    goTo(step: string) {
+      const index = score.steps.findIndex(({ id }) => id === step);
+      if (index < 0) throw new Error(`The story has no step "${step}"`);
+      const moves = index !== at;
+      go(index);
+      return moves;
+    },
   };
 }

@@ -29,6 +29,7 @@ const DISH_SLOTS: Record<string, Spot> = {
   grad: [1.11, 0.16, 0.84, 3, -6],
   sim: [0.99, 0.15, 0.85, -3, 8],
   err: [1.19, 0.14, 0.79, 0, 0],
+  again: [1.06, 0.22, 0.82, 0, 0],
 };
 
 // Every bubble tail points UP/OUT away from its clay piece so ZERO clay objects or sprouts are hidden under their own bubble!
@@ -38,12 +39,23 @@ const SAYS: Record<string, { of: string; edge: number; tip: [number, number, num
   xcode: { of: 'xcode', edge: 0x4573b8, tip: [0.22, 0.36, 0.16], way: 22, wide: 3.9, reach: 0.72 },
   grad: { of: 'grad', edge: 0x658a44, tip: [-0.14, 0.44, 0.14], way: -18, wide: 2.9, reach: 0.68 },
   dirty: { of: 'dirty', edge: 0xd99626, tip: [0.04, 0.44, 0.12], way: -8, wide: 3.5, reach: 0.56 },
-  err: { of: 'err', edge: 0xc93b3b, tip: [0, 0.16, 0.24], way: 185, wide: 3.2, reach: 0.52 },
-  cmd: { of: 'cmd', edge: 0x2a3342, tip: [0.06, 0.36, 0.14], way: 22, wide: 3.4, reach: 0.58 },
   shield: { of: 'ring', edge: 0xd99626, tip: [0.02, 0.36, 0.14], way: -10, wide: 3.4, reach: 0.58 },
-  hook: { of: 'hook', edge: 0x389668, tip: [0.02, 0.32, 0.14], way: 8, wide: 3.4, reach: 0.58 },
   kept: { of: 'dirty', edge: 0xd99626, tip: [0.04, 0.44, 0.12], way: -8, wide: 3.6, reach: 0.58 },
 };
+
+/** After `clean` an actor stays where it is, unless it says otherwise. */
+function carry(cast: Record<string, Record<string, ClayMark>>) {
+  const rest = ({ x, y, z, turn, face }: ClayMark): ClayMark => ({ x, y, z, turn, face });
+  for (const marks of Object.values(cast)) {
+    marks.agent ??= rest(marks.clean);
+    marks.when ??= rest(marks.agent);
+    marks.install ??= rest(marks.when);
+  }
+  return cast;
+}
+
+const PANEL_Z = -1.3;
+const LAST = ['agent', 'when', 'install'];
 
 export const WORLD: ClayWorld = {
   meta: { set: { size: 8.6, shadowSize: 5.5 }, lens: { focus: 0.44, band: 0.33, blur: 1.9, vignette: 0.15 } },
@@ -54,9 +66,11 @@ export const WORLD: ClayWorld = {
     crash: OUTAGE,
     scan: REVEAL,
     clean: 'studio',
-    rest: DUSK_LAMP,
+    agent: REVEAL,
+    when: 'studio',
+    install: DUSK_LAMP,
   },
-  cast: {
+  cast: carry({
     disk: {
       morning: mark([0.38, 0, 0.06, 0, -8]),
       spawn: mark([0.38, 0, 0.06, 0, -4]),
@@ -64,7 +78,7 @@ export const WORLD: ClayWorld = {
       crash: mark([0.38, 0, 0.06, -4, 3]),
       scan: hop([0.38, 0, 0.06, 0, -6], 'lift', 1.4),
       clean: mark([0.38, 0, 0.06, 0, -6]),
-      rest: mark([0.38, 0, 0.06, 0, -8]),
+      install: mark([0.38, 0, 0.06, 0, -8]),
     },
     ag1: {
       morning: mark(OFF_LEFT(0.55)),
@@ -72,8 +86,9 @@ export const WORLD: ClayWorld = {
       bloat: mark([-0.82, 0, 0.6, -9, 22]),
       crash: mark([-0.84, 0, 0.62, -16, 18]),
       scan: mark([-0.74, 0, 0.54, 0, 24]),
-      clean: hop([-0.68, 0, 0.5, 2, 20], 'hook', 1.35),
-      rest: mark([-0.64, 0, 0.48, 0, 24]),
+      clean: hop([-0.68, 0, 0.5, 2, 20], 'kept', 1.35),
+      agent: hop([-0.7, 0, 0.56, 0, 16], 'run', 1.3),
+      install: mark([-0.64, 0, 0.48, 0, 24]),
     },
     ag2: {
       morning: mark(OFF_LEFT(0.88)),
@@ -81,8 +96,9 @@ export const WORLD: ClayWorld = {
       bloat: mark([-0.32, 0, 0.94, -8, 10]),
       crash: mark([-0.34, 0, 0.96, -15, 6]),
       scan: mark([-0.26, 0, 0.86, 0, 14]),
-      clean: hop([-0.22, 0, 0.82, -2, 12], 'hook', 1.4),
-      rest: mark([-0.2, 0, 0.8, 0, 14]),
+      clean: hop([-0.22, 0, 0.82, -2, 12], 'kept', 1.4),
+      agent: hop([-0.18, 0, 0.86, 0, 10], 'pass', 1.3),
+      install: mark([-0.2, 0, 0.8, 0, 14]),
     },
     ag3: {
       morning: mark(OFF_RIGHT(0.84)),
@@ -90,8 +106,10 @@ export const WORLD: ClayWorld = {
       bloat: mark([1.02, 0, 0.46, 8, -10]),
       crash: mark([1.04, 0, 0.48, 15, -6]),
       scan: mark([0.96, 0, 0.42, 0, -14]),
-      clean: hop([0.92, 0, 0.38, 2, -12], 'hook', 1.4),
-      rest: mark([0.9, 0, 0.36, 0, -14]),
+      clean: hop([0.92, 0, 0.38, 2, -12], 'kept', 1.4),
+      agent: hop([0.96, 0, 0.42, 0, -16], 'pass', 1.35),
+      when: hop([0.9, 0, 0.5, 0, -6], 'error', 1.3),
+      install: mark([0.9, 0, 0.36, 0, -14]),
     },
     ag4: {
       morning: mark(OFF_RIGHT(0.45)),
@@ -99,8 +117,9 @@ export const WORLD: ClayWorld = {
       bloat: mark([1.44, 0, 0.4, 10, -20]),
       crash: mark([1.46, 0, 0.42, 17, -16]),
       scan: mark([1.36, 0, 0.36, 0, -24]),
-      clean: hop([1.3, 0, 0.32, -2, -22], 'hook', 1.35),
-      rest: mark([1.28, 0, 0.3, 0, -24]),
+      clean: hop([1.3, 0, 0.32, -2, -22], 'kept', 1.35),
+      agent: hop([1.34, 0, 0.38, 0, -26], 'pass', 1.4),
+      install: mark([1.28, 0, 0.3, 0, -24]),
     },
     mods: {
       morning: mark(OFF_UP(1.18, -0.52)),
@@ -109,7 +128,7 @@ export const WORLD: ClayWorld = {
       crash: mark([1.08, 0, -0.44, -7, -12]),
       scan: hop([-0.46, 1.34, -0.52, 0, 8], 'lift', 1.4),
       clean: hop(DISH_SLOTS.mods, 'w1', 1.25),
-      rest: mark(DISH_SLOTS.mods),
+      install: mark(DISH_SLOTS.mods),
     },
     targ: {
       morning: mark(OFF_UP(0.02, 0.04)),
@@ -118,7 +137,7 @@ export const WORLD: ClayWorld = {
       crash: mark([0.04, 0.8, 0.06, 13, 10]),
       scan: hop([-0.02, 1.34, -0.52, 0, 4], 'lift', 1.4),
       clean: hop(DISH_SLOTS.targ, 'w2', 1.25),
-      rest: mark(DISH_SLOTS.targ),
+      install: mark(DISH_SLOTS.targ),
     },
     xcode: {
       morning: mark(OFF_UP(0.76, 0.04)),
@@ -127,7 +146,7 @@ export const WORLD: ClayWorld = {
       crash: mark([0.74, 0.8, 0.06, -14, -10]),
       scan: hop([0.42, 1.34, -0.52, 0, 0], 'lift', 1.4),
       clean: hop(DISH_SLOTS.xcode, 'w3', 1.25),
-      rest: mark(DISH_SLOTS.xcode),
+      install: mark(DISH_SLOTS.xcode),
     },
     pods: {
       morning: mark(OFF_UP(0.68, 0.02)),
@@ -136,7 +155,7 @@ export const WORLD: ClayWorld = {
       crash: mark([0.68, 1.28, 0.04, -18, 14]),
       scan: hop([0.86, 1.34, -0.52, 0, -5], 'lift', 1.4),
       clean: hop(DISH_SLOTS.pods, 'w4', 1.25),
-      rest: mark(DISH_SLOTS.pods),
+      install: mark(DISH_SLOTS.pods),
     },
     grad: {
       morning: mark(OFF_UP(0.1, 0.02)),
@@ -145,7 +164,7 @@ export const WORLD: ClayWorld = {
       crash: mark([0.1, 1.28, 0.04, 19, -12]),
       scan: hop([1.28, 1.34, -0.52, 0, -10], 'lift', 1.4),
       clean: hop(DISH_SLOTS.grad, 'w5', 1.25),
-      rest: mark(DISH_SLOTS.grad),
+      install: mark(DISH_SLOTS.grad),
     },
     sim: {
       morning: mark(OFF_UP(0.39, 0.0)),
@@ -154,7 +173,7 @@ export const WORLD: ClayWorld = {
       crash: mark([0.39, 1.66, 0.0, 8, 4]),
       scan: hop([0.2, 1.76, -0.54, 0, 2], 'lift', 1.4),
       clean: hop(DISH_SLOTS.sim, 'w5', 1.25),
-      rest: mark(DISH_SLOTS.sim),
+      install: mark(DISH_SLOTS.sim),
     },
     dirty: {
       morning: mark(OFF_UP(1.52, -0.1)),
@@ -163,16 +182,16 @@ export const WORLD: ClayWorld = {
       crash: mark([1.52, 0, -0.08, -8, -18]),
       scan: mark([1.52, 0, -0.08, 0, -16]),
       clean: hop([1.44, 0, -0.02, 0, -12], 'kept', 1.25),
-      rest: mark([1.44, 0, -0.02, 0, -14]),
+      install: mark([1.44, 0, -0.02, 0, -14]),
     },
     err: {
-      morning: mark(OFF_UP(0.36, 0.82)),
-      spawn: mark(OFF_UP(0.36, 0.82)),
-      bloat: mark(OFF_UP(0.36, 0.82)),
-      crash: drop([0.36, 0, 0.82, -3, 0], 'err', 0.95),
+      morning: mark(OFF_UP(0.36, 1.2)),
+      spawn: mark(OFF_UP(0.36, 1.2)),
+      bloat: mark(OFF_UP(0.36, 1.2)),
+      crash: drop([0.36, 0, 1.2, -3, 0], 'err', 0.95),
       scan: hop([0.66, 1.76, -0.54, 0, -4], 'lift', 1.35),
       clean: hop(DISH_SLOTS.err, 'w5', 1.25),
-      rest: mark(DISH_SLOTS.err),
+      install: mark(DISH_SLOTS.err),
     },
     cmd: {
       morning: mark(OFF_LEFT(0.18)),
@@ -181,7 +200,8 @@ export const WORLD: ClayWorld = {
       crash: mark(OFF_LEFT(0.18)),
       scan: hop([-0.78, 0, 0.14, 0, 22], 'cmd', 1.25),
       clean: mark([-0.78, 0, 0.14, 0, 22]),
-      rest: mark([-0.78, 0, 0.14, 0, 22]),
+      when: hop([-0.74, 0, 0.2, 0, 14], 'you', 1.25),
+      install: mark([-0.78, 0, 0.14, 0, 22]),
     },
     ring: {
       morning: mark(OFF_UP(1.52, -0.08)),
@@ -190,16 +210,16 @@ export const WORLD: ClayWorld = {
       crash: mark(OFF_UP(1.52, -0.08)),
       scan: drop([1.52, 0, -0.08, 0, -16], 'shield', 1.15),
       clean: hop([1.44, 0, -0.02, 0, -12], 'kept', 1.25),
-      rest: mark([1.44, 0, -0.02, 0, -14]),
+      install: mark([1.44, 0, -0.02, 0, -14]),
     },
     badge: {
-      morning: mark(OFF_UP(0.34, 0.94)),
-      spawn: mark(OFF_UP(0.34, 0.94)),
-      bloat: mark(OFF_UP(0.34, 0.94)),
-      crash: mark(OFF_UP(0.34, 0.94)),
-      scan: drop([0.34, 0, 0.94, 0, -4], 'stamp', 1.15),
-      clean: mark([0.34, 0, 0.94, 0, -4]),
-      rest: mark([0.34, 0, 0.94, 0, -4]),
+      morning: mark(OFF_UP(0.3, 1.3)),
+      spawn: mark(OFF_UP(0.3, 1.3)),
+      bloat: mark(OFF_UP(0.3, 1.3)),
+      crash: mark(OFF_UP(0.3, 1.3)),
+      scan: drop([0.3, 0, 1.3, 0, -4], 'stamp', 1.15),
+      clean: mark([0.3, 0, 1.3, 0, -4]),
+      install: mark([0.3, 0, 1.3, 0, -4]),
     },
     hook: {
       morning: mark(OFF_LEFT(0.45)),
@@ -207,21 +227,32 @@ export const WORLD: ClayWorld = {
       bloat: mark(OFF_LEFT(0.45)),
       crash: mark(OFF_LEFT(0.45)),
       scan: mark(OFF_LEFT(0.45)),
-      clean: hop([-0.46, 0, 0.42, 0, 18], 'hook', 1.25),
-      rest: mark([-0.46, 0, 0.42, 0, 18]),
+      clean: mark(OFF_LEFT(0.45)),
+      agent: hop([-0.46, 0, 0.42, 0, 18], 'hook', 1.25),
+      when: hop([-0.42, 0, 0.5, 0, 8], 'open', 1.25),
+      install: mark([-0.46, 0, 0.42, 0, 18]),
     },
-  },
+    again: {
+      morning: mark(OFF_UP(0.38, 0.06)),
+      spawn: mark(OFF_UP(0.38, 0.06)),
+      bloat: mark(OFF_UP(0.38, 0.06)),
+      crash: mark(OFF_UP(0.38, 0.06)),
+      scan: mark(OFF_UP(0.38, 0.06)),
+      clean: mark(OFF_UP(0.38, 0.06)),
+      agent: drop([0.38, 0.82, 0.06, -3, 0], 'fail', 0.95),
+    },
+  }),
 
   build({ THREE, kit, scene, camera, aspect }) {
     const { sd, op, piece, bead } = kit;
     const fit = (a: number) =>
       void kit.frame(camera, a, {
-        target: [-1.22, 1.32, 0],
+        target: [-1.36, 1.78, 0],
         dir: [0, 0.38, 1],
-        width: 8.5,
-        height: 5.15,
+        width: 9.6,
+        height: 5.9,
         fov: 30,
-        tallTarget: [0.42, 2.32, 0],
+        tallTarget: [0.42, 2.72, 0],
         tallDir: [0, 0.44, 1],
         tallWidth: 4.85,
         tallHeight: 7.85,
@@ -256,7 +287,7 @@ export const WORLD: ClayWorld = {
     );
     bench.position.y = 0.01;
 
-    // Pressed stoneware Reclaim Dish rim at front-right (`x: 1.08, z: 0.84`), visible from `scan` through `rest`!
+    // Pressed stoneware Reclaim Dish rim at front-right (`x: 1.08, z: 0.84`), visible from `scan` through `install`!
     const dishRim = piece(
       op.move(sd.torus(0, 0, 0, 0.33, 0.042), DISH.x, 0.042, DISH.z),
       [DISH.x - 0.44, -0.04, DISH.z - 0.44, DISH.x + 0.44, 0.13, DISH.z + 0.44],
@@ -363,14 +394,41 @@ export const WORLD: ClayWorld = {
       new THREE.MeshBasicMaterial({ color: 0xffe49c }),
     );
     lampBulb.position.set(0.2, 1.46, -0.74);
+    // The canvas is see-through, where added light would leave a black rim: this glow fades by its own opacity
     const lampHalo = new THREE.Mesh(
-      new THREE.SphereGeometry(0.46, 24, 18),
-      kit.glow(0xffcf82, { strength: 0.45, edge: 2.8 }),
+      new THREE.SphereGeometry(0.62, 32, 24),
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { light: { value: new THREE.Color(0xffd27a) } },
+        vertexShader: `varying vec3 facing; varying vec3 toEye;
+          void main() { vec4 at = modelViewMatrix * vec4(position, 1.0); facing = normalize(normalMatrix * normal); toEye = normalize(-at.xyz); gl_Position = projectionMatrix * at; }`,
+        fragmentShader: `uniform vec3 light; varying vec3 facing; varying vec3 toEye;
+          void main() { float middle = max(0.0, dot(normalize(facing), normalize(toEye))); gl_FragColor = vec4(light, 0.62 * pow(middle, 3.2)); }`,
+      }),
     );
     lampHalo.position.copy(lampBulb.position);
     const lampPoint = new THREE.PointLight(0xffb85c, 0, 5.6, 1.6);
     lampPoint.position.set(0.35, 1.38, -0.25);
     scene.add(lampStand, lampBulb, lampHalo, lampPoint);
+
+    // The terminal of the whole story: a clay monitor whose screen is the `.term` of the page
+    const PANEL = { wide: 2.7, bezel: 0.1, deep: 0.13 };
+    const panelBody = piece(
+      op.blend(
+        0.04,
+        sd.box(0, 0, -PANEL.deep, PANEL.wide / 2 + PANEL.bezel, 0.5 + PANEL.bezel, PANEL.deep, 0.09),
+        sd.box(0, 0, -PANEL.deep * 2, PANEL.wide / 2 - 0.3, 0.3, PANEL.deep, 0.1),
+      ),
+      [-PANEL.wide / 2 - 0.2, -0.7, -0.55, PANEL.wide / 2 + 0.2, 0.7, 0.1],
+      0xe9d9ba,
+      { seed: 91, detail: 34, lumps: 0.7, flats: 8, floor: AFLOAT, material: CLOSE },
+    );
+    const panelStem = piece(sd.cylinder(0, 0.5, 0, 0.13, 0.5, 0.03), [-0.18, 0, -0.18, 0.18, 1.02, 0.18], 0xd3bf9b, {
+      seed: 92,
+      detail: 44,
+    });
+    scene.add(panelBody, panelStem);
 
     // Hero character: Platter (morphable clay SSD buddy with separate happy smile vs strained frown, and sleep lids vs wince `> <` lids!)
     const diskTorso = op.blend(
@@ -434,7 +492,7 @@ export const WORLD: ClayWorld = {
       eye.rotation.y = side * 0.1;
       return eye;
     });
-    // Peaceful `◡ ◡` curved sleep eyelids for blinks and `rest`
+    // Peaceful `◡ ◡` curved sleep eyelids for blinks and `install`
     const sleepLids = [-1, 1].map((side) => {
       const lid = piece(
         sd.coil(
@@ -584,6 +642,22 @@ export const WORLD: ClayWorld = {
       0x50b87e,
     );
 
+    const errBlock = piece(
+      op.carve(
+        0.02,
+        sd.box(0, 0.22, 0, 0.4, 0.21, 0.25, 0.065),
+        op.union(
+          sd.capsule([0, 0.32, 0.25], [0, 0.19, 0.25], 0.034),
+          sd.sphere(0, 0.11, 0.25, 0.036),
+        ),
+      ),
+      [-0.48, 0, -0.32, 0.48, 0.48, 0.32],
+      0xc93b3b,
+      { seed: 37, detail: 64, material: CLOSE },
+    );
+    // The second full disk, weeks later. This time it is the agent that clears it.
+    const again = wrapMorph('again', 1, errBlock.clone(), 0x5cc78c);
+
     const pods = wrapMorph(
       'pods',
       4,
@@ -637,24 +711,7 @@ export const WORLD: ClayWorld = {
       0x68cf96,
     );
 
-    const err = wrapMorph(
-      'err',
-      0,
-      piece(
-        op.carve(
-          0.02,
-          sd.box(0, 0.22, 0, 0.4, 0.21, 0.25, 0.065),
-          op.union(
-            sd.capsule([0, 0.32, 0.25], [0, 0.19, 0.25], 0.034),
-            sd.sphere(0, 0.11, 0.25, 0.036),
-          ),
-        ),
-        [-0.48, 0, -0.32, 0.48, 0.48, 0.32],
-        0xc93b3b,
-        { seed: 37, detail: 64, material: CLOSE },
-      ),
-      0x56c085,
-    );
+    const err = wrapMorph('err', 0, errBlock, 0x56c085);
 
     // Dirty worktree folder (`wip branch`) with a bright green branch sprout — NEVER deleted!
     const folderBase = piece(
@@ -834,26 +891,15 @@ export const WORLD: ClayWorld = {
     };
     const STACK_ACTORS = ['targ', 'xcode', 'pods', 'grad', 'sim'] as const;
 
-    const STAGE_STEPS: Record<string, Set<string>> = {
-      ag1: new Set(['spawn', 'bloat', 'crash', 'scan', 'clean', 'rest']),
-      ag2: new Set(['spawn', 'bloat', 'crash', 'scan', 'clean', 'rest']),
-      ag3: new Set(['spawn', 'bloat', 'crash', 'scan', 'clean', 'rest']),
-      ag4: new Set(['spawn', 'bloat', 'crash', 'scan', 'clean', 'rest']),
-      mods: new Set(['spawn', 'bloat', 'crash', 'scan', 'clean', 'rest']),
-      targ: new Set(['bloat', 'crash', 'scan', 'clean', 'rest']),
-      xcode: new Set(['bloat', 'crash', 'scan', 'clean', 'rest']),
-      pods: new Set(['bloat', 'crash', 'scan', 'clean', 'rest']),
-      grad: new Set(['bloat', 'crash', 'scan', 'clean', 'rest']),
-      sim: new Set(['bloat', 'crash', 'scan', 'clean', 'rest']),
-      dirty: new Set(['bloat', 'crash', 'scan', 'clean', 'rest']),
-      err: new Set(['crash', 'scan', 'clean', 'rest']),
-      cmd: new Set(['scan', 'clean', 'rest']),
-      ring: new Set(['scan', 'clean', 'rest']),
-      badge: new Set(['scan', 'clean', 'rest']),
-      hook: new Set(['clean', 'rest']),
+    /** The step each actor first shows up in. From there on it belongs to the desk. */
+    const ENTERS: Record<string, string> = {
+      ag1: 'spawn', ag2: 'spawn', ag3: 'spawn', ag4: 'spawn', mods: 'spawn',
+      targ: 'bloat', xcode: 'bloat', pods: 'bloat', grad: 'bloat', sim: 'bloat', dirty: 'bloat',
+      err: 'crash', cmd: 'scan', ring: 'scan', badge: 'scan', hook: 'agent', again: 'agent',
     };
+    const order = Object.keys(WORLD.light);
     const stagedActors: Record<string, Object3D> = {
-      ag1, ag2, ag3, ag4, mods, targ, xcode, pods, grad, sim, dirty, err, cmd, ring, badge, hook,
+      ag1, ag2, ag3, ag4, mods, targ, xcode, pods, grad, sim, dirty, err, cmd, ring, badge, hook, again,
     };
 
     return {
@@ -875,23 +921,25 @@ export const WORLD: ClayWorld = {
         ring,
         badge,
         hook,
+        again,
       },
       bubbles,
+      panel: { body: panelBody, stem: panelStem, wide: PANEL.wide, z: PANEL_Z },
       resize: fit,
       play(story) {
         const step = story.step();
 
         // Hide off-stage waiting actors so nothing hovers behind mobile captions or leaks across jumps
         for (const [id, act] of Object.entries(stagedActors)) {
-          const allowed = STAGE_STEPS[id]?.has(step) ?? true;
+          const allowed = order.indexOf(step) >= order.indexOf(ENTERS[id]);
           const inBand = act.position.y > -0.5 && act.position.y < 2.75 && act.position.x > -2.05 && act.position.x < 2.85;
           act.children.forEach((child) => {
             child.visible = allowed && inBand;
           });
         }
 
-        // Front-right Reclaim Dish rim stays visible from `scan` through `rest` (full object continuity!)
-        dishRim.visible = step === 'scan' || step === 'clean' || step === 'rest';
+        // Front-right Reclaim Dish rim stays visible from `scan` through `install` (full object continuity!)
+        dishRim.visible = order.indexOf(step) >= order.indexOf('scan');
 
         // Physical stoneware Sorting Shelf rises in `scan` (`lift`), lights its mint check-strip on `safe`, and retracts in `clean`
         if (step === 'scan') {
@@ -921,7 +969,7 @@ export const WORLD: ClayWorld = {
         const tipped =
           step === 'bloat'
             ? Math.min(1, Math.max(0, story.since('groan') / 0.6))
-            : step === 'crash' || step === 'scan' || step === 'clean' || step === 'rest'
+            : order.indexOf(step) > order.indexOf('bloat')
               ? 1
               : 0;
         mugPivot.rotation.z = -1.28 * kit.ease.back(tipped) + 0.06 * humPulse;
@@ -942,7 +990,8 @@ export const WORLD: ClayWorld = {
           puff.scale.setScalar(Math.max(0.06, Math.sin(p * Math.PI) * (1.2 - i * 0.16)));
         });
 
-        // Platter dynamic squash: wake-up stretch in `morning`, progressive crushing in `bloat`, crushed in `crash`, un-squash in `scan`, deep cozy exhale in `rest`!
+        // Platter dynamic squash: wake-up stretch in `morning`, progressive crushing in `bloat`, crushed in `crash`, un-squash in `scan`, deep cozy exhale in `install`!
+        const blocked = step === 'agent' && story.since('fail') >= 0 && story.since('free') < 0;
         let squash = 1;
         if (step === 'morning') {
           const w = story.since('wake');
@@ -961,7 +1010,9 @@ export const WORLD: ClayWorld = {
           const held = story.since('hold');
           const stamped = story.since('stamp');
           squash = lifted < 0 ? 0.6 : held >= 0 && stamped < 0 ? 0.91 : 1 + 0.08 * story.pulse('stamp', 1.4);
-        } else if (step === 'rest') {
+        } else if (step === 'agent') {
+          squash = blocked ? 0.76 : 1 + 0.1 * story.pulse('free', 1.4);
+        } else if (step === 'install') {
           const s = story.since('sigh');
           if (s >= 0) {
             squash = s < 0.7 ? 1 + 0.09 * Math.sin((s / 0.7) * Math.PI) : 0.93 + 0.03 * Math.min(1, (s - 0.7) / 1.2);
@@ -978,16 +1029,17 @@ export const WORLD: ClayWorld = {
           morphShapes[id].position.y = crushDrop;
         }
 
-        // Platter mouth & eye expression: strained `> <` wince + worried mouth in `bloat`/`crash`, peaceful `◡ ◡` sleep lids in `rest`!
+        // Platter mouth & eye expression: strained `> <` wince + worried mouth in `bloat`/`crash`, peaceful `◡ ◡` sleep lids in `install`!
         const strained =
           (step === 'bloat' && story.since('pods') >= 0) ||
           step === 'crash' ||
+          blocked ||
           (step === 'scan' && story.since('lift') < 0);
         smileMouth.visible = !strained;
         strainMouth.visible = strained;
 
         const blink = (story.total() + 37) % 8.3;
-        const peacefulSleep = step === 'rest' && story.since('sigh') >= 0.5;
+        const peacefulSleep = step === 'install' && story.since('sigh') >= 0.5;
         const naturalBlink = !strained && !peacefulSleep && ((blink > 2.4 && blink < 2.66) || (blink > 6.1 && blink < 6.32));
         diskEyes.forEach((e) => (e.visible = !strained && !peacefulSleep && !naturalBlink));
         sleepLids.forEach((l) => (l.visible = peacefulSleep || naturalBlink));
@@ -1015,9 +1067,13 @@ export const WORLD: ClayWorld = {
                       ? story.since('w5') >= 0
                         ? 1
                         : 3
-                      : 1;
+                      : blocked
+                        ? 5
+                        : step === 'agent'
+                          ? 3
+                          : 1;
         const pipHex =
-          step === 'bloat' || step === 'crash'
+          step === 'bloat' || step === 'crash' || blocked
             ? 0xe34a3b
             : step === 'spawn' || (step === 'scan' && activePips > 2)
               ? 0xf0ad35
@@ -1029,23 +1085,24 @@ export const WORLD: ClayWorld = {
           pip.scale.set(pulse, pulse, 0.55 * pulse);
         });
 
-        // Four worktree critters: smooth multi-pose slump in `crash.halt`, prime-period organic blinks, staggered wave cheer on `clean.hook` & `rest.nod`!
+        // Four worktree critters: smooth multi-pose slump in `crash.halt`, prime-period organic blinks, staggered wave cheer on `clean.kept` & `install.paste`!
         const haltSince = step === 'crash' ? story.since('halt') : -1;
-        const slumpAmt = haltSince >= 0 ? Math.min(1, haltSince / 0.55) : 0;
+        const slumpAmt = haltSince >= 0 ? Math.min(1, haltSince / 0.55) : blocked && story.since('hook') < 0 ? Math.min(1, story.since('fail') / 0.55) : 0;
         critterInner.forEach((inner, i) => {
-          const hookSince = step === 'clean' ? story.since('hook') - i * 0.14 : -1;
+          const hookSince = step === 'clean' ? story.since('kept') - i * 0.14 : step === 'agent' ? story.since('hook') - i * 0.14 : -1;
           const cheer = hookSince >= 0 && hookSince < 1.2 ? Math.sin((hookSince / 1.2) * Math.PI) * 0.22 : 0;
-          const nod = step === 'rest' ? story.pulse('nod', 1.6) * 0.1 : 0;
+          const nod = step === 'install' ? story.pulse('paste', 1.6) * 0.1 : 0;
           const s = 1 - 0.38 * kit.ease.out(slumpAmt) + cheer + nod + 0.02 * story.sway(4 + (i % 2) * 2, i * 2.3);
           kit.squash(inner, s);
           const cBlink = (story.total() + BLINK_OFFSETS[i]) % BLINK_PERIODS[i];
-          const cShut = slumpAmt > 0.35 || (step === 'rest' && story.since('sigh') >= 0.7) || (cBlink > 2.1 && cBlink < 2.36);
+          const cShut = slumpAmt > 0.35 || (step === 'install' && story.since('sigh') >= 0.7) || (cBlink > 2.1 && cBlink < 2.36);
           critterEyes[i].forEach((e) => (e.visible = !cShut));
           critterLids[i].forEach((l) => (l.visible = cShut));
         });
 
-        // Morphable bloat blobs: squeeze-morph over 0.75 beats in `clean` into glossy mint pebbles that STAY in the front Reclaim Dish through `rest`!
+        // Morphable bloat blobs: squeeze-morph over 0.75 beats in `clean` into glossy mint pebbles that STAY in the front Reclaim Dish through `install`!
         for (const [id, holder] of Object.entries(morphShapes)) {
+          if (id === 'again') continue;
           const { lumpWrap, pellet } = holder.userData as { lumpWrap: Group; pellet: Object3D };
           if (step === 'clean') {
             const since = story.since(WIPE_CUES[id]);
@@ -1059,7 +1116,7 @@ export const WORLD: ClayWorld = {
             } else {
               lumpWrap.scale.setScalar(0.76);
             }
-          } else if (step === 'rest') {
+          } else if (LAST.includes(step)) {
             lumpWrap.visible = false;
             pellet.visible = true;
             pellet.scale.setScalar(1);
@@ -1073,6 +1130,18 @@ export const WORLD: ClayWorld = {
             lumpWrap.scale.setScalar(1);
           }
         }
+
+        // The block on Platter's head turns into a pebble and hops into the dish the moment the agent frees the space
+        const { lumpWrap: blockWrap, pellet: blockPellet } = morphShapes.again.userData as { lumpWrap: Group; pellet: Object3D };
+        const freed = step === 'agent' ? story.since('free') : 9;
+        const flown = Math.min(1, Math.max(0, freed / 1.1));
+        const seat = again.position;
+        const [dishX, dishY, dishZ = 0] = DISH_SLOTS.again;
+        blockWrap.visible = freed < 0.5;
+        blockWrap.scale.setScalar(freed < 0 ? 0.9 : Math.max(0.04, 0.9 - freed * 1.7));
+        blockPellet.visible = freed >= 0;
+        blockPellet.position.set((dishX - seat.x) * flown, (dishY - seat.y) * flown + 1.7 * flown * (1 - flown), (dishZ - seat.z) * flown);
+        morphShapes.again.position.y = blocked ? -(1 - squash) * 0.82 : 0;
 
         // Single non-looping dramatic sweat drop sliding down Platter's crushed cheek on `crash.sweat`
         const sweatSince = step === 'crash' ? story.since('sweat') : -1;
@@ -1095,23 +1164,23 @@ export const WORLD: ClayWorld = {
           spark.scale.setScalar(Math.max(0.05, 1.15 - groanSince * 0.75));
         });
 
-        // Gold reveal sparks when `DEV` drop-stamps onto the desk (`scan.stamp`) + warm nod on `rest.nod`
+        // Gold reveal sparks when `DEV` drop-stamps onto the desk (`scan.stamp`) + warm nod on `install.hooks`
         const stampSince = step === 'scan' ? story.since('stamp') : -1;
         goldSparks.forEach((spark, i) => {
           spark.visible = stampSince >= 0 && stampSince < 1.5;
           if (!spark.visible) return;
           const angle = (i / goldSparks.length) * Math.PI * 2;
           const dist = 0.4 + 0.68 * (1 - (1 - Math.min(1, stampSince)) ** 2);
-          spark.position.set(0.34 + Math.cos(angle) * dist, 0.3 + Math.abs(Math.sin(angle)) * dist, 0.94);
+          spark.position.set(0.3 + Math.cos(angle) * dist, 0.3 + Math.abs(Math.sin(angle)) * dist, 1.3);
           spark.rotation.z = -angle;
           spark.scale.setScalar(Math.max(0.05, 1.25 - stampSince * 0.75));
         });
-        if (step === 'rest') {
-          kit.squash(badgeTilt, 1 + 0.1 * story.pulse('nod', 1.4));
+        if (step === 'install') {
+          kit.squash(badgeTilt, 1 + 0.1 * story.pulse('hooks', 1.4));
         }
 
-        // Warm radial lamp pool & twinkling evening stars in `rest` (`rest.lamp`)
-        const night = step === 'rest' ? Math.min(1, Math.max(0, (story.since('lamp') + 0.15) / 1.6)) : 0;
+        // Warm radial lamp pool & twinkling evening stars in `install` (`install.lamp`)
+        const night = step === 'install' ? Math.min(1, Math.max(0, (story.since('lamp') + 0.15) / 1.6)) : 0;
         lampBulb.visible = night > 0.05;
         lampHalo.visible = night > 0.05;
         lampHalo.scale.setScalar(0.75 + 0.35 * night);

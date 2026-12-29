@@ -5,25 +5,65 @@
     {
       "id": "morning",
       "cut": "dusk",
-      "beats": 14,
-      "loopFrom": 10,
+      "beats": 20,
+      "loopFrom": 12,
       "feel": "calm",
-      "words": { "caption": 18 },
-      "cues": { "sip": 0.75, "wake": 2.75, "hum": 5.25 },
-      "shots": [{ "x": 66, "y": 62, "zoom": 1.03 }]
+      "words": {
+        "caption": 22,
+        "pick": 3,
+        "auto": 6
+      },
+      "cues": {
+        "sip": 0.75,
+        "pick": 2.0,
+        "wake": 4.0,
+        "auto": 6.0,
+        "hum": 9.0
+      },
+      "shots": [
+        {
+          "x": 66,
+          "y": 62,
+          "zoom": 1.02
+        }
+      ]
     },
     {
       "id": "spawn",
       "cut": "whip",
-      "beats": 12,
-      "loopFrom": 8,
+      "beats": 14,
+      "loopFrom": 10,
       "feel": "delight",
-      "words": { "caption": 14, "mods": 1 },
-      "cues": { "ag1": 0.75, "ag2": 1.5, "ag3": 2.25, "ag4": 3.0, "mods": 4.5 },
-      "hits": { "mods": 4 },
+      "words": {
+        "caption": 13,
+        "ag1": 2,
+        "ag2": 2,
+        "ag3": 2,
+        "ag4": 2,
+        "mods": 1
+      },
+      "cues": {
+        "ag1": 0.75,
+        "ag2": 1.5,
+        "ag3": 2.25,
+        "ag4": 3.0,
+        "mods": 4.75
+      },
+      "hits": {
+        "mods": 4
+      },
       "shots": [
-        { "x": 64, "y": 64, "zoom": 1.02 },
-        { "x": 68, "y": 60, "zoom": 1.05, "on": "mods" }
+        {
+          "x": 64,
+          "y": 64,
+          "zoom": 1.01
+        },
+        {
+          "x": 68,
+          "y": 60,
+          "zoom": 1.03,
+          "on": "mods"
+        }
       ]
     },
     {
@@ -32,7 +72,13 @@
       "beats": 16,
       "loopFrom": 12,
       "feel": "tension",
-      "words": { "caption": 15, "targ": 1, "xcode": 1, "grad": 1, "dirty": 2 },
+      "words": {
+        "caption": 15,
+        "targ": 1,
+        "xcode": 1,
+        "grad": 1,
+        "dirty": 2
+      },
       "cues": {
         "targ": 0.75,
         "xcode": 2.0,
@@ -54,77 +100,228 @@
         "groan": 9
       },
       "shots": [
-        { "x": 66, "y": 64, "zoom": 1.0 },
-        { "x": 66, "y": 68, "zoom": 1.07, "on": "grad" }
+        {
+          "x": 66,
+          "y": 64,
+          "zoom": 1.0
+        },
+        {
+          "x": 66,
+          "y": 68,
+          "zoom": 1.03,
+          "on": "grad"
+        }
       ]
     },
     {
       "id": "crash",
       "cut": "hush",
-      "beats": 12,
-      "loopFrom": 8,
+      "beats": 20,
+      "loopFrom": 12,
       "feel": "dread",
-      "words": { "caption": 15, "err": 2 },
-      "cues": { "halt": 0, "err": 1.25, "sweat": 4.5 },
-      "hits": { "err": 6 },
-      "shots": [{ "x": 62, "y": 68, "zoom": 1.06 }],
-      "quiet": "3:47 PM ENOSPC: builds stop dead, leaving one error block and a sweat drop before the scan"
+      "words": {
+        "caption": 15,
+        "err": 5,
+        "ask": 10
+      },
+      "cues": {
+        "halt": 0,
+        "err": 1.25,
+        "ask": 4.0,
+        "sweat": 9.0
+      },
+      "hits": {
+        "err": 6
+      },
+      "shots": [
+        {
+          "x": 64,
+          "y": 66,
+          "zoom": 1.03
+        }
+      ],
+      "quiet": "The build stops dead. One red block, one drop of sweat, and the agent gives up"
     },
     {
       "id": "scan",
       "cut": "iris",
-      "beats": 18,
-      "loopFrom": 10,
+      "beats": 22,
+      "loopFrom": 14,
       "feel": "awe",
-      "words": { "caption": 17, "cmd": 2, "shield": 2 },
+      "words": {
+        "caption": 16,
+        "cmd": 2,
+        "lift": 2,
+        "safe": 2,
+        "shield": 5,
+        "stamp": 3
+      },
       "cues": {
         "cmd": 0.75,
-        "lift": 2.25,
-        "safe": 3.75,
-        "shield": 5.25,
-        "hold": 7.0,
-        "stamp": 8.0
+        "lift": 2.75,
+        "safe": 4.5,
+        "shield": 6.5,
+        "hold": 9.5,
+        "stamp": 10.25
       },
-      "hits": { "cmd": 3, "lift": 3, "stamp": 8 },
+      "hits": {
+        "cmd": 3,
+        "lift": 3,
+        "stamp": 8
+      },
       "shots": [
-        { "x": 66, "y": 66, "zoom": 1.08 },
-        { "x": 65, "y": 58, "zoom": 1.02, "on": "stamp" }
+        {
+          "x": 66,
+          "y": 66,
+          "zoom": 1.03
+        },
+        {
+          "x": 65,
+          "y": 58,
+          "zoom": 1.01,
+          "on": "stamp"
+        }
       ]
     },
     {
       "id": "clean",
       "cut": "punch",
-      "beats": 16,
-      "loopFrom": 12,
+      "beats": 18,
+      "loopFrom": 10,
       "feel": "satisfaction",
-      "words": { "caption": 18, "hook": 2, "kept": 2 },
+      "words": {
+        "caption": 16,
+        "w1": 1,
+        "w2": 1,
+        "w3": 1,
+        "w4": 2,
+        "kept": 5,
+        "w5": 3
+      },
       "cues": {
         "w1": 0.75,
         "w2": 1.5,
         "w3": 2.25,
         "w4": 3.0,
-        "w5": 3.75,
-        "hook": 5.5,
-        "kept": 7.25
+        "w5": 4.0,
+        "kept": 7.0
       },
-      "hits": { "w1": 3, "w2": 3, "w3": 2, "w4": 2, "w5": 2, "hook": 5 },
+      "hits": {
+        "w1": 3,
+        "w2": 3,
+        "w3": 2,
+        "w4": 2,
+        "w5": 2,
+        "kept": 4
+      },
       "shots": [
-        { "x": 66, "y": 62, "zoom": 1.04 },
-        { "x": 64, "y": 60, "zoom": 1.01, "on": "hook" }
+        {
+          "x": 66,
+          "y": 62,
+          "zoom": 1.03
+        },
+        {
+          "x": 64,
+          "y": 60,
+          "zoom": 1.01,
+          "on": "kept"
+        }
       ]
     },
     {
-      "id": "rest",
+      "id": "agent",
+      "cut": "slam",
+      "beats": 24,
+      "loopFrom": 16,
+      "feel": "relief",
+      "words": {
+        "caption": 16,
+        "run": 2,
+        "fail": 5,
+        "hook": 5,
+        "fix": 4,
+        "free": 5,
+        "pass": 3
+      },
+      "cues": {
+        "run": 0.75,
+        "fail": 2.25,
+        "hook": 5.0,
+        "fix": 7.75,
+        "free": 10.25,
+        "pass": 13.0
+      },
+      "hits": {
+        "fail": 6,
+        "free": 4,
+        "pass": 3
+      },
+      "shots": [
+        {
+          "x": 62,
+          "y": 64,
+          "zoom": 1.02
+        },
+        {
+          "x": 66,
+          "y": 60,
+          "zoom": 1.0,
+          "on": "pass"
+        }
+      ]
+    },
+    {
+      "id": "when",
+      "cut": "whip",
+      "beats": 16,
+      "loopFrom": 12,
+      "feel": "calm",
+      "words": {
+        "caption": 13,
+        "you": 4,
+        "open": 4,
+        "error": 6
+      },
+      "cues": {
+        "you": 0.75,
+        "open": 3.5,
+        "error": 6.5
+      },
+      "shots": [
+        {
+          "x": 66,
+          "y": 62,
+          "zoom": 1.02
+        }
+      ]
+    },
+    {
+      "id": "install",
       "cut": "dusk",
       "beats": 16,
       "loopFrom": 8,
       "feel": "warmth",
-      "words": { "caption": 24 },
-      "cues": { "lamp": 0, "sigh": 2.25, "nod": 4.25 },
-      "shots": [{ "x": 66, "y": 62, "zoom": 1.05 }]
+      "words": {
+        "caption": 33,
+        "paste": 9,
+        "hooks": 12
+      },
+      "cues": {
+        "lamp": 0,
+        "paste": 1.25,
+        "sigh": 3.0,
+        "hooks": 4.5
+      },
+      "shots": [
+        {
+          "x": 66,
+          "y": 62,
+          "zoom": 1.02
+        }
+      ]
     }
   ],
   "silent": {
-    "rest.lamp": "Warm desk lamp glow rises smoothly without physical contact"
+    "install.lamp": "Warm desk lamp glow rises smoothly without physical contact"
   }
 }
