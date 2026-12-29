@@ -1,30 +1,30 @@
 import { Vector3, type Object3D, type PerspectiveCamera } from 'three';
 
-/** A sculpted frame around real text. `body` is built with a screen `wide` by 1, its face at z 0; `stem` is 1 tall, its foot at y 0. */
-export type ClayPanel = { body: Object3D; stem: Object3D; wide: number; z: number };
+/** A sculpted frame around real text. The face of `body` is at its z 0, with a screen of `wide` by `high` around its origin. */
+export type ClayPanel = { body: Object3D; wide: number; high: number };
 
-/** Fits the clay to the `[data-panel]` of the page at any window size, so the words stay crisp and the frame stays clay. */
+/** Lays the `[data-panel]` of the page on the clay at any window size, so the words stay crisp and the frame stays clay.
+ *  It moves by transform alone: the layout of the page never waits for the clay, nor jumps when it comes. */
 export function createPanel(story: HTMLElement, changed: () => void) {
   const screen = story.querySelector<HTMLElement>('[data-panel]');
   const sizes = new ResizeObserver(changed);
   if (screen) sizes.observe(screen);
-  const [ahead, spot] = [new Vector3(), new Vector3()];
+  const corner = new Vector3();
 
   return {
-    pose({ body, stem, wide, z }: ClayPanel, camera: PerspectiveCamera, canvas: HTMLElement) {
+    pose({ body, wide, high }: ClayPanel, camera: PerspectiveCamera, canvas: HTMLElement) {
       if (!screen) return;
-      const { offsetLeft: left, offsetTop: top, offsetWidth: across, offsetHeight: tall } = screen;
       camera.updateMatrixWorld();
-      spot.set(((left + across / 2) / canvas.clientWidth) * 2 - 1, 1 - ((top + tall / 2) / canvas.clientHeight) * 2, 0.5).unproject(camera).sub(camera.position);
-      spot.multiplyScalar((z - camera.position.z) / spot.z).add(camera.position);
-      const depth = camera.getWorldDirection(ahead).dot(body.position.copy(spot).sub(camera.position));
-      const unit = canvas.clientHeight / (2 * Math.tan((camera.fov * Math.PI) / 360) * depth);
-      const high = tall / unit;
-      body.position.copy(spot);
       body.quaternion.copy(camera.quaternion);
-      body.scale.set(across / unit / wide, high, high);
-      stem.position.set(spot.x, 0, z - high * 0.2);
-      stem.scale.set(1, Math.max(0.05, spot.y - high * 0.4), 1);
+      body.updateMatrixWorld();
+      const seen = (x: number, y: number) => {
+        body.localToWorld(corner.set(x, y, 0)).project(camera);
+        return [((corner.x + 1) / 2) * canvas.clientWidth, ((1 - corner.y) / 2) * canvas.clientHeight];
+      };
+      const [left, top] = seen(-wide / 2, high / 2);
+      const [right, bottom] = seen(wide / 2, -high / 2);
+      const [across, down] = [(right - left) / screen.offsetWidth, (bottom - top) / screen.offsetHeight];
+      screen.style.transform = `translate(${(left - screen.offsetLeft).toFixed(2)}px,${(top - screen.offsetTop).toFixed(2)}px) scale(${across.toFixed(4)},${down.toFixed(4)})`;
     },
     clear: () => sizes.disconnect(),
   };

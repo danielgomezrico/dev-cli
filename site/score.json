@@ -14,7 +14,7 @@
         "auto": 6
       },
       "cues": {
-        "sip": 0.75,
+        "boot": 0.75,
         "pick": 2.0,
         "wake": 4.0,
         "auto": 6.0,
@@ -22,46 +22,46 @@
       },
       "shots": [
         {
-          "x": 66,
-          "y": 62,
-          "zoom": 1.02
+          "x": 50,
+          "y": 30,
+          "zoom": 1.0
         }
       ]
     },
     {
       "id": "spawn",
       "cut": "whip",
-      "beats": 14,
+      "beats": 18,
       "loopFrom": 10,
       "feel": "delight",
       "words": {
-        "caption": 13,
-        "ag1": 2,
-        "ag2": 2,
-        "ag3": 2,
-        "ag4": 2,
+        "caption": 12,
+        "ag1": 4,
+        "ag2": 4,
+        "ag3": 4,
+        "ag4": 4,
         "mods": 1
       },
       "cues": {
         "ag1": 0.75,
-        "ag2": 1.5,
-        "ag3": 2.25,
-        "ag4": 3.0,
-        "mods": 4.75
+        "ag2": 2.0,
+        "ag3": 3.25,
+        "ag4": 4.5,
+        "mods": 7.0
       },
       "hits": {
         "mods": 4
       },
       "shots": [
         {
-          "x": 64,
-          "y": 64,
-          "zoom": 1.01
+          "x": 50,
+          "y": 20,
+          "zoom": 1.0
         },
         {
-          "x": 68,
-          "y": 60,
-          "zoom": 1.03,
+          "x": 52,
+          "y": 30,
+          "zoom": 1.025,
           "on": "mods"
         }
       ]
@@ -101,13 +101,13 @@
       },
       "shots": [
         {
-          "x": 66,
-          "y": 64,
+          "x": 50,
+          "y": 20,
           "zoom": 1.0
         },
         {
-          "x": 66,
-          "y": 68,
+          "x": 52,
+          "y": 30,
           "zoom": 1.03,
           "on": "grad"
         }
@@ -120,9 +120,9 @@
       "loopFrom": 12,
       "feel": "dread",
       "words": {
-        "caption": 15,
-        "err": 5,
-        "ask": 10
+        "caption": 13,
+        "err": 7,
+        "ask": 11
       },
       "cues": {
         "halt": 0,
@@ -135,9 +135,9 @@
       },
       "shots": [
         {
-          "x": 64,
-          "y": 66,
-          "zoom": 1.03
+          "x": 50,
+          "y": 20,
+          "zoom": 1.02
         }
       ],
       "quiet": "The build stops dead. One red block, one drop of sweat, and the agent gives up"
@@ -171,14 +171,14 @@
       },
       "shots": [
         {
-          "x": 66,
-          "y": 66,
-          "zoom": 1.03
+          "x": 50,
+          "y": 20,
+          "zoom": 1.02
         },
         {
-          "x": 65,
-          "y": 58,
-          "zoom": 1.01,
+          "x": 50,
+          "y": 20,
+          "zoom": 1.0,
           "on": "stamp"
         }
       ]
@@ -216,14 +216,14 @@
       },
       "shots": [
         {
-          "x": 66,
-          "y": 62,
+          "x": 50,
+          "y": 25,
           "zoom": 1.03
         },
         {
-          "x": 64,
-          "y": 60,
-          "zoom": 1.01,
+          "x": 50,
+          "y": 20,
+          "zoom": 1.0,
           "on": "kept"
         }
       ]
@@ -236,7 +236,7 @@
       "feel": "relief",
       "words": {
         "caption": 16,
-        "run": 2,
+        "run": 4,
         "fail": 5,
         "hook": 5,
         "fix": 4,
@@ -258,15 +258,15 @@
       },
       "shots": [
         {
-          "x": 62,
-          "y": 64,
-          "zoom": 1.02
+          "x": 50,
+          "y": 20,
+          "zoom": 1.0
         },
         {
-          "x": 66,
-          "y": 60,
-          "zoom": 1.0,
-          "on": "pass"
+          "x": 52,
+          "y": 25,
+          "zoom": 1.03,
+          "on": "free"
         }
       ]
     },
@@ -289,9 +289,9 @@
       },
       "shots": [
         {
-          "x": 66,
-          "y": 62,
-          "zoom": 1.02
+          "x": 50,
+          "y": 20,
+          "zoom": 1.01
         }
       ]
     },
@@ -314,14 +314,14 @@
       },
       "shots": [
         {
-          "x": 66,
-          "y": 62,
-          "zoom": 1.02
+          "x": 50,
+          "y": 20,
+          "zoom": 1.01
         }
       ]
     }
   ],
   "silent": {
-    "install.lamp": "Warm desk lamp glow rises smoothly without physical contact"
+    "install.lamp": "The screen lights the desk slowly, without a contact"
   }
 }
