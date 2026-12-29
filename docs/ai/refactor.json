@@ -3,22 +3,27 @@
   "slices": {
     "purge": [
       "src/commands/purge/*",
-      "src/tui/keys.rs"
+      "src/engine/router.rs",
+      "src/engine/size_fmt.rs"
     ],
     "agent": [
-      "src/commands/agent/*",
-      "src/output/*",
-      "src/cli_error.rs"
+      "src/commands/agent/*"
     ],
     "config": [
-      "src/commands/config*",
-      "src/commands/mod.rs"
+      "src/commands/config*"
     ],
     "install": [
       "src/commands/install*"
+    ],
+    "bootstrap": [
+      "src/wrappers/*",
+      "src/engine/*"
     ]
   },
-  "outside": {},
+  "outside": {
+    "tools/ai/*": "AI rule engine, spec checker, and repository lint scripts copied from ai-architecture skills, not product CLI source",
+    "site/*": "standalone static marketing landing page and offline audio generator scripts, separate from the Rust CLI crate"
+  },
   "not_real": {},
   "judged": {},
   "steps": [
@@ -382,6 +387,7 @@
       },
       "files": [
         "tests/*",
+        "src/wrappers/*",
         "Cargo.toml",
         "docs/specs/*"
       ],
@@ -391,7 +397,7 @@
       "deletes": [],
       "breaks": [],
       "unaffected": {},
-      "done": false
+      "done": true
     }
   ]
 }

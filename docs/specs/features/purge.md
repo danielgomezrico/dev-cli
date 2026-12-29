@@ -5,8 +5,8 @@
 - **Id**: `purge.command`
 - **What**: Scan 12 developer artifact categories in parallel, preview or select items in a full-screen tree, delete in parallel with atomic trash journaling, and inspect the deletion log.
 - **State**: ready
-- **Where**: `src/main.rs`, `src/lib.rs`, `src/wiring/*`, `src/wrappers/*`, `src/commands/purge/mod.rs`, `src/engine/purge_service.rs`, `src/engine/router.rs`, `src/engine/candidate.rs`, `src/engine/tree.rs`, `src/engine/preview.rs`, `src/engine/text_ui.rs`, `src/engine/report.rs`, `src/engine/safety.rs`, `src/engine/executor.rs`, `src/engine/executor_actions.rs`, `src/engine/deletion_log.rs`, `src/engine/mothers.rs`, `src/engine/perf_tests.rs`, `src/logger.rs`, `src/engine/trash.rs`, `src/engine/fs_size.rs`, `src/engine/size_fmt.rs`, `src/engine/tree_ui.rs`, `src/engine/tree_ui_confirm.rs`
-- **Tests**: `src/engine/executor.rs` "deletes_exactly_the_selection"
+- **Where**: `src/main.rs`, `src/lib.rs`, `src/wiring/*`, `src/wrappers/*`, `src/commands/purge/mod.rs`, `src/engine/purge_service.rs`, `src/engine/router.rs`, `src/engine/candidate.rs`, `src/engine/tree.rs`, `src/engine/preview.rs`, `src/engine/text_ui.rs`, `src/engine/report.rs`, `src/engine/safety.rs`, `src/engine/executor.rs`, `src/engine/executor_actions.rs`, `src/engine/deletion_log.rs`, `src/engine/mothers.rs`, `src/engine/perf_tests.rs`, `src/logger.rs`, `src/engine/trash.rs`, `src/engine/fs_size.rs`, `src/engine/size_fmt.rs`, `src/engine/tree_ui.rs`, `src/engine/tree_ui_confirm.rs`, `tests/architecture.rs`, `tests/e2e_tui.rs`, `tests/support/tui_robot.rs`
+- **Tests**: `tests/e2e_tui.rs` "browse_filter_toggle_confirm_and_delete_selected_artifact"
 - **Spec**: [Purge engine and scanners](../purge.md#purge-engine-and-scanners)
 
 ## Multi-stack project discovery and 12-category scanners

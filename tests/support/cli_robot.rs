@@ -1,0 +1,372 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use dev::wiring::container::{dispatch_argv, RuntimeServices};
+use dev::wrappers::analytics::{Analytics, LoggerAnalyticsService};
+use dev::wrappers::clock::SystemClock;
+use dev::wrappers::di::Injector;
+use dev::wrappers::env::{self, with_thread_env};
+use dev::wrappers::fs;
+use dev::wrappers::monitoring::{LoggerMonitoringService, Monitoring};
+use dev::wrappers::process::{ProcessRunner, RunResult, Runner};
+use dev::wrappers::stdio::with_captured_io;
+use tempfile::TempDir;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum E2eMode {
+    Mock,
+    Real,
+}
+
+impl E2eMode {
+    pub fn current() -> Self {
+        match env::var("DEV_E2E_MODE").as_deref() {
+            Some("real") => Self::Real,
+            _ => Self::Mock,
+        }
+    }
+}
+
+pub struct MockOsRunner;
+
+impl MockOsRunner {
+    fn git_dir_arg<'a>(args: &'a [&'a str]) -> Option<&'a str> {
+        args.windows(2).find(|w| w[0] == "-C").map(|w| w[1])
+    }
+
+    fn resolve_common_git(dir: &Path) -> Option<PathBuf> {
+        let dot_git = dir.join(".git");
+        let meta = fs::symlink_metadata(&dot_git).ok()?;
+        if meta.is_dir() {
+            return Some(fs::canonicalize_or_self(&dot_git));
+        }
+        let text = fs::read_to_string(&dot_git).ok()?;
+        let gitdir = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+        let admin = PathBuf::from(gitdir);
+        let worktrees_dir = admin.parent()?;
+        (worktrees_dir.file_name().and_then(|n| n.to_str()) == Some("worktrees"))
+            .then(|| worktrees_dir.parent().map(fs::canonicalize_or_self))
+            .flatten()
+    }
+
+    fn mock_worktree_list(dir: &Path) -> RunResult {
+        let Some(common_git) = Self::resolve_common_git(dir) else {
+            return RunResult::failure(128, "not a git repository".into());
+        };
+        let Some(repo_root) = common_git.parent() else {
+            return RunResult::failure(128, "invalid git dir".into());
+        };
+        let mut out = format!(
+            "worktree {}\nHEAD 0000000000000000000000000000000000000000\nbranch refs/heads/main\n",
+            fs::canonicalize_or_self(repo_root).display()
+        );
+        if let Ok(rd) = fs::read_dir(&common_git.join("worktrees")) {
+            for entry in rd.flatten() {
+                let admin = entry.path();
+                let Ok(gd) = fs::read_to_string(&admin.join("gitdir")) else {
+                    continue;
+                };
+                let wt_dot_git = PathBuf::from(gd.trim());
+                let Some(wt_dir) = wt_dot_git.parent() else {
+                    continue;
+                };
+                if fs::symlink_metadata(wt_dir).is_err() {
+                    continue;
+                }
+                let head = fs::read_to_string(&admin.join("HEAD")).unwrap_or_default();
+                let branch = head.trim().strip_prefix("ref: ").unwrap_or("refs/heads/wt");
+                out.push_str(&format!(
+                    "\nworktree {}\nHEAD 0000000000000000000000000000000000000000\nbranch {branch}\n",
+                    fs::canonicalize_or_self(wt_dir).display()
+                ));
+            }
+        }
+        RunResult::success(out)
+    }
+
+    fn mock_symbolic_ref(dir: &Path) -> RunResult {
+        let dot_git = dir.join(".git");
+        let admin = if fs::symlink_metadata(&dot_git).is_ok_and(|m| m.is_file()) {
+            fs::read_to_string(&dot_git)
+                .ok()
+                .and_then(|t| {
+                    t.lines()
+                        .find_map(|l| l.strip_prefix("gitdir:"))
+                        .map(|s| PathBuf::from(s.trim()))
+                })
+                .unwrap_or(dot_git)
+        } else {
+            dot_git
+        };
+        let Ok(head) = fs::read_to_string(&admin.join("HEAD")) else {
+            return RunResult::failure(128, "missing HEAD".into());
+        };
+        match head.trim().strip_prefix("ref: ") {
+            Some(r) => RunResult::success(r.to_string()),
+            None => RunResult::failure(1, String::new()),
+        }
+    }
+
+    fn handle_git(args: &[&str], working_dir: Option<&str>) -> RunResult {
+        let dir = Self::git_dir_arg(args)
+            .or(working_dir)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        if args.windows(2).any(|w| w == ["worktree", "list"]) {
+            return Self::mock_worktree_list(&dir);
+        }
+        if args.contains(&"status") {
+            return RunResult::success(String::new());
+        }
+        if args.contains(&"symbolic-ref") {
+            return Self::mock_symbolic_ref(&dir);
+        }
+        if args.contains(&"stash") {
+            return RunResult::success(String::new());
+        }
+        if args.contains(&"--git-common-dir") {
+            return match Self::resolve_common_git(&dir) {
+                Some(g) => RunResult::success(g.display().to_string()),
+                None => RunResult::failure(128, "not a git repo".into()),
+            };
+        }
+        if args.contains(&"show-ref") {
+            let Some(common) = Self::resolve_common_git(&dir) else {
+                return RunResult::failure(1, String::new());
+            };
+            let ref_name = args.last().copied().unwrap_or("");
+            return if fs::symlink_metadata(&common.join(ref_name)).is_ok() {
+                RunResult::success(String::new())
+            } else {
+                RunResult::failure(1, String::new())
+            };
+        }
+        RunResult::failure(1, "unsupported mock git subcommand".into())
+    }
+}
+
+impl Runner for MockOsRunner {
+    fn run(&self, executable: &str, args: &[&str], working_dir: Option<&str>) -> RunResult {
+        if executable.ends_with("lsof") {
+            let pid = env::process_id();
+            return RunResult::success(format!("p{pid}\ncdev\n"));
+        }
+        if executable.ends_with("ps") {
+            let pid = env::process_id();
+            return RunResult::success(format!("{pid} 1 dev\n"));
+        }
+        if executable == "git" {
+            return Self::handle_git(args, working_dir);
+        }
+        RunResult::failure(1, String::new())
+    }
+
+    fn which(&self, executable: &str) -> Option<String> {
+        (executable == "git").then(|| "/usr/bin/git".to_string())
+    }
+}
+
+pub struct CliOut {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+pub struct CliRobot {
+    _tmp: TempDir,
+    home: PathBuf,
+    xdg_config: PathBuf,
+    xdg_cache: PathBuf,
+    workspace: PathBuf,
+    mode: E2eMode,
+    runner: Arc<dyn Runner + Sync>,
+    injector: Injector,
+}
+
+impl CliRobot {
+    pub fn new() -> Self {
+        let tmp = TempDir::new().expect("tempdir");
+        let base = fs::canonicalize_or_self(tmp.path());
+        let home = base.join("home");
+        let xdg_config = home.join(".config");
+        let xdg_cache = home.join(".cache");
+        let workspace = home.join("workspace");
+        for dir in [&home, &xdg_config, &xdg_cache, &workspace] {
+            fs::create_dir_all(dir).expect("create isolated dir");
+        }
+        let mode = E2eMode::current();
+        let runner: Arc<dyn Runner + Sync> = match mode {
+            E2eMode::Mock => Arc::new(MockOsRunner),
+            E2eMode::Real => Arc::new(ProcessRunner::new()),
+        };
+        let injector = Injector::new();
+        injector.register(RuntimeServices {
+            runner: Arc::clone(&runner),
+            clock: Arc::new(SystemClock::new()),
+            analytics: Analytics::new(vec![Arc::new(LoggerAnalyticsService::new())]),
+            monitoring: Monitoring::new(vec![Arc::new(LoggerMonitoringService::new())]),
+        });
+        Self {
+            _tmp: tmp,
+            home,
+            xdg_config,
+            xdg_cache,
+            workspace,
+            mode,
+            runner,
+            injector,
+        }
+    }
+
+    pub fn seed_project_artifact(
+        &self,
+        project_rel: &str,
+        marker: &str,
+        artifact_rel: &str,
+        bytes: usize,
+    ) -> PathBuf {
+        let proj = self.workspace.join(project_rel);
+        fs::create_dir_all(&proj).expect("create project");
+        fs::write_string(&proj.join(marker), "{}\n").expect("write marker");
+        let art = proj.join(artifact_rel);
+        fs::create_dir_all(&art).expect("create artifact");
+        let payload = art.join("blob.bin");
+        fs::write_string(&payload, vec![b'x'; bytes]).expect("write artifact payload");
+        let stale = SystemTime::now() - Duration::from_secs(3600);
+        let _ = fs::set_modified_time(&payload, stale);
+        let _ = fs::set_modified_time(&art, stale);
+        art
+    }
+
+    pub fn seed_linked_worktree(&self, repo_rel: &str, branch: &str) -> PathBuf {
+        let repo = self.workspace.join(repo_rel);
+        let wt = repo.join(".worktrees").join(branch);
+        fs::create_dir_all(wt.parent().unwrap()).expect("create .worktrees");
+        match self.mode {
+            E2eMode::Real => self.seed_real_worktree(&repo, &wt, branch),
+            E2eMode::Mock => self.seed_mock_worktree(&repo, &wt, branch),
+        }
+        let old = SystemTime::now() - Duration::from_secs(48 * 3600);
+        let admin = repo.join(".git/worktrees").join(branch);
+        for name in ["HEAD", "index", "logs/HEAD", "commondir", "gitdir"] {
+            let p = admin.join(name);
+            if fs::metadata(&p).is_ok() {
+                let _ = fs::set_modified_time(&p, old);
+            }
+        }
+        wt
+    }
+
+    fn seed_real_worktree(&self, repo: &Path, wt: &Path, branch: &str) {
+        fs::create_dir_all(repo).expect("create real repo");
+        fs::write_string(
+            &repo.join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        )
+        .expect("write manifest");
+        let r = repo.to_string_lossy().into_owned();
+        let w = wt.to_string_lossy().into_owned();
+        for args in [
+            vec!["init", "-b", "main"],
+            vec!["config", "user.email", "robot@example.com"],
+            vec!["config", "user.name", "Robot"],
+            vec!["add", "Cargo.toml"],
+            vec!["commit", "-m", "init"],
+            vec!["worktree", "add", "-b", branch, &w],
+        ] {
+            let res = self.runner.run("git", &args, Some(&r));
+            assert!(res.is_success(), "git {args:?} failed: {}", res.stderr);
+        }
+    }
+
+    fn seed_mock_worktree(&self, repo: &Path, wt: &Path, branch: &str) {
+        let admin = repo.join(".git/worktrees").join(branch);
+        fs::create_dir_all(&repo.join(".git/refs/heads")).expect("create refs");
+        fs::create_dir_all(&admin).expect("create admin");
+        fs::create_dir_all(wt).expect("create wt");
+        let manifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n";
+        fs::write_string(&repo.join("Cargo.toml"), manifest).expect("repo manifest");
+        fs::write_string(&wt.join("Cargo.toml"), manifest).expect("wt manifest");
+        fs::write_string(
+            &repo.join(".git/refs/heads").join(branch),
+            "0000000000000000000000000000000000000000\n",
+        )
+        .expect("branch ref");
+        fs::write_string(&admin.join("HEAD"), format!("ref: refs/heads/{branch}\n"))
+            .expect("admin HEAD");
+        fs::write_string(&admin.join("commondir"), "../..\n").expect("commondir");
+        let wt_git = fs::canonicalize_or_self(wt).join(".git");
+        fs::write_string(&admin.join("gitdir"), format!("{}\n", wt_git.display()))
+            .expect("admin gitdir");
+        let admin_canon = fs::canonicalize_or_self(&admin);
+        fs::write_string(&wt_git, format!("gitdir: {}\n", admin_canon.display())).expect("wt .git");
+    }
+
+    fn invoke(&self, args: &[&str]) -> CliOut {
+        let mut argv = vec!["dev".to_string()];
+        argv.extend(args.iter().map(|s| (*s).to_string()));
+        let home = self.home.to_string_lossy().into_owned();
+        let cfg = self.xdg_config.to_string_lossy().into_owned();
+        let cache = self.xdg_cache.to_string_lossy().into_owned();
+        let (code, stdout, stderr) = with_thread_env(
+            &[
+                ("HOME", &home),
+                ("XDG_CONFIG_HOME", &cfg),
+                ("XDG_CACHE_HOME", &cache),
+            ],
+            || with_captured_io("", || dispatch_argv(&argv, &self.injector)),
+        );
+        CliOut {
+            code,
+            stdout,
+            stderr,
+        }
+    }
+
+    pub fn agent_plan_workspace(&self, categories_csv: &str) -> CliOut {
+        let ws = self.workspace.to_string_lossy().into_owned();
+        self.invoke(&["agent", "plan", &ws, "--only", categories_csv])
+    }
+
+    pub fn agent_clean_safe_workspace(&self, categories_csv: &str) -> CliOut {
+        let ws = self.workspace.to_string_lossy().into_owned();
+        self.invoke(&[
+            "agent",
+            "clean",
+            "--safe",
+            "--path",
+            &ws,
+            "--only",
+            categories_csv,
+        ])
+    }
+
+    pub fn config_set(&self, key: &str, value: &str) -> CliOut {
+        self.invoke(&["config", "set", key, value])
+    }
+
+    pub fn config_get(&self, key: &str) -> CliOut {
+        self.invoke(&["config", "get", key])
+    }
+
+    pub fn config_unset(&self, key: &str) -> CliOut {
+        self.invoke(&["config", "unset", key])
+    }
+
+    pub fn purge_log(&self) -> CliOut {
+        self.invoke(&["purge", "--log"])
+    }
+
+    pub fn path_exists(&self, path: &Path) -> bool {
+        fs::symlink_metadata(path).is_ok()
+    }
+
+    pub fn assert_mode_backend_calls(&self) {
+        let count = self.runner.call_count();
+        match self.mode {
+            E2eMode::Mock => assert_eq!(count, 0, "mock mode must spawn 0 OS subprocesses"),
+            E2eMode::Real => assert!(count > 0, "real mode must reach OS subprocesses"),
+        }
+    }
+}

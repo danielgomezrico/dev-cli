@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub fn home_dir() -> PathBuf {
-    if let Some(override_home) = std::env::var_os("HOME") {
+    if let Some(override_home) = super::env::var_os("HOME") {
         let p = PathBuf::from(override_home);
         if p.is_absolute() {
             return p;

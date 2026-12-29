@@ -1,0 +1,81 @@
+#[path = "support/cli_robot.rs"]
+mod cli_robot;
+
+use cli_robot::CliRobot;
+
+fn subject() -> CliRobot {
+    CliRobot::new()
+}
+
+#[test]
+fn agent_plan_and_clean_removes_safe_artifacts_and_linked_worktree_in_both_modes() {
+    let robot = subject();
+    let nm = robot.seed_project_artifact("web-app", "package.json", "node_modules", 4096);
+    let wt = robot.seed_linked_worktree("api-repo", "stale-feature");
+    assert!(robot.path_exists(&nm));
+    assert!(robot.path_exists(&wt));
+
+    let plan = robot.agent_plan_workspace("projects,worktrees");
+    assert_eq!(plan.code, 0, "plan failed: {} {}", plan.stdout, plan.stderr);
+    assert!(plan.stdout.contains("node_modules"), "{}", plan.stdout);
+    assert!(plan.stdout.contains("stale-feature"), "{}", plan.stdout);
+
+    let clean = robot.agent_clean_safe_workspace("projects,worktrees");
+    assert_eq!(
+        clean.code, 0,
+        "clean failed: {} {}",
+        clean.stdout, clean.stderr
+    );
+    assert!(clean.stdout.contains("deleted"), "{}", clean.stdout);
+    assert!(!robot.path_exists(&nm));
+    assert!(!robot.path_exists(&wt));
+    robot.assert_mode_backend_calls();
+
+    let log = robot.purge_log();
+    assert_eq!(log.code, 0);
+    assert!(log.stdout.contains("node_modules"), "{}", log.stdout);
+}
+
+#[test]
+fn config_set_get_and_unset_round_trip_in_isolated_home() {
+    let robot = subject();
+    let set = robot.config_set("plan.limit", "25");
+    assert_eq!(set.code, 0, "{}", set.stdout);
+
+    let get = robot.config_get("plan.limit");
+    assert_eq!(get.code, 0, "{}", get.stdout);
+    assert!(get.stdout.contains("25"), "{}", get.stdout);
+    assert!(get.stdout.contains("file"), "{}", get.stdout);
+
+    let unset = robot.config_unset("plan.limit");
+    assert_eq!(unset.code, 0, "{}", unset.stdout);
+    let restored = robot.config_get("plan.limit");
+    assert!(restored.stdout.contains("50"), "{}", restored.stdout);
+    assert!(restored.stdout.contains("default"), "{}", restored.stdout);
+}
+
+#[test]
+fn two_concurrent_robots_run_in_parallel_without_state_collision() {
+    std::thread::scope(|scope| {
+        let left = scope.spawn(|| {
+            let robot = subject();
+            let art = robot.seed_project_artifact("alpha", "package.json", "node_modules", 2048);
+            assert_eq!(robot.config_set("plan.limit", "11").code, 0);
+            assert_eq!(robot.agent_plan_workspace("projects").code, 0);
+            assert_eq!(robot.agent_clean_safe_workspace("projects").code, 0);
+            assert!(!robot.path_exists(&art));
+            assert!(robot.config_get("plan.limit").stdout.contains("11"));
+        });
+        let right = scope.spawn(|| {
+            let robot = subject();
+            let art = robot.seed_project_artifact("beta", "Cargo.toml", "target", 4096);
+            assert_eq!(robot.config_set("plan.limit", "37").code, 0);
+            assert_eq!(robot.agent_plan_workspace("projects").code, 0);
+            assert_eq!(robot.agent_clean_safe_workspace("projects").code, 0);
+            assert!(!robot.path_exists(&art));
+            assert!(robot.config_get("plan.limit").stdout.contains("37"));
+        });
+        left.join().expect("left thread");
+        right.join().expect("right thread");
+    });
+}

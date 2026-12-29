@@ -1,14 +1,44 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+thread_local! {
+    static THREAD_ENV: RefCell<Option<HashMap<String, String>>> = const { RefCell::new(None) };
+}
+
+pub fn with_thread_env<R>(pairs: &[(&str, &str)], f: impl FnOnce() -> R) -> R {
+    let map: HashMap<String, String> = pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    let prev = THREAD_ENV.with(|slot| slot.replace(Some(map)));
+    let out = f();
+    THREAD_ENV.with(|slot| {
+        *slot.borrow_mut() = prev;
+    });
+    out
+}
+
 pub fn var(key: &str) -> Option<String> {
+    if let Some(found) =
+        THREAD_ENV.with(|slot| slot.borrow().as_ref().and_then(|m| m.get(key).cloned()))
+    {
+        return Some(found);
+    }
     std::env::var(key).ok()
 }
 
 pub fn var_os(key: &str) -> Option<OsString> {
+    if let Some(found) = THREAD_ENV.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|m| m.get(key).map(OsString::from))
+    }) {
+        return Some(found);
+    }
     std::env::var_os(key)
 }
 

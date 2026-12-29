@@ -1214,7 +1214,7 @@
       "files": [
         "tests/e2e_*.rs"
       ],
-      "limit": 1,
+      "limit": 0,
       "probe": {
         "bad": {
           "tests/e2e_robot_probe.rs": "#[test]\nfn raw_command_call() {\n    let _ = std::process::Command::new(\"dev\");\n    assert!(true);\n}\n"
@@ -1251,7 +1251,7 @@
       "files": [
         "tests/e2e_*.rs"
       ],
-      "limit": 1,
+      "limit": 0,
       "probe": {
         "bad": {
           "tests/e2e_mode_probe.rs": "#[test]\nfn names_backend() {\n    let backend = stringify!(FakeRunner);\n    assert!(!backend.is_empty());\n}\n"
@@ -1288,7 +1288,7 @@
       "files": [
         "tests/e2e_*.rs"
       ],
-      "limit": 1,
+      "limit": 0,
       "probe": {
         "bad": {
           "tests/e2e_light_probe.rs": "#[test]\nfn touches_real_tty() {\n    let call = \"enable_raw_mode\";\n    assert!(!call.is_empty());\n}\n"
@@ -1328,7 +1328,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 1,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/wire_probe.rs": "pub fn pretty_wire<T>(payload: &T) {\n    let _ = serde_json::to_string_pretty(payload);\n}\n"
