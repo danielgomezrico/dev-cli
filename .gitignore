@@ -1,4 +1,5 @@
 /target/
+/proptest-regressions/
 /.agents/
 /.worktree/
 /.worktrees/

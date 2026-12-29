@@ -150,7 +150,6 @@ Git, search, the code graph and each other tool that lists the files for an agen
 
   ```
   /Cargo.lock
-  /proptest-regressions/
   ```
 
 ## fast-feedback

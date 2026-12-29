@@ -405,7 +405,7 @@
           }
         },
         "good": {
-          ".rgignore": "/Cargo.lock\n/proptest-regressions/\n"
+          ".rgignore": "/Cargo.lock\n"
         }
       },
       "sources": [

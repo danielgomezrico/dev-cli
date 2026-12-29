@@ -26,8 +26,7 @@
     ".beads/issues.jsonl"
   ],
   "noise": [
-    "Cargo.lock",
-    "proptest-regressions/*"
+    "Cargo.lock"
   ],
   "readers": {
     "ripgrep": {
