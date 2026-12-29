@@ -1,0 +1,130 @@
+{
+  "bpm": 96,
+  "lead": 0.1,
+  "steps": [
+    {
+      "id": "morning",
+      "cut": "dusk",
+      "beats": 14,
+      "loopFrom": 10,
+      "feel": "calm",
+      "words": { "caption": 18 },
+      "cues": { "sip": 0.75, "wake": 2.75, "hum": 5.25 },
+      "shots": [{ "x": 66, "y": 62, "zoom": 1.03 }]
+    },
+    {
+      "id": "spawn",
+      "cut": "whip",
+      "beats": 12,
+      "loopFrom": 8,
+      "feel": "delight",
+      "words": { "caption": 14, "mods": 1 },
+      "cues": { "ag1": 0.75, "ag2": 1.5, "ag3": 2.25, "ag4": 3.0, "mods": 4.5 },
+      "hits": { "mods": 4 },
+      "shots": [
+        { "x": 64, "y": 64, "zoom": 1.02 },
+        { "x": 68, "y": 60, "zoom": 1.05, "on": "mods" }
+      ]
+    },
+    {
+      "id": "bloat",
+      "cut": "slam",
+      "beats": 16,
+      "loopFrom": 12,
+      "feel": "tension",
+      "words": { "caption": 15, "targ": 1, "xcode": 1, "grad": 1, "dirty": 2 },
+      "cues": {
+        "targ": 0.75,
+        "xcode": 2.0,
+        "pods": 3.0,
+        "grad": 3.75,
+        "sim": 4.25,
+        "dirty": 4.75,
+        "squash": 6.0,
+        "groan": 7.25
+      },
+      "hits": {
+        "targ": 3,
+        "xcode": 4,
+        "pods": 4,
+        "grad": 5,
+        "sim": 5,
+        "dirty": 6,
+        "squash": 7,
+        "groan": 9
+      },
+      "shots": [
+        { "x": 66, "y": 64, "zoom": 1.0 },
+        { "x": 66, "y": 68, "zoom": 1.07, "on": "grad" }
+      ]
+    },
+    {
+      "id": "crash",
+      "cut": "hush",
+      "beats": 12,
+      "loopFrom": 8,
+      "feel": "dread",
+      "words": { "caption": 15, "err": 2 },
+      "cues": { "halt": 0, "err": 1.25, "sweat": 4.5 },
+      "hits": { "err": 6 },
+      "shots": [{ "x": 62, "y": 68, "zoom": 1.06 }],
+      "quiet": "3:47 PM ENOSPC: builds stop dead, leaving one error block and a sweat drop before the scan"
+    },
+    {
+      "id": "scan",
+      "cut": "iris",
+      "beats": 18,
+      "loopFrom": 10,
+      "feel": "awe",
+      "words": { "caption": 17, "cmd": 2, "shield": 2 },
+      "cues": {
+        "cmd": 0.75,
+        "lift": 2.25,
+        "safe": 3.75,
+        "shield": 5.25,
+        "hold": 7.0,
+        "stamp": 8.0
+      },
+      "hits": { "cmd": 3, "lift": 3, "stamp": 8 },
+      "shots": [
+        { "x": 66, "y": 66, "zoom": 1.08 },
+        { "x": 65, "y": 58, "zoom": 1.02, "on": "stamp" }
+      ]
+    },
+    {
+      "id": "clean",
+      "cut": "punch",
+      "beats": 16,
+      "loopFrom": 12,
+      "feel": "satisfaction",
+      "words": { "caption": 18, "hook": 2, "kept": 2 },
+      "cues": {
+        "w1": 0.75,
+        "w2": 1.5,
+        "w3": 2.25,
+        "w4": 3.0,
+        "w5": 3.75,
+        "hook": 5.5,
+        "kept": 7.25
+      },
+      "hits": { "w1": 3, "w2": 3, "w3": 2, "w4": 2, "w5": 2, "hook": 5 },
+      "shots": [
+        { "x": 66, "y": 62, "zoom": 1.04 },
+        { "x": 64, "y": 60, "zoom": 1.01, "on": "hook" }
+      ]
+    },
+    {
+      "id": "rest",
+      "cut": "dusk",
+      "beats": 16,
+      "loopFrom": 8,
+      "feel": "warmth",
+      "words": { "caption": 24 },
+      "cues": { "lamp": 0, "sigh": 2.25, "nod": 4.25 },
+      "shots": [{ "x": 66, "y": 62, "zoom": 1.05 }]
+    }
+  ],
+  "silent": {
+    "rest.lamp": "Warm desk lamp glow rises smoothly without physical contact"
+  }
+}

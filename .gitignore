@@ -1,3 +1,6 @@
 target/
 .agents/
 .worktree/
+site/dist/
+site/public/music/.traces/
+__pycache__/

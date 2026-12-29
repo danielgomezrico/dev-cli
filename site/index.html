@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>dev — Clear disk bloat without touching live work</title>
+<meta name="description" content="A Rust CLI for developers and AI coding agents on macOS and Linux. Ten parallel scanners size build artifacts, caches, stale worktrees and emulators while keeping dirty branches safe.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="dev — Clear disk bloat without touching live work">
+<meta property="og:description" content="Ten parallel Rust scanners size build caches, stale worktrees and emulators while holding uncommitted work safe.">
+<meta property="og:image" content="og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="dev — Clear disk bloat without touching live work">
+<meta name="twitter:description" content="One command for developers, plus dev agent so coding agents heal full disks safely.">
+<meta name="twitter:image" content="og.png">
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=chillax@500,600,700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="story.css">
+<link rel="stylesheet" href="clay.css">
+<link rel="stylesheet" href="scene.css">
+</head>
+<body>
+<main class="story" data-tone="light" aria-label="How dev clears disk bloat without touching live work">
+  <script>document.currentScript.parentElement.dataset.live=''</script>
+  <div class="world" aria-hidden="true">
+    <div class="sky dawn on" data-in="morning"></div>
+    <div class="sky studio" data-in="spawn"></div>
+    <div class="sky heat" data-in="bloat"></div>
+    <div class="sky outage" data-in="crash"></div>
+    <div class="sky gold" data-in="scan"></div>
+    <div class="sky mint" data-in="clean"></div>
+    <div class="sky dusk" data-in="rest"></div>
+    <img class="flat" src="og.png" alt="">
+    <div class="rig"><div class="camera"><div class="jolt">
+      <div class="clay">
+        <div data-in="spawn">
+          <b class="bubble" data-bubble="mods" data-cue="mods" data-late="0.125">node_modules</b>
+        </div>
+        <div data-in="bloat">
+          <b class="bubble" data-bubble="targ" data-cue="targ" data-late="0.125">target/</b>
+          <b class="bubble" data-bubble="xcode" data-cue="xcode" data-late="0.125">DerivedData</b>
+          <b class="bubble" data-bubble="grad" data-cue="grad" data-late="0.125">.gradle</b>
+          <b class="bubble" data-bubble="dirty" data-cue="dirty" data-late="0.125">wip branch</b>
+        </div>
+        <div data-in="crash">
+          <b class="bubble" data-bubble="err" data-cue="err" data-late="0.125">disk full</b>
+        </div>
+        <div data-in="scan">
+          <b class="bubble" data-bubble="cmd" data-cue="cmd" data-late="0.125">dev purge</b>
+          <b class="bubble" data-bubble="shield" data-cue="shield" data-late="0.125">dirty held</b>
+        </div>
+        <div data-in="clean">
+          <b class="bubble" data-bubble="hook" data-cue="hook" data-late="0.125">dev agent</b>
+          <b class="bubble" data-bubble="kept" data-cue="kept" data-late="0.125">branch safe</b>
+        </div>
+      </div>
+    </div></div></div>
+  </div>
+
+  <article class="step on" data-step-id="morning" data-tone="light" data-name="Clean drive">
+    <div class="caption">
+      <span class="when">9:02 am</span>
+      <h1 data-words>dev clears bloat, not work.</h1>
+      <p class="line">Rust CLI for macOS and Linux.</p>
+      <div class="actions">
+        <a class="cta" data-copy href="#install">Copy cargo install</a>
+        <a class="cta secondary" href="#install">Commands</a>
+      </div>
+    </div>
+  </article>
+
+  <article class="step" data-step-id="spawn" data-tone="light" data-name="Four branches">
+    <div class="caption">
+      <span class="when">9:15 am, four branches</span>
+      <h2 data-words>Four agents branch out.</h2>
+      <p class="line">Each clones its own packages.</p>
+    </div>
+  </article>
+
+  <article class="step" data-step-id="bloat" data-tone="light" data-name="The pile-up">
+    <div class="caption">
+      <span class="when">2:10 pm, 94% full</span>
+      <h2 data-words>Caches bury the drive.</h2>
+      <p class="line">Build trees stack on hidden SDKs.</p>
+    </div>
+  </article>
+
+  <article class="step" data-step-id="crash" data-tone="dark" data-name="Disk full">
+    <div class="caption">
+      <span class="when">3:47 pm, error 28</span>
+      <h2 data-words>No space left.</h2>
+      <p class="line">Builds crash. Guessing rm risks your branch.</p>
+    </div>
+  </article>
+
+  <article class="step" data-step-id="scan" data-tone="light" data-name="Parallel scan">
+    <div class="caption">
+      <span class="when">3:48 pm, ten scanners</span>
+      <h2 data-words>Sizes everything. Deletes nothing yet.</h2>
+      <p class="line">Safe caches checked. Dirty branches held back.</p>
+    </div>
+  </article>
+
+  <article class="step" data-step-id="clean" data-tone="light" data-name="Safe wipe">
+    <div class="caption">
+      <span class="when">3:49 pm, parallel wipe</span>
+      <h2 data-words>Bloat morphs away. Work stays.</h2>
+      <p class="line">Run dev purge, or let dev agent clean.</p>
+    </div>
+  </article>
+
+  <article class="step" data-step-id="rest" data-tone="dark" data-name="Back to work">
+    <div class="caption">
+      <span class="when">3:50 pm, disk breathing</span>
+      <h2 data-words>Two minutes, not two hours.</h2>
+      <p class="line">Open source in Rust for macOS and Linux.</p>
+      <div class="actions">
+        <a class="cta" data-copy href="#install">Copy cargo install</a>
+        <a class="cta secondary" href="https://github.com/danielgomezrico/dev-cli">View on GitHub</a>
+      </div>
+    </div>
+  </article>
+
+  <a data-dock data-copy href="#install">Copy cargo install</a>
+</main>
+
+<p class="sr-live" aria-live="polite" id="copy-status"></p>
+
+<section class="after" id="install" aria-labelledby="install-heading">
+  <div class="after-inner">
+    <div class="install-head">
+      <h2 id="install-heading">Install dev in one command.</h2>
+      <p>Start with a dry run (<code>dev purge -n</code>) that deletes zero bytes, or wire coding agents so full disks heal automatically without touching live worktrees.</p>
+    </div>
+
+    <div class="command-grid">
+      <div class="command-card">
+        <span class="command-label">1. Install the Rust binary</span>
+        <pre><code>cargo install --git https://github.com/danielgomezrico/dev-cli</code></pre>
+        <p class="command-note">Then run <code>dev purge -n</code> to inspect every sized item before deleting a byte.</p>
+        <button type="button" class="copy-btn" data-copy-text="cargo install --git https://github.com/danielgomezrico/dev-cli">Copy cargo install</button>
+      </div>
+
+      <div class="command-card">
+        <span class="command-label">2. Add the coding-agent session hook</span>
+        <pre><code>dev install --agent claude,codex,opencode --yes</code></pre>
+        <p class="command-note">Agents automatically answer disk-full errors with <code>dev agent plan</code> and <code>dev agent clean --safe</code>.</p>
+        <button type="button" class="copy-btn secondary" data-copy-text="dev install --agent claude,codex,opencode --yes">Copy agent hook</button>
+      </div>
+    </div>
+
+    <footer class="colophon">
+      <span>Rust CLI for macOS and Linux, MIT licensed.</span>
+      <nav aria-label="Project links">
+        <a href="https://github.com/danielgomezrico/dev-cli">GitHub repository</a>
+        <a href="https://github.com/danielgomezrico/dev-cli/blob/main/docs/REFERENCE.md">Full reference</a>
+      </nav>
+    </footer>
+  </div>
+</section>
+<script type="module" src="main.js" onerror="delete document.querySelector('.story').dataset.live"></script>
+</body>
+</html>
