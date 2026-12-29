@@ -27,6 +27,18 @@ async function copyText(text: string): Promise<boolean> {
   return ok;
 }
 
+/** In a tall window a word flies in from one side or the other, big, and never past the edge. */
+function aimWords(story: HTMLElement) {
+  // A bounding box would count the flight itself
+  const leftOf = (el: HTMLElement | null): number => (el && el !== story ? el.offsetLeft + leftOf(el.offsetParent as HTMLElement | null) : 0);
+  for (const word of story.querySelectorAll<HTMLElement>('.word')) {
+    const [middle, half] = [leftOf(word) + word.offsetWidth / 2, (word.offsetWidth * Number(getComputedStyle(word).getPropertyValue('--big'))) / 2 + 12];
+    const wanted = innerWidth * (Number(word.style.getPropertyValue('--w')) % 2 ? 0.68 : 0.32);
+    const from = half * 2 > innerWidth ? innerWidth / 2 : Math.min(innerWidth - half, Math.max(half, wanted));
+    word.style.setProperty('--fly-x', `${Math.round(from - middle)}px`);
+  }
+}
+
 const HOOK_CMD = 'dev install --agent claude,codex,opencode --yes';
 const HOLD_MS = (60 / score.bpm) * 3 * 1000;
 
@@ -62,6 +74,7 @@ function wireCopy(story: HTMLElement, goTo: (step: string) => boolean) {
   async function install() {
     if (!(await copyText(INSTALL_CMD))) return showTyped('install');
     story.dataset.copied = '';
+    delete story.dataset.hooked;
     action.textContent = 'Copy again';
     status.textContent = 'Copied. Paste it in your own terminal';
     announce('Install command copied. Paste it in your terminal and press Enter.');
@@ -72,6 +85,7 @@ function wireCopy(story: HTMLElement, goTo: (step: string) => boolean) {
 
   async function addHook() {
     if (!(await copyText(HOOK_CMD))) return showTyped('install');
+    story.dataset.copied = story.dataset.hooked = '';
     flash(hook, 'Copied');
     status.textContent = 'Copied. Run it after the install ends';
     announce('Agent setup command copied. Run it in your terminal after the install ends.');
@@ -119,3 +133,6 @@ const { goTo } = playStory(storyEl, {
 });
 
 wireCopy(storyEl, goTo);
+aimWords(storyEl);
+document.fonts.ready.then(() => aimWords(storyEl));
+addEventListener('resize', () => aimWords(storyEl));

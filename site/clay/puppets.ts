@@ -1,10 +1,11 @@
-import { CONTACT, HOP_HEIGHT, timeMove, type Cast, type Mark, type Move } from '../story/marks';
+import { CONTACT, HOP_HEIGHT, timeMove, type Mark, type Move } from '../story/marks';
 import type { Reading } from '../story/clock';
 import type { Score } from '../story/score';
 
 /** World units with y up. `turn` leans it and `face` turns it to the side, in degrees. */
 export type ClayMark = Mark & { z?: number; face?: number };
-export type ClayCast = Cast<ClayMark>;
+/** A list is a route: it starts on the first mark, whatever step the visitor comes from, and takes the others on their cues. */
+export type ClayCast = Record<string, Record<string, ClayMark | ClayMark[]>>;
 type Place = { x: number; y: number; z: number; turn: number; face: number };
 /** `tall` is 1 at rest, less when squashed. The volume stays. */
 export type Pose = Place & { tall: number };
@@ -59,30 +60,38 @@ export function poseOf(how: Move, from: Place, to: Place, p: number): Pose {
 
 /** Moves the clay that lives through the whole story, by the same marks and on the same cues as actors.ts. */
 export function createPuppets(cast: ClayCast, score: Score) {
-  const moves = new Map<string, Moving>();
+  const moves = new Map<string, Moving[]>();
   const place = ({ x, y, z = 0, turn = 0, face = 0 }: ClayMark): Place => ({ x, y, z, turn, face });
 
   function poseAt(id: string, total: number): Pose | undefined {
-    const move = moves.get(id);
-    if (!move) return;
+    const route = moves.get(id);
+    if (!route) return;
+    const now = score.secondsAt(total);
+    const move = route.findLast(({ delay, still }) => still || now >= delay) ?? route[0];
     if (move.still) return { ...move.to, tall: 1 };
     // A hair ahead: rounding must not leave it in the air on the very pose of its contact.
-    return poseOf(move.how, move.from, move.to, (score.secondsAt(total) - move.delay) / move.duration + 1e-6);
+    return poseOf(move.how, move.from, move.to, (now - move.delay) / move.duration + 1e-6);
   }
 
   return {
     ids: Object.keys(cast),
     /** `total` is where the clock stands in the step being left. */
-    send(step: string, jump: boolean, total: number) {
+    send(step: string, { jump, isCalm }: { jump: boolean; isCalm: boolean }, total: number) {
       for (const [id, marks] of Object.entries(cast)) {
         const now = poseAt(id, total);
-        const mark = marks[step];
+        const marked = marks[step];
+        const leg = (from: Place, to: Place, isStill: boolean, mark?: ClayMark): Moving => ({
+          from, to, cue: mark?.on, late: mark?.late ?? 0, ...timeMove(score, step, mark ?? { x: 0, y: 0 }),
+          still: isStill || (far(from, to) < SAME && Math.abs(from.turn - to.turn) + Math.abs(from.face - to.face) < SAME),
+        });
+        if (Array.isArray(marked)) {
+          const legs = marked.slice(1).map((mark, i) => leg(place(marked[i]), place(mark), isCalm, mark));
+          moves.set(id, isCalm ? legs.slice(-1) : legs);
+          continue;
+        }
         // Without a mark it stays, but what is still on its way gets there.
-        const to = mark ? place(mark) : moves.get(id)?.to;
-        if (!to) continue;
-        const from = now ?? to;
-        const still = jump || (far(from, to) < SAME && Math.abs(from.turn - to.turn) + Math.abs(from.face - to.face) < SAME);
-        moves.set(id, { from, to, still, cue: mark?.on, late: mark?.late ?? 0, ...timeMove(score, step, mark ?? { x: 0, y: 0 }) });
+        const to = marked ? place(marked) : moves.get(id)?.at(-1)?.to;
+        if (to) moves.set(id, [leg(now ?? to, to, jump, marked)]);
       }
     },
     /** Puts a puppet where it is now. `give` is what a finger pressed into it; it breathes on its own. */
@@ -99,7 +108,7 @@ export function createPuppets(cast: ClayCast, score: Score) {
     /** When each cue is really seen, looking only at the poses the camera shoots: the first one in contact, or, for
      *  what leaves on its cue, the first one that has left. */
     late(step: string, perBeat: number) {
-      return [...moves].flatMap(([id, { cue, late, how, from, to, still }]) => {
+      return [...moves].flatMap(([id, route]) => route.flatMap(({ cue, late, how, from, to, still }) => {
         if (!cue || still) return [];
         let left = false;
         for (let i = 0; i <= score.paceOf(step).loopFrom * perBeat; i++) {
@@ -109,8 +118,8 @@ export function createPuppets(cast: ClayCast, score: Score) {
           if (seen) return [{ cue, ms: Math.round((i / perBeat - score.beatOf(step, cue) - late) * score.beat * 1000) }];
         }
         return [{ cue, ms: Infinity }];
-      });
+      }));
     },
-    onCue: () => [...moves].flatMap(([id, { cue }]) => (cue ? [{ id, cue }] : [])),
+    onCue: () => [...moves].flatMap(([id, route]) => route.flatMap(({ cue }) => (cue ? [{ id, cue }] : []))),
   };
 }
