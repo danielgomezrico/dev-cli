@@ -1,0 +1,383 @@
+{
+  "layers": "tools/ai/layers.json",
+  "slices": {
+    "purge": [
+      "src/commands/purge/*",
+      "src/tui/keys.rs"
+    ],
+    "agent": [
+      "src/commands/agent/*",
+      "src/output/*",
+      "src/cli_error.rs"
+    ],
+    "config": [
+      "src/commands/config*",
+      "src/commands/mod.rs"
+    ],
+    "install": [
+      "src/commands/install*"
+    ]
+  },
+  "outside": {},
+  "not_real": {},
+  "judged": {},
+  "steps": [
+    {
+      "id": "wrappers-and-abstractions",
+      "task": "dev-zzt.1",
+      "after": [],
+      "fixes": {
+        "short-logger": [
+          "src/*"
+        ],
+        "detachable-analytics": [
+          "src/*"
+        ],
+        "detachable-monitoring": [
+          "src/*"
+        ],
+        "dependency-injection": [
+          "src/*"
+        ]
+      },
+      "files": [
+        "Cargo.toml",
+        "src/*"
+      ],
+      "moves": {
+        "src/sys.rs": "src/wrappers/sys.rs",
+        "src/parallel.rs": "src/wrappers/parallel.rs",
+        "src/runner.rs": "src/wrappers/process.rs",
+        "src/output/toon.rs": "src/wrappers/toon.rs",
+        "src/cli_error.rs": "src/wrappers/cli_error.rs",
+        "src/tui/keys.rs": "src/wrappers/tui_keys.rs",
+        "src/tui/prompt.rs": "src/wrappers/prompt.rs",
+        "src/tui/mod.rs": "src/wrappers/tui.rs"
+      },
+      "cuts": [
+        [
+          "src/tui/mod.rs",
+          "src/commands/purge/tree.rs"
+        ]
+      ],
+      "links": [],
+      "deletes": [],
+      "breaks": [],
+      "unaffected": {},
+      "done": false
+    },
+    {
+      "id": "break-cycles-and-extract-engine",
+      "task": "dev-zzt.2",
+      "after": [
+        "wrappers-and-abstractions"
+      ],
+      "fixes": {
+        "strict-layers": [
+          "src/*",
+          "tests/*"
+        ],
+        "typed-router": [
+          "src/*"
+        ]
+      },
+      "files": [
+        "src/*"
+      ],
+      "moves": {
+        "src/models.rs": "src/engine/models.rs",
+        "src/disk.rs": "src/engine/disk.rs",
+        "src/fs_size.rs": "src/engine/fs_size.rs",
+        "src/config.rs": "src/engine/config.rs",
+        "src/trash.rs": "src/engine/trash.rs",
+        "src/app_detector.rs": "src/engine/app_detector.rs",
+        "src/output/mod.rs": "src/engine/output.rs",
+        "src/activity/mod.rs": "src/engine/activity.rs",
+        "src/activity/sessions.rs": "src/engine/sessions.rs",
+        "src/activity/worktree.rs": "src/engine/worktree_inspect.rs",
+        "src/tui/tree_select.rs": "src/engine/tree_ui.rs",
+        "src/commands/purge/candidate.rs": "src/engine/candidate.rs",
+        "src/commands/purge/safety.rs": "src/engine/safety.rs",
+        "src/commands/purge/tree.rs": "src/engine/tree.rs",
+        "src/commands/purge/preview.rs": "src/engine/preview.rs",
+        "src/commands/purge/report.rs": "src/engine/report.rs",
+        "src/commands/purge/text_ui.rs": "src/engine/text_ui.rs",
+        "src/commands/purge/deletion_log.rs": "src/engine/deletion_log.rs",
+        "src/commands/purge/executor.rs": "src/engine/executor.rs",
+        "src/commands/purge/perf_tests.rs": "src/engine/perf_tests.rs",
+        "src/commands/purge/scan/mod.rs": "src/engine/scan/mod.rs",
+        "src/commands/purge/scan/agents.rs": "src/engine/scan/agents.rs",
+        "src/commands/purge/scan/android_sdk.rs": "src/engine/scan/android_sdk.rs",
+        "src/commands/purge/scan/apps.rs": "src/engine/scan/apps.rs",
+        "src/commands/purge/scan/docker.rs": "src/engine/scan/docker.rs",
+        "src/commands/purge/scan/emulators.rs": "src/engine/scan/emulators.rs",
+        "src/commands/purge/scan/extras.rs": "src/engine/scan/extras.rs",
+        "src/commands/purge/scan/jetbrains.rs": "src/engine/scan/jetbrains.rs",
+        "src/commands/purge/scan/logs.rs": "src/engine/scan/logs.rs",
+        "src/commands/purge/scan/package_caches.rs": "src/engine/scan/package_caches.rs",
+        "src/commands/purge/scan/projects.rs": "src/engine/scan/projects.rs",
+        "src/commands/purge/scan/temp.rs": "src/engine/scan/temp.rs",
+        "src/commands/purge/scan/worktrees.rs": "src/engine/scan/worktrees.rs",
+        "src/commands/purge/scan/xcode.rs": "src/engine/scan/xcode.rs",
+        "src/commands/agent/classify.rs": "src/engine/classify.rs",
+        "src/commands/agent/cache.rs": "src/engine/plan_cache.rs",
+        "src/commands/agent/guide.rs": "src/engine/guide.rs",
+        "src/commands/install/edit.rs": "src/engine/install_edit.rs",
+        "src/commands/config_cmd.rs": "src/commands/config.rs"
+      },
+      "cuts": [
+        [
+          "src/commands/purge/executor.rs",
+          "src/commands/purge/mod.rs"
+        ],
+        [
+          "src/commands/purge/tree.rs",
+          "src/commands/purge/executor.rs"
+        ],
+        [
+          "src/activity/mod.rs",
+          "src/commands/purge/scan/mod.rs"
+        ],
+        [
+          "src/activity/worktree.rs",
+          "src/commands/purge/scan/mod.rs"
+        ],
+        [
+          "src/commands/agent/clean.rs",
+          "src/runner.rs"
+        ],
+        [
+          "src/commands/agent/mod.rs",
+          "src/runner.rs"
+        ],
+        [
+          "src/commands/agent/plan.rs",
+          "src/runner.rs"
+        ],
+        [
+          "src/commands/agent/plan.rs",
+          "src/commands/purge/mod.rs"
+        ],
+        [
+          "src/commands/purge/mod.rs",
+          "src/runner.rs"
+        ],
+        [
+          "src/commands/purge/mod.rs",
+          "src/tui/mod.rs"
+        ]
+      ],
+      "links": [],
+      "deletes": [
+        "src/commands/mod.rs"
+      ],
+      "breaks": [],
+      "unaffected": {},
+      "done": false
+    },
+    {
+      "id": "pilot-config-and-install-slices",
+      "task": "dev-zzt.3",
+      "after": [
+        "break-cycles-and-extract-engine"
+      ],
+      "fixes": {
+        "wrapped-dependencies": [
+          "src/commands/config*",
+          "src/commands/install*",
+          "src/config.rs",
+          "src/disk.rs",
+          "src/engine/config.rs",
+          "src/engine/disk.rs",
+          "src/engine/install*"
+        ],
+        "no-code-comments": [
+          "src/commands/config*",
+          "src/commands/install*",
+          "src/config.rs",
+          "src/disk.rs",
+          "src/engine/config.rs",
+          "src/engine/disk.rs",
+          "src/engine/install*"
+        ]
+      },
+      "files": [
+        "src/commands/config*",
+        "src/commands/install/*",
+        "src/engine/config.rs",
+        "src/engine/disk.rs",
+        "src/engine/install_edit.rs",
+        "src/engine/install_service.rs",
+        "docs/specs/*"
+      ],
+      "moves": {},
+      "cuts": [],
+      "links": [],
+      "deletes": [],
+      "breaks": [],
+      "unaffected": {},
+      "done": false
+    },
+    {
+      "id": "agent-slice-and-wire",
+      "task": "dev-zzt.4",
+      "after": [
+        "pilot-config-and-install-slices"
+      ],
+      "fixes": {
+        "wrapped-dependencies": [
+          "src/commands/agent/*",
+          "src/output/*",
+          "src/activity/*",
+          "src/cli_error.rs",
+          "src/engine/output.rs",
+          "src/engine/activity.rs",
+          "src/engine/sessions.rs",
+          "src/engine/worktree*",
+          "src/engine/classify.rs",
+          "src/engine/plan_cache.rs",
+          "src/engine/agent_service.rs"
+        ],
+        "no-code-comments": [
+          "src/commands/agent/*",
+          "src/output/*",
+          "src/activity/*",
+          "src/cli_error.rs",
+          "src/engine/output.rs",
+          "src/engine/activity.rs",
+          "src/engine/sessions.rs",
+          "src/engine/worktree*",
+          "src/engine/classify.rs",
+          "src/engine/plan_cache.rs",
+          "src/engine/agent_service.rs"
+        ],
+        "small-files-and-functions": [
+          "src/commands/agent/*",
+          "src/activity/*"
+        ]
+      },
+      "files": [
+        "src/commands/agent/*",
+        "src/engine/agent_service.rs",
+        "src/engine/output.rs",
+        "src/engine/classify.rs",
+        "src/engine/plan_cache.rs",
+        "src/engine/activity.rs",
+        "src/engine/sessions.rs",
+        "src/engine/worktree_inspect.rs",
+        "src/engine/worktree_rules.rs",
+        "docs/specs/*"
+      ],
+      "moves": {},
+      "cuts": [],
+      "links": [],
+      "deletes": [],
+      "breaks": [],
+      "unaffected": {},
+      "done": false
+    },
+    {
+      "id": "purge-slice-and-zero-comments",
+      "task": "dev-zzt.5",
+      "after": [
+        "agent-slice-and-wire"
+      ],
+      "fixes": {
+        "wrapped-dependencies": [
+          "*"
+        ],
+        "no-code-comments": [
+          "*"
+        ],
+        "no-lint-suppressions": [
+          "*"
+        ],
+        "small-files-and-functions": [
+          "*"
+        ]
+      },
+      "files": [
+        "src/*",
+        "docs/specs/*"
+      ],
+      "moves": {},
+      "cuts": [],
+      "links": [],
+      "deletes": [],
+      "breaks": [],
+      "unaffected": {},
+      "done": false
+    },
+    {
+      "id": "mothers-subjects-proptests-fast-unit",
+      "task": "dev-zzt.6",
+      "after": [
+        "purge-slice-and-zero-comments"
+      ],
+      "fixes": {
+        "object-mothers": [
+          "*"
+        ],
+        "one-subject": [
+          "*"
+        ],
+        "no-sleeps": [
+          "*"
+        ],
+        "property-tests": [
+          "*"
+        ],
+        "no-skipped-or-focused-tests": [
+          "*"
+        ],
+        "fast-unit-tests": [
+          "*"
+        ]
+      },
+      "files": [
+        "src/*",
+        "Cargo.toml"
+      ],
+      "moves": {},
+      "cuts": [],
+      "links": [],
+      "deletes": [],
+      "breaks": [],
+      "unaffected": {},
+      "done": false
+    },
+    {
+      "id": "archunit-robots-e2e-and-wire-tests",
+      "task": "dev-zzt.7",
+      "after": [
+        "mothers-subjects-proptests-fast-unit"
+      ],
+      "fixes": {
+        "ui-robots": [
+          "*"
+        ],
+        "two-e2e-modes": [
+          "*"
+        ],
+        "light-e2e": [
+          "*"
+        ],
+        "wire-contract-and-budget": [
+          "*"
+        ]
+      },
+      "files": [
+        "tests/*",
+        "Cargo.toml",
+        "docs/specs/*"
+      ],
+      "moves": {},
+      "cuts": [],
+      "links": [],
+      "deletes": [],
+      "breaks": [],
+      "unaffected": {},
+      "done": false
+    }
+  ]
+}
