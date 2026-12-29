@@ -26,7 +26,9 @@
     ".beads/issues.jsonl"
   ],
   "noise": [
-    "Cargo.lock"
+    "Cargo.lock",
+    "site/public/*.mp3",
+    "site/public/*.png"
   ],
   "readers": {
     "ripgrep": {

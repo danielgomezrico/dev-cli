@@ -1,9 +1,13 @@
-[Install](#get-it) · [Full reference](docs/REFERENCE.md) · Rust · macOS & Linux
+[![dev, a clay creature that lives in the terminal, about to eat the caches of a full disk](site/public/og.png)](https://danielgomezrico.github.io/dev-cli/)
+
+**[danielgomezrico.github.io/dev-cli](https://danielgomezrico.github.io/dev-cli/)** · [Install](#get-it) · [Full reference](docs/REFERENCE.md) · Rust · macOS & Linux
 
 ## Status
 
 - **Stage:** Prod
-- **Deployed:** https://github.com/danielgomezrico/mdev-cli (GitHub / cargo install)
+- **Deployed:**
+  - CLI (`cargo install`): https://github.com/danielgomezrico/dev-cli (GitHub)
+  - Web landing: https://danielgomezrico.github.io/dev-cli/ (GitHub Pages)
 
 ```text
 #====================================#

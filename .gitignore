@@ -5,7 +5,9 @@
 /.worktrees/
 /.gitnexus/
 /.spec-index/
-/__pycache__/
+/site/dist/
+/site/public/music/.traces/
+__pycache__/
 *.pyc
 /.serena/
 /.tokensave/

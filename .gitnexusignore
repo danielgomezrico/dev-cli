@@ -1,1 +1,3 @@
 /Cargo.lock
+/site/public/**/*.mp3
+/site/public/**/*.png

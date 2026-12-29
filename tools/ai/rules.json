@@ -178,6 +178,7 @@
         "Makefile",
         ".githooks/pre-push",
         ".github/workflows/ci.yml",
+        ".github/workflows/pages.yml",
         ".github/workflows/rules-due.yml"
       ],
       "limit": 0,
