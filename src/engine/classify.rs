@@ -217,11 +217,14 @@ pub fn levels(volumes: &[Volume]) -> HashMap<u64, Level> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::activity::Proc;
     use crate::engine::candidate::Size;
-    use crate::engine::mothers::candidate_mother;
+    use crate::engine::mothers::{activity_mother, arb_category, candidate_mother, proc_mother};
+    use crate::wrappers::test_support::prop::*;
 
-    fn cand(cat: Category, path: &str, tier: Tier) -> Candidate {
+    type Cand = Candidate;
+    type Act = Activity;
+
+    fn cand(cat: Category, path: &str, tier: Tier) -> Cand {
         candidate_mother()
             .category(cat)
             .label(path)
@@ -231,11 +234,8 @@ mod tests {
             .build()
     }
 
-    fn idle() -> Activity {
-        Activity {
-            now: std::time::SystemTime::now(),
-            ..Activity::default()
-        }
+    fn idle() -> Act {
+        activity_mother().build()
     }
 
     #[test]
@@ -331,12 +331,8 @@ mod tests {
     #[test]
     fn process_inside_or_build_in_project_blocks() {
         let mut act = idle();
-        act.procs.push(Proc {
-            pid: 7,
-            comm: "cargo".into(),
-            cwd: Some("/nowhere/p".into()),
-            ..Proc::default()
-        });
+        act.procs
+            .push(proc_mother(7, "cargo").cwd("/nowhere/p").build());
         let projects = vec![PathBuf::from("/nowhere/p")];
         let c = cand(Category::Projects, "/nowhere/p/target", Tier::Local);
         assert!(classify(&c, &act, &projects)
@@ -355,12 +351,7 @@ mod tests {
         assert!(global_allowed(Level::Warn, true, &idle(), &[]).is_ok());
         assert!(global_allowed(Level::Critical, false, &idle(), &[]).is_ok());
         let mut act = idle();
-        act.procs.push(Proc {
-            pid: 1,
-            comm: "gradle".into(),
-            cwd: Some("/x".into()),
-            ..Proc::default()
-        });
+        act.procs.push(proc_mother(1, "gradle").cwd("/x").build());
         assert!(global_allowed(Level::Critical, false, &act, &[])
             .unwrap_err()
             .contains("gradle"));
@@ -391,5 +382,24 @@ mod tests {
         rank(&mut items, &levels);
         let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
         assert_eq!(ids, vec!["warn-small", "ok-big", "global", "blocked"]);
+    }
+
+    proptest! {
+        #[test]
+        fn id_of_is_always_eight_lowercase_letters(
+            cat in arb_category(),
+            path in "/[a-z0-9/_-]{1,40}",
+            label_a in "[a-z]{1,12}",
+            label_b in "[a-z]{1,12}",
+        ) {
+            let mut a = cand(cat, &path, Tier::Local);
+            a.label = label_a;
+            let mut b = a.clone();
+            b.label = label_b;
+            let id = id_of(&a);
+            prop_assert_eq!(id.len(), 8);
+            prop_assert!(id.chars().all(|c| c.is_ascii_lowercase()));
+            prop_assert_eq!(id, id_of(&b));
+        }
     }
 }

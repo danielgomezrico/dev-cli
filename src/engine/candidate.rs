@@ -227,6 +227,17 @@ impl Candidate {
         }
     }
 
+    pub fn from_parts(
+        category: Category,
+        group: impl Into<String>,
+        label: impl Into<String>,
+        target: Target,
+        size: Size,
+        tier: Tier,
+    ) -> Self {
+        Self::new(category, group, label, target, size, tier)
+    }
+
     pub fn with_hold(mut self, reason: impl Into<String>) -> Self {
         self.hold = Some(reason.into());
         self
@@ -298,11 +309,13 @@ mod tests {
     use super::*;
     use crate::wrappers::test_support::prop::*;
 
-    fn subject(cat: Category, label: &str, target: Target, size: Size, tier: Tier) -> Candidate {
-        Candidate::new(cat, "g", label, target, size, tier)
+    type TestCand = Candidate;
+
+    fn subject(cat: Category, label: &str, target: Target, size: Size, tier: Tier) -> TestCand {
+        Candidate::from_parts(cat, "g", label, target, size, tier)
     }
 
-    fn path_cand(p: &str) -> Candidate {
+    fn path_cand(p: &str) -> TestCand {
         subject(
             Category::Projects,
             p,

@@ -452,4 +452,20 @@ mod tests {
             "{text}"
         );
     }
+
+    crate::wrappers::test_support::prop::proptest! {
+        #[test]
+        fn pct_and_int_values_round_trip(pct in 1u64..100, count in 1u64..10_000) {
+            let fmt_pct = format_value(Kind::Pct, pct);
+            crate::wrappers::test_support::prop::prop_assert_eq!(
+                parse_value(Kind::Pct, &fmt_pct),
+                Ok(pct)
+            );
+            let fmt_int = format_value(Kind::Int, count);
+            crate::wrappers::test_support::prop::prop_assert_eq!(
+                parse_value(Kind::Int, &fmt_int),
+                Ok(count)
+            );
+        }
+    }
 }

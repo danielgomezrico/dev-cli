@@ -378,6 +378,10 @@ impl TextStore for FakeTextStore {
 mod tests {
     use super::*;
 
+    fn subject() -> FakeTextStore {
+        FakeTextStore::new()
+    }
+
     fn assert_store_contract(store: &dyn TextStore, root: &Path) {
         let p = root.join("sub/sample.txt");
         assert_eq!(store.load(&p).unwrap(), None);
@@ -389,7 +393,7 @@ mod tests {
     fn os_and_fake_text_stores_satisfy_contract_and_locks_are_exclusive() {
         let dir = tempfile::TempDir::new().unwrap();
         assert_store_contract(&OsTextStore, dir.path());
-        assert_store_contract(&FakeTextStore::new(), Path::new("/mem"));
+        assert_store_contract(&subject(), Path::new("/mem"));
 
         let lock_path = dir.path().join("clean.lock");
         let first = try_lock_file(&lock_path).unwrap();

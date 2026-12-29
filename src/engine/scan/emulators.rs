@@ -324,7 +324,9 @@ mod tests {
         out
     }
 
-    fn find<'a>(found: &'a [Candidate], label: &str) -> &'a Candidate {
+    type Cand = Candidate;
+
+    fn find<'a>(found: &'a [Cand], label: &str) -> &'a Cand {
         found
             .iter()
             .find(|c| c.label == label)

@@ -11,6 +11,15 @@ pub struct SafetyCtx {
     pub app_roots: Vec<PathBuf>,
 }
 
+impl SafetyCtx {
+    pub fn from_home(home: &Path) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            ..Self::default()
+        }
+    }
+}
+
 const FORBIDDEN: &[&str] = &[
     "/",
     "/Users",
@@ -153,16 +162,16 @@ fn is_volume_root(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wrappers::test_support::TempSandbox;
+    use crate::wrappers::test_support::{prop::*, TempSandbox};
 
-    fn ctx(home: &Path, scan: &Path, tmp: &Path) -> SafetyCtx {
-        SafetyCtx {
-            home: home.to_path_buf(),
-            scan_roots: vec![scan.to_path_buf()],
-            project_roots: vec![scan.join("proj")],
-            tmp_roots: vec![tmp.to_path_buf()],
-            app_roots: Vec::new(),
-        }
+    type Safe = SafetyCtx;
+
+    fn ctx(home: &Path, scan: &Path, tmp: &Path) -> Safe {
+        let mut s = SafetyCtx::from_home(home);
+        s.scan_roots = vec![scan.to_path_buf()];
+        s.project_roots = vec![scan.join("proj")];
+        s.tmp_roots = vec![tmp.to_path_buf()];
+        s
     }
 
     #[test]
@@ -259,5 +268,16 @@ mod tests {
         .unwrap();
         assert!(assert_deletable(&safari, &c).is_err());
         assert!(assert_deletable(apps.path(), &c).is_err());
+    }
+
+    proptest! {
+        #[test]
+        fn relative_paths_are_always_refused(rel in "[a-z][a-z0-9/._-]{0,30}") {
+            let home = TempSandbox::new();
+            let scan = TempSandbox::new();
+            let tmp = TempSandbox::new();
+            let c = ctx(home.path(), scan.path(), tmp.path());
+            prop_assert!(assert_deletable(Path::new(&rel), &c).is_err());
+        }
     }
 }

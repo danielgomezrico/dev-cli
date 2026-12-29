@@ -63,6 +63,6 @@ mod tests {
         assert_eq!(fake.now_secs(), 1_700_000_000);
         fake.advance(Duration::from_secs(90));
         assert_eq!(fake.now_secs(), 1_700_000_090);
-        assert!(SystemClock::new().now_secs() > 1_600_000_000);
+        assert!(SystemClock.now_secs() > 1_600_000_000);
     }
 }

@@ -77,4 +77,15 @@ mod tests {
         assert!(s.starts_with("---\nname: dev\ndescription: >\n  Use when"));
         assert!(!s.contains("GB free"));
     }
+
+    crate::wrappers::test_support::prop::proptest! {
+        #[test]
+        fn instructions_embed_requested_binary_name(bin in "[a-z/._-]{1,24}") {
+            let lines = instructions(&bin);
+            let needle = format!("{bin} agent plan");
+            crate::wrappers::test_support::prop::prop_assert!(
+                lines.iter().any(|l| l.contains(&needle))
+            );
+        }
+    }
 }

@@ -17,6 +17,17 @@ pub struct ExecOptions {
     pub journal: PathBuf,
 }
 
+impl ExecOptions {
+    pub fn for_home(home: &Path) -> Self {
+        Self {
+            dry_run: false,
+            safety: SafetyCtx::from_home(home),
+            size_mode: SizeMode::Apparent,
+            journal: home.join(".cache/dev"),
+        }
+    }
+}
+
 pub fn remove(path: &Path, kind: EntryKind, journal: &Path) -> std::io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() || kind == EntryKind::File || !meta.is_dir() {

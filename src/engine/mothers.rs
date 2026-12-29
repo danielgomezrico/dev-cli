@@ -1,103 +1,24 @@
-use std::sync::Mutex;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use crate::wrappers::process::{RunResult, Runner};
-
-pub struct FakeRunner {
-    pub tools: Vec<&'static str>,
-    pub responses: Vec<(&'static str, RunResult)>,
-    pub arg_responses: Vec<(&'static str, &'static str, RunResult)>,
-    pub calls: Mutex<Vec<Vec<String>>>,
-    pub cwds: Mutex<Vec<Option<String>>>,
-    pub timeouts: Mutex<Vec<Duration>>,
-}
-
-impl FakeRunner {
-    pub fn new(tools: &[&'static str]) -> Self {
-        Self {
-            tools: tools.to_vec(),
-            responses: Vec::new(),
-            arg_responses: Vec::new(),
-            calls: Mutex::new(Vec::new()),
-            cwds: Mutex::new(Vec::new()),
-            timeouts: Mutex::new(Vec::new()),
-        }
-    }
-
-    pub fn respond(mut self, exe: &'static str, result: RunResult) -> Self {
-        self.responses.push((exe, result));
-        self
-    }
-
-    pub fn respond_if(
-        mut self,
-        exe: &'static str,
-        needle: &'static str,
-        result: RunResult,
-    ) -> Self {
-        self.arg_responses.push((exe, needle, result));
-        self
-    }
-
-    pub fn calls(&self) -> Vec<Vec<String>> {
-        self.calls.lock().unwrap().clone()
-    }
-}
-
-impl Runner for FakeRunner {
-    fn run(&self, executable: &str, args: &[&str], cwd: Option<&str>) -> RunResult {
-        let mut call = vec![executable.to_string()];
-        call.extend(args.iter().map(|a| (*a).to_string()));
-        self.calls.lock().unwrap().push(call);
-        self.cwds.lock().unwrap().push(cwd.map(str::to_string));
-        if let Some((_, _, r)) = self
-            .arg_responses
-            .iter()
-            .find(|(exe, needle, _)| *exe == executable && args.iter().any(|a| a.contains(needle)))
-        {
-            return r.clone();
-        }
-        self.responses
-            .iter()
-            .find(|(exe, _)| *exe == executable)
-            .map(|(_, r)| r.clone())
-            .unwrap_or_else(|| RunResult::failure(127, format!("{executable}: not scripted")))
-    }
-
-    fn run_timeout(
-        &self,
-        executable: &str,
-        args: &[&str],
-        cwd: Option<&str>,
-        timeout: Duration,
-    ) -> RunResult {
-        self.timeouts.lock().unwrap().push(timeout);
-        self.run(executable, args, cwd)
-    }
-
-    fn which(&self, executable: &str) -> Option<String> {
-        self.tools
-            .contains(&executable)
-            .then(|| format!("/usr/bin/{executable}"))
-    }
-}
-
-pub fn empty_fake_runner() -> FakeRunner {
-    FakeRunner::new(&[])
-}
+use crate::engine::activity::{Activity, Proc};
+use crate::engine::candidate::{Candidate, Category, ItemId, Outcome, Size, Target, Tier};
+use crate::engine::safety::SafetyCtx;
+pub use crate::engine::scan_types::test_support::{empty_fake_runner, FakeRunner};
+use crate::wrappers::test_support::prop::*;
 
 pub struct CandidateMother {
-    category: crate::engine::candidate::Category,
+    category: Category,
     group: String,
     label: String,
-    target: crate::engine::candidate::Target,
-    size: crate::engine::candidate::Size,
-    tier: crate::engine::candidate::Tier,
+    target: Target,
+    size: Size,
+    tier: Tier,
     hold: Option<String>,
 }
 
 impl CandidateMother {
-    pub fn category(mut self, category: crate::engine::candidate::Category) -> Self {
+    pub fn category(mut self, category: Category) -> Self {
         self.category = category;
         self
     }
@@ -112,17 +33,17 @@ impl CandidateMother {
         self
     }
 
-    pub fn target(mut self, target: crate::engine::candidate::Target) -> Self {
+    pub fn target(mut self, target: Target) -> Self {
         self.target = target;
         self
     }
 
-    pub fn size(mut self, size: crate::engine::candidate::Size) -> Self {
+    pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
 
-    pub fn tier(mut self, tier: crate::engine::candidate::Tier) -> Self {
+    pub fn tier(mut self, tier: Tier) -> Self {
         self.tier = tier;
         self
     }
@@ -132,8 +53,8 @@ impl CandidateMother {
         self
     }
 
-    pub fn build(self) -> crate::engine::candidate::Candidate {
-        let mut c = crate::engine::candidate::Candidate::new(
+    pub fn build(self) -> Candidate {
+        let mut c = Candidate::new(
             self.category,
             self.group,
             self.label,
@@ -150,12 +71,92 @@ impl CandidateMother {
 
 pub fn candidate_mother() -> CandidateMother {
     CandidateMother {
-        category: crate::engine::candidate::Category::Projects,
+        category: Category::Projects,
         group: "g".to_string(),
         label: "item".to_string(),
-        target: crate::engine::candidate::Target::dir(std::path::PathBuf::from("/tmp/item")),
-        size: crate::engine::candidate::Size::Bytes(10),
-        tier: crate::engine::candidate::Tier::Local,
+        target: Target::dir(PathBuf::from("/tmp/item")),
+        size: Size::Bytes(10),
+        tier: Tier::Local,
         hold: None,
     }
+}
+
+pub struct SafetyCtxMother {
+    ctx: SafetyCtx,
+}
+
+impl SafetyCtxMother {
+    pub fn build(self) -> SafetyCtx {
+        self.ctx
+    }
+}
+
+pub fn safety_ctx_mother(home: &Path) -> SafetyCtxMother {
+    SafetyCtxMother {
+        ctx: SafetyCtx {
+            home: home.to_path_buf(),
+            ..Default::default()
+        },
+    }
+}
+
+pub struct ProcMother {
+    proc_val: Proc,
+}
+
+impl ProcMother {
+    pub fn cwd(mut self, cwd: impl Into<PathBuf>) -> Self {
+        self.proc_val.cwd = Some(cwd.into());
+        self
+    }
+
+    pub fn files(mut self, files: Vec<PathBuf>) -> Self {
+        self.proc_val.files = files;
+        self
+    }
+
+    pub fn build(self) -> Proc {
+        self.proc_val
+    }
+}
+
+pub fn proc_mother(pid: i32, comm: impl Into<String>) -> ProcMother {
+    ProcMother {
+        proc_val: Proc {
+            pid,
+            comm: comm.into(),
+            ..Proc::default()
+        },
+    }
+}
+
+pub struct ActivityMother {
+    act: Activity,
+}
+
+impl ActivityMother {
+    pub fn build(self) -> Activity {
+        self.act
+    }
+}
+
+pub fn activity_mother() -> ActivityMother {
+    ActivityMother {
+        act: Activity {
+            now: SystemTime::now(),
+            ..Activity::default()
+        },
+    }
+}
+
+pub fn outcome_mother(item_idx: usize, bytes_freed: u64, error: Option<&str>) -> Outcome {
+    Outcome {
+        item: ItemId(item_idx),
+        bytes_freed,
+        error: error.map(str::to_string),
+    }
+}
+
+pub fn arb_category() -> impl Strategy<Value = Category> {
+    (0usize..Category::ALL.len()).prop_map(|i| Category::ALL[i])
 }

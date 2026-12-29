@@ -358,7 +358,7 @@
       "deletes": [],
       "breaks": [],
       "unaffected": {},
-      "done": false
+      "done": true
     },
     {
       "id": "archunit-robots-e2e-and-wire-tests",

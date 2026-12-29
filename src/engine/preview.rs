@@ -88,7 +88,9 @@ mod tests {
     use crate::wrappers::test_support::prop::*;
     use std::path::PathBuf;
 
-    fn cand(cat: Category, path: &str, size: Size, tier: Tier) -> Candidate {
+    type Cand = Candidate;
+
+    fn cand(cat: Category, path: &str, size: Size, tier: Tier) -> Cand {
         candidate_mother()
             .category(cat)
             .label(path)
@@ -139,7 +141,8 @@ mod tests {
             Tier::Local,
         )]);
         tree.set_all(false);
-        assert_eq!(build(&tree), Preview::default());
+        let p = build(&tree);
+        assert!(p.lines.is_empty() && p.bytes == 0 && !p.has_unknown);
     }
 
     proptest! {

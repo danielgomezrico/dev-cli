@@ -94,27 +94,20 @@ impl OutcomeLog {
 mod tests {
     use super::*;
     use crate::engine::candidate::{Candidate, Category, Freed, Size, Tier};
-    use crate::engine::fs_size::SizeMode;
     use crate::engine::mothers::candidate_mother;
-    use crate::engine::safety::SafetyCtx;
     use crate::engine::scan_types::test_support::FakeRunner;
     use crate::wrappers::process::RunResult;
     use crate::wrappers::test_support::TempSandbox;
     use std::path::PathBuf;
 
-    fn opts(home: &Path) -> ExecOptions {
-        ExecOptions {
-            dry_run: false,
-            safety: SafetyCtx {
-                home: home.to_path_buf(),
-                ..Default::default()
-            },
-            size_mode: SizeMode::Apparent,
-            journal: home.join(".cache/dev"),
-        }
+    type ExecOpts = ExecOptions;
+    type Cand = Candidate;
+
+    fn opts(home: &Path) -> ExecOpts {
+        ExecOptions::for_home(home)
     }
 
-    fn dir_cand(p: &Path, size: u64) -> Candidate {
+    fn dir_cand(p: &Path, size: u64) -> Cand {
         candidate_mother()
             .category(Category::Projects)
             .label(p.display().to_string())
@@ -301,7 +294,7 @@ mod tests {
         }
     }
 
-    fn action_cand(affects: Vec<PathBuf>, size: u64) -> Candidate {
+    fn action_cand(affects: Vec<PathBuf>, size: u64) -> Cand {
         candidate_mother()
             .category(Category::Docker)
             .label("a")

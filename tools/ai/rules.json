@@ -984,7 +984,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 50,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/mother_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn hand_built() {\n        let c = Candidate::new(\"raw\");\n        assert_eq!(c, \"raw\");\n    }\n}\n"
@@ -1024,7 +1024,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 12,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/subject_probe.rs": "pub struct SampleScanner;\nimpl SampleScanner {\n    pub fn new() -> Self { Self }\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn builds_directly() {\n        let _s = SampleScanner::new();\n        assert!(true);\n    }\n}\n"
@@ -1101,7 +1101,7 @@
       "files": [
         "src/engine/*.rs"
       ],
-      "limit": 10,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/prop_probe.rs": "pub fn clamp_ratio(pct: u8) -> u8 {\n    pct.min(100)\n}\n"
@@ -1177,7 +1177,7 @@
         "tools/ai/rust_scan.py",
         "Cargo.toml"
       ],
-      "limit": 2,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/budget_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn opens_listener() {\n        let _ = std::net::TcpListener::bind(\"127.0.0.1:0\");\n        assert!(true);\n    }\n}\n"

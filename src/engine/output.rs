@@ -75,16 +75,21 @@ pub fn truncate_middle(s: &str, max: usize) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
+
+    fn subject() -> Doc {
+        Doc::new()
+    }
 
     #[test]
     fn doc_keeps_insertion_order() {
-        let d = Doc::new().set("zeta", 1).set("alpha", 2);
+        let d = subject().set("zeta", 1).set("alpha", 2);
         assert_eq!(d.render(), "zeta: 1\nalpha: 2");
     }
 
     #[test]
     fn table_renders_tabular() {
-        let d = Doc::new().set(
+        let d = subject().set(
             "items",
             table(vec![
                 vec![("id", JsonVal::from("a1")), ("size", JsonVal::from("1 GB"))],
@@ -96,7 +101,7 @@ mod tests {
 
     #[test]
     fn help_omitted_when_empty() {
-        assert_eq!(Doc::new().set("a", 1).help(vec![]).render(), "a: 1");
+        assert_eq!(subject().set("a", 1).help(vec![]).render(), "a: 1");
     }
 
     #[test]
@@ -107,5 +112,14 @@ mod tests {
         assert!(t.starts_with("/a/"));
         assert!(t.ends_with("here"));
         assert_eq!(truncate_middle("short", 12), ("short".to_string(), false));
+    }
+
+    proptest! {
+        #[test]
+        fn truncate_middle_never_exceeds_bound(s in "[a-z/._-]{0,60}", max in 5usize..40) {
+            let (t, cut) = truncate_middle(&s, max);
+            prop_assert!(t.chars().count() <= max);
+            prop_assert_eq!(cut, s.chars().count() > max);
+        }
     }
 }

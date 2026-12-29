@@ -147,7 +147,89 @@ pub fn existing(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    pub use crate::engine::mothers::{empty_fake_runner, FakeRunner};
+    use crate::wrappers::process::RunResult;
+    use std::sync::Mutex;
+
+    pub struct FakeRunner {
+        pub tools: Vec<&'static str>,
+        pub responses: Vec<(&'static str, RunResult)>,
+        pub arg_responses: Vec<(&'static str, &'static str, RunResult)>,
+        pub calls: Mutex<Vec<Vec<String>>>,
+        pub cwds: Mutex<Vec<Option<String>>>,
+        pub timeouts: Mutex<Vec<Duration>>,
+    }
+
+    impl FakeRunner {
+        pub fn new(tools: &[&'static str]) -> Self {
+            Self {
+                tools: tools.to_vec(),
+                responses: Vec::new(),
+                arg_responses: Vec::new(),
+                calls: Mutex::new(Vec::new()),
+                cwds: Mutex::new(Vec::new()),
+                timeouts: Mutex::new(Vec::new()),
+            }
+        }
+
+        pub fn respond(mut self, exe: &'static str, result: RunResult) -> Self {
+            self.responses.push((exe, result));
+            self
+        }
+
+        pub fn respond_if(
+            mut self,
+            exe: &'static str,
+            needle: &'static str,
+            result: RunResult,
+        ) -> Self {
+            self.arg_responses.push((exe, needle, result));
+            self
+        }
+
+        pub fn calls(&self) -> Vec<Vec<String>> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl Runner for FakeRunner {
+        fn run(&self, executable: &str, args: &[&str], cwd: Option<&str>) -> RunResult {
+            let mut call = vec![executable.to_string()];
+            call.extend(args.iter().map(|a| (*a).to_string()));
+            self.calls.lock().unwrap().push(call);
+            self.cwds.lock().unwrap().push(cwd.map(str::to_string));
+            if let Some((_, _, r)) = self.arg_responses.iter().find(|(exe, needle, _)| {
+                *exe == executable && args.iter().any(|a| a.contains(needle))
+            }) {
+                return r.clone();
+            }
+            self.responses
+                .iter()
+                .find(|(exe, _)| *exe == executable)
+                .map(|(_, r)| r.clone())
+                .unwrap_or_else(|| RunResult::failure(127, format!("{executable}: not scripted")))
+        }
+
+        fn run_timeout(
+            &self,
+            executable: &str,
+            args: &[&str],
+            cwd: Option<&str>,
+            timeout: Duration,
+        ) -> RunResult {
+            self.timeouts.lock().unwrap().push(timeout);
+            self.run(executable, args, cwd)
+        }
+
+        fn which(&self, executable: &str) -> Option<String> {
+            self.tools
+                .contains(&executable)
+                .then(|| format!("/usr/bin/{executable}"))
+        }
+    }
+
+    pub fn empty_fake_runner() -> FakeRunner {
+        FakeRunner::new(&[])
+    }
 
     pub fn ctx<'a>(
         roots: &'a [PathBuf],
@@ -169,6 +251,28 @@ pub(crate) mod test_support {
             size_mode: SizeMode::Apparent,
             progress: silent(),
             warnings: silent(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wrappers::test_support::prop::*;
+
+    #[test]
+    fn tier_unless_busy_and_heavy_dirs_classify_expected_names() {
+        assert_eq!(tier_unless_busy(false), Tier::Local);
+        assert_eq!(tier_unless_busy(true), Tier::Global);
+        assert!(is_heavy_or_owned_dir("node_modules"));
+        assert!(is_heavy_or_owned_dir("target"));
+        assert!(!is_heavy_or_owned_dir("src"));
+    }
+
+    proptest! {
+        #[test]
+        fn tier_unless_busy_is_global_iff_busy(busy in any::<bool>()) {
+            prop_assert_eq!(tier_unless_busy(busy) == Tier::Global, busy);
         }
     }
 }

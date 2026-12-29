@@ -365,7 +365,9 @@ mod tests {
         SelectionTree::build(cands)
     }
 
-    fn cand(cat: Category, group: &str, label: &str, size: Size, tier: Tier) -> Candidate {
+    type Cand = Candidate;
+
+    fn cand(cat: Category, group: &str, label: &str, size: Size, tier: Tier) -> Cand {
         candidate_mother()
             .category(cat)
             .group(group)

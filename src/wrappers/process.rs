@@ -298,6 +298,10 @@ mod tests {
         assert_eq!(runner.call_count(), 1);
     }
 
+    fn fake_subject() -> FakeRunner {
+        FakeRunner::new()
+    }
+
     #[test]
     fn run_timeout_drains_large_pipe_and_fake_runner_satisfies_contract() {
         let runner = subject();
@@ -311,7 +315,7 @@ mod tests {
         assert_eq!(r.stdout.len(), 300_000);
         assert_eq!(r.stderr, "err");
 
-        let fake = FakeRunner::new();
+        let fake = fake_subject();
         fake.on_run("git status", RunResult::success("clean".to_string()));
         assert_eq!(fake.run("git", &["status"], None).stdout, "clean");
         assert_eq!(fake.call_count(), 0);

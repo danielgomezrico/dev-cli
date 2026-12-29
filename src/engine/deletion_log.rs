@@ -51,6 +51,19 @@ pub struct Entry {
     pub error: Option<String>,
 }
 
+impl Entry {
+    pub fn sample(index: usize, status: Status) -> Self {
+        Self {
+            category: Category::Projects,
+            label: format!("item{index}"),
+            target: format!("/p/{index}"),
+            bytes_freed: 10,
+            status,
+            error: (status != Status::Deleted).then(|| "boom".to_string()),
+        }
+    }
+}
+
 struct State {
     file: Option<AppendFile>,
     items: usize,
@@ -249,19 +262,14 @@ mod tests {
     use crate::wrappers::test_support::{prop::*, TempSandbox};
     use std::time::Duration;
 
+    type LogEntry = Entry;
+
     fn subject(dir: &Path, source: &str) -> DeletionLog {
         DeletionLog::open(dir, source)
     }
 
-    fn entry(i: usize, status: Status) -> Entry {
-        Entry {
-            category: Category::Projects,
-            label: format!("item{i}"),
-            target: format!("/p/{i}"),
-            bytes_freed: 10,
-            status,
-            error: (status != Status::Deleted).then(|| "boom".to_string()),
-        }
+    fn entry(i: usize, status: Status) -> LogEntry {
+        Entry::sample(i, status)
     }
 
     fn lines(dir: &Path) -> Vec<JsonVal> {

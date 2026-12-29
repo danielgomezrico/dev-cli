@@ -439,9 +439,9 @@ pub fn run_purge(args: &PurgeOptions, rt: &PurgeRuntime<'_>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::candidate::{Outcome, Size, Target};
+    use crate::engine::candidate::{Size, Target};
     use crate::engine::deletion_log::Status;
-    use crate::engine::mothers::candidate_mother;
+    use crate::engine::mothers::{candidate_mother, outcome_mother};
     use crate::wrappers::test_support::TempSandbox;
 
     fn rel_paths(projects: &[(ProjectType, PathBuf)], base: &Path) -> Vec<String> {
@@ -540,11 +540,7 @@ mod tests {
         ]);
         let items = tree.selected_items();
         let covered: HashSet<ItemId> = covered_by_parent(&tree, &items).into_iter().collect();
-        let o = |i: usize, bytes: u64, err: Option<&str>| Outcome {
-            item: ItemId(i),
-            bytes_freed: bytes,
-            error: err.map(String::from),
-        };
+        let o = outcome_mother;
         assert_eq!(
             log_entry(&tree, &o(0, 10, None), &covered).status,
             Status::Deleted

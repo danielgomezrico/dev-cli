@@ -221,14 +221,19 @@ pub fn remove_worktree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::activity::Proc;
     use crate::engine::agent_service::{create_dir_all, write_text, TempSandbox, TestRunResult};
     use crate::engine::candidate::{Candidate, Freed, Size, Tier};
-    use crate::engine::mothers::candidate_mother;
+    use crate::engine::mothers::{
+        activity_mother, candidate_mother, proc_mother, safety_ctx_mother,
+    };
     use crate::engine::scan_types::test_support::FakeRunner;
     use crate::wrappers::test_support::prop::*;
 
-    fn item(c: Candidate) -> Item {
+    type Cand = Candidate;
+    type Safe = SafetyCtx;
+    type Act = Activity;
+
+    fn item(c: Cand) -> Item {
         Item {
             id: classify::id_of(&c),
             status: Status::Safe,
@@ -237,18 +242,12 @@ mod tests {
         }
     }
 
-    fn safety(home: &Path) -> SafetyCtx {
-        SafetyCtx {
-            home: home.to_path_buf(),
-            ..Default::default()
-        }
+    fn safety(home: &Path) -> Safe {
+        safety_ctx_mother(home).build()
     }
 
-    fn idle() -> Activity {
-        Activity {
-            now: SystemTime::now(),
-            ..Activity::default()
-        }
+    fn idle() -> Act {
+        activity_mother().build()
     }
 
     const DAY: Duration = Duration::from_secs(86400);
@@ -308,12 +307,8 @@ mod tests {
             .size(Size::Bytes(1))
             .build();
         let mut act = idle();
-        act.procs.push(Proc {
-            pid: 9,
-            comm: "vim".into(),
-            files: vec![t.join("x")],
-            ..Proc::default()
-        });
+        act.procs
+            .push(proc_mother(9, "vim").files(vec![t.join("x")]).build());
         let v = check(
             &item(c.clone()),
             &act,
@@ -459,7 +454,7 @@ mod tests {
         );
     }
 
-    fn wt_cand(root: &Path, wt: &Path) -> Candidate {
+    fn wt_cand(root: &Path, wt: &Path) -> Cand {
         candidate_mother()
             .category(Category::Worktrees)
             .label("feat")

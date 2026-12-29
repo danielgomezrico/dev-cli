@@ -114,9 +114,12 @@ mod tests {
     use super::*;
     use crate::engine::candidate::{Category, Freed, Target, Tier};
     use crate::engine::fs_size::SizeMode;
+    use crate::engine::mothers::candidate_mother;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
     use crate::wrappers::fs;
     use crate::wrappers::test_support::TempSandbox;
+
+    type Cand = Candidate;
 
     struct Probe;
 
@@ -158,14 +161,12 @@ mod tests {
         let dir = tmp.path().join("a");
         fs::create_dir_all(&dir).unwrap();
         fs::write_string(&dir.join("f"), b"12345").unwrap();
-        let cand = Candidate::new(
-            Category::Logs,
-            "g",
-            "a",
-            Target::dir(dir),
-            Size::Unknown,
-            Tier::Local,
-        );
+        let cand = candidate_mother()
+            .category(Category::Logs)
+            .label("a")
+            .target(Target::dir(dir))
+            .size(Size::Unknown)
+            .build();
         let scanners: Vec<Box<dyn Scanner>> = vec![Box::new(Fixed(vec![cand]))];
         let runner = FakeRunner::new(&[]);
         let roots: Vec<PathBuf> = vec![];
@@ -192,23 +193,19 @@ mod tests {
         fs::create_dir_all(&inside).unwrap();
         fs::create_dir_all(&outside).unwrap();
         let cand = |p: &Path| {
-            Candidate::new(
-                Category::Logs,
-                "g",
-                p.display().to_string(),
-                Target::dir(p.to_path_buf()),
-                Size::Bytes(1),
-                Tier::Local,
-            )
+            candidate_mother()
+                .category(Category::Logs)
+                .label(p.display().to_string())
+                .target(Target::dir(p.to_path_buf()))
+                .size(Size::Bytes(1))
+                .build()
         };
-        let action = Candidate::new(
-            Category::Logs,
-            "g",
-            "act",
-            Target::action("x", &[], None, Freed::Reported),
-            Size::Bytes(1),
-            Tier::Local,
-        );
+        let action = candidate_mother()
+            .category(Category::Logs)
+            .label("act")
+            .target(Target::action("x", &[], None, Freed::Reported))
+            .size(Size::Bytes(1))
+            .build();
         let scanners: Vec<Box<dyn Scanner>> = vec![Box::new(Fixed(vec![
             cand(&inside),
             cand(&outside),
@@ -225,15 +222,14 @@ mod tests {
         assert_eq!(labels, vec![inside.display().to_string(), "act".into()]);
     }
 
-    fn emulator(target: Target) -> Candidate {
-        Candidate::new(
-            Category::Emulators,
-            "g",
-            "emu",
-            target,
-            Size::Unknown,
-            Tier::Global,
-        )
+    fn emulator(target: Target) -> Cand {
+        candidate_mother()
+            .category(Category::Emulators)
+            .label("emu")
+            .target(target)
+            .size(Size::Unknown)
+            .tier(Tier::Global)
+            .build()
     }
 
     #[test]
@@ -248,14 +244,12 @@ mod tests {
         let sim = tmp.path().join("SIM");
         fs::create_dir_all(&sim).unwrap();
         fs::write_string(&sim.join("f"), b"123").unwrap();
-        let lock = Candidate::new(
-            Category::Android,
-            "g",
-            "lock",
-            Target::file(avd.join("x.lock")),
-            Size::Unknown,
-            Tier::Local,
-        );
+        let lock = candidate_mother()
+            .category(Category::Android)
+            .label("lock")
+            .target(Target::file(avd.join("x.lock")))
+            .size(Size::Unknown)
+            .build();
         let scanners: Vec<Box<dyn Scanner>> = vec![Box::new(Fixed(vec![
             emulator(Target::Paths(vec![avd.clone(), ini.clone()])),
             emulator(Target::action(

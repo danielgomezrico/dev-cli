@@ -344,4 +344,14 @@ mod tests {
     fn short_diff_shows_changes_only() {
         assert_eq!(short_diff("a\nb\nc\n", "a\nX\nc\n"), vec!["- b", "+ X"]);
     }
+
+    crate::wrappers::test_support::prop::proptest! {
+        #[test]
+        fn upsert_block_is_idempotent_and_removable(prefix in "[a-zA-Z0-9 #\\n]{0,60}") {
+            let once = upsert_block(&prefix, L);
+            let twice = upsert_block(&once, L);
+            crate::wrappers::test_support::prop::prop_assert_eq!(&once, &twice);
+            crate::wrappers::test_support::prop::prop_assert!(!remove_block(&once).contains("<!-- dev:begin"));
+        }
+    }
 }

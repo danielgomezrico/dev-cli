@@ -12,6 +12,20 @@ pub struct Thresholds {
     pub critical_cap: u64,
 }
 
+impl Thresholds {
+    pub fn standard() -> Self {
+        const GB: u64 = 1 << 30;
+        Self {
+            warn_free: 20 * GB,
+            warn_pct: 15,
+            warn_cap: 100 * GB,
+            critical_free: 5 * GB,
+            critical_pct: 5,
+            critical_cap: 25 * GB,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     Ok,
@@ -87,34 +101,40 @@ pub fn volumes(paths: &[PathBuf], t: &Thresholds) -> Vec<Volume> {
 mod tests {
     use super::*;
     use crate::wrappers::env;
+    use crate::wrappers::test_support::prop::*;
 
     const GB: u64 = 1 << 30;
 
-    fn t() -> Thresholds {
-        Thresholds {
-            warn_free: 20 * GB,
-            warn_pct: 15,
-            warn_cap: 100 * GB,
-            critical_free: 5 * GB,
-            critical_pct: 5,
-            critical_cap: 25 * GB,
-        }
+    type Thresh = Thresholds;
+
+    fn subject() -> Thresh {
+        Thresholds::standard()
     }
 
     #[test]
-    fn levels_follow_thresholds() {
-        assert_eq!(level(4 * GB, 1000 * GB, &t()), Level::Critical);
-        assert_eq!(level(12 * GB, 200 * GB, &t()), Level::Warn);
-        assert_eq!(level(12 * GB, 1000 * GB, &t()), Level::Critical);
-        assert_eq!(level(180 * GB, 1000 * GB, &t()), Level::Ok);
-        assert_eq!(level(500 * GB, 4000 * GB, &t()), Level::Ok);
-        assert_eq!(level(50 * GB, 500 * GB, &t()), Level::Warn);
-        assert_eq!(level(20 * GB, 500 * GB, &t()), Level::Critical);
-    }
-
-    #[test]
-    fn volume_of_tmp() {
-        let v = volume_of(&env::temp_dir(), &t()).unwrap();
+    fn levels_follow_thresholds_and_volume_of_tmp_resolves() {
+        let t = subject();
+        assert_eq!(level(4 * GB, 1000 * GB, &t), Level::Critical);
+        assert_eq!(level(12 * GB, 200 * GB, &t), Level::Warn);
+        assert_eq!(level(12 * GB, 1000 * GB, &t), Level::Critical);
+        assert_eq!(level(180 * GB, 1000 * GB, &t), Level::Ok);
+        assert_eq!(level(500 * GB, 4000 * GB, &t), Level::Ok);
+        assert_eq!(level(50 * GB, 500 * GB, &t), Level::Warn);
+        assert_eq!(level(20 * GB, 500 * GB, &t), Level::Critical);
+        let v = volume_of(&env::temp_dir(), &t).unwrap();
         assert!(v.total > 0);
+    }
+
+    proptest! {
+        #[test]
+        fn level_never_worsens_as_free_space_grows(
+            a in 0u64..(2000 * GB),
+            b in 0u64..(2000 * GB),
+            total in (100 * GB)..(4000 * GB),
+        ) {
+            let (lo, hi) = (a.min(b), a.max(b));
+            let t = subject();
+            prop_assert!(level(hi, total, &t) <= level(lo, total, &t));
+        }
     }
 }

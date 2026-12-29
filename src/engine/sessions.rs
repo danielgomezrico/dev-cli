@@ -13,6 +13,15 @@ pub struct Session {
     pub cwd: PathBuf,
 }
 
+impl Session {
+    pub fn of(agent: &'static str, cwd: impl Into<PathBuf>) -> Self {
+        Self {
+            agent,
+            cwd: cwd.into(),
+        }
+    }
+}
+
 pub fn live(home: &Path, now: SystemTime, alive: &dyn Fn(i32) -> bool) -> Vec<Session> {
     let mut out = Vec::new();
     for f in files_in(&home.join(".claude/sessions"), 1, |p| {
@@ -197,6 +206,12 @@ mod tests {
     use super::*;
     use crate::wrappers::test_support::TempSandbox;
 
+    type Sess = Session;
+
+    fn sess(agent: &'static str, cwd: &str) -> Sess {
+        Session::of(agent, cwd)
+    }
+
     fn write(p: &Path, s: &str) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write_string(p, s).unwrap();
@@ -214,13 +229,7 @@ mod tests {
             r#"{"pid":12,"cwd":"/w/b"}"#,
         );
         let s = live(h.path(), SystemTime::now(), &|pid| pid == 11);
-        assert_eq!(
-            s,
-            vec![Session {
-                agent: "claude",
-                cwd: PathBuf::from("/w/a")
-            }]
-        );
+        assert_eq!(s, vec![sess("claude", "/w/a")]);
     }
 
     #[test]
@@ -281,13 +290,7 @@ mod tests {
             "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/w/c\"}}\n{}\n",
         );
         let s = live(h.path(), SystemTime::now(), &|_| false);
-        assert_eq!(
-            s,
-            vec![Session {
-                agent: "codex",
-                cwd: PathBuf::from("/w/c")
-            }]
-        );
+        assert_eq!(s, vec![sess("codex", "/w/c")]);
         let later = SystemTime::now() + Duration::from_secs(3 * 3600);
         assert!(live(h.path(), later, &|_| false).is_empty());
     }

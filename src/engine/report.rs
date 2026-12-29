@@ -140,8 +140,8 @@ pub fn render_log(run: &[JsonVal]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::candidate::{ItemId, Size, Target};
-    use crate::engine::mothers::candidate_mother;
+    use crate::engine::candidate::{Size, Target};
+    use crate::engine::mothers::{candidate_mother, outcome_mother};
     use crate::wrappers::json::obj;
     use crate::wrappers::style::set_color_override;
     use std::path::PathBuf;
@@ -169,21 +169,9 @@ mod tests {
                 .build(),
         ]);
         let outcomes = vec![
-            Outcome {
-                item: ItemId(0),
-                bytes_freed: 10,
-                error: None,
-            },
-            Outcome {
-                item: ItemId(1),
-                bytes_freed: 0,
-                error: Some("busy".into()),
-            },
-            Outcome {
-                item: ItemId(2),
-                bytes_freed: 5,
-                error: None,
-            },
+            outcome_mother(0, 10, None),
+            outcome_mother(1, 0, Some("busy")),
+            outcome_mother(2, 5, None),
         ];
         let s = summarize(&tree, &outcomes);
         assert_eq!(s.total_bytes, 15);

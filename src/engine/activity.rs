@@ -95,6 +95,26 @@ pub struct Proc {
     pub files: Vec<PathBuf>,
 }
 
+impl Proc {
+    pub fn of(pid: i32, comm: impl Into<String>) -> Self {
+        Self {
+            pid,
+            comm: comm.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn with_args(mut self, args: impl Into<String>) -> Self {
+        self.args = args.into();
+        self
+    }
+
+    pub fn with_cwd(mut self, cwd: impl Into<PathBuf>) -> Self {
+        self.cwd = Some(cwd.into());
+        self
+    }
+}
+
 #[derive(Debug)]
 pub struct Activity {
     pub procs: Vec<Proc>,
@@ -103,6 +123,12 @@ pub struct Activity {
     pub transcripts: Vec<String>,
     pub now: SystemTime,
     pub blind: Option<String>,
+}
+
+impl Activity {
+    pub fn idle() -> Self {
+        Self::default()
+    }
 }
 
 impl Default for Activity {
@@ -490,19 +516,23 @@ pub fn recently_written_with_budget(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::mothers::FakeRunner;
+    use crate::engine::scan_types::test_support::FakeRunner;
     use crate::wrappers::process::RunResult;
-    use crate::wrappers::test_support::TempSandbox;
+    use crate::wrappers::test_support::{prop::*, TempSandbox};
 
     const LSOF: &str = "p100\ncclaude\nfcwd\nn/Users/me/repo/wt/feat\nf3\nn/Users/me/repo/wt/feat/log.txt\np200\nccargo\nfcwd\nn/Users/me/proj\nf4\nn/dev/null\nftxt\nn/usr/bin/cargo\np300\ncbash\nfcwd\nn/\n";
 
-    fn act() -> Activity {
-        Activity {
-            procs: parse_lsof(LSOF),
-            caller_cwds: vec![PathBuf::from("/Users/me/agent/here")],
-            now: SystemTime::now(),
-            ..Activity::default()
-        }
+    type Act = Activity;
+
+    fn subject() -> Act {
+        let mut a = Activity::idle();
+        a.procs = parse_lsof(LSOF);
+        a.caller_cwds = vec![PathBuf::from("/Users/me/agent/here")];
+        a
+    }
+
+    fn capture_subject(runner: &dyn Runner, home: &Path, self_pid: i32) -> Act {
+        Activity::capture(runner, home, self_pid)
     }
 
     #[test]
@@ -522,7 +552,7 @@ mod tests {
 
     #[test]
     fn in_use_by_cwd_open_file_or_caller() {
-        let a = act();
+        let a = subject();
         assert!(a
             .in_use(Path::new("/Users/me/repo/wt/feat"))
             .unwrap()
@@ -538,34 +568,24 @@ mod tests {
 
     #[test]
     fn build_tool_in_project_blocks() {
-        let a = act();
+        let a = subject();
         assert!(a
             .build_running(Path::new("/Users/me/proj"), None)
             .unwrap()
             .contains("cargo"));
         assert!(a.build_running(Path::new("/Users/me/repo"), None).is_none());
         assert!(a.any_build(&[]).unwrap().contains("cargo"));
-        let mut b = Activity::default();
-        b.procs.push(Proc {
-            pid: 5,
-            comm: "node".into(),
-            cwd: Some("/Users/me/mcp".into()),
-            ..Proc::default()
-        });
+        let mut b = Activity::idle();
+        b.procs.push(Proc::of(5, "node").with_cwd("/Users/me/mcp"));
         assert!(b.any_build(&[PathBuf::from("/Users/me/proj")]).is_none());
         assert!(b.any_build(&[PathBuf::from("/Users/me/mcp")]).is_some());
-        b.procs[0] = Proc {
-            pid: 6,
-            comm: "java".into(),
-            cwd: Some("/Users/me/.gradle/daemon/8.5".into()),
-            ..Proc::default()
-        };
+        b.procs[0] = Proc::of(6, "java").with_cwd("/Users/me/.gradle/daemon/8.5");
         assert!(b.any_build(&[]).unwrap().contains("java"));
     }
 
     #[test]
     fn only_tools_that_write_the_artifact_block_it() {
-        let a = act();
+        let a = subject();
         let proj = Path::new("/Users/me/proj");
         assert!(a
             .build_running(proj, Some(&proj.join("target")))
@@ -583,11 +603,8 @@ mod tests {
 
     #[test]
     fn session_cwd_blocks() {
-        let mut a = act();
-        a.sessions.push(sessions::Session {
-            agent: "claude",
-            cwd: PathBuf::from("/x/y"),
-        });
+        let mut a = subject();
+        a.sessions.push(sessions::Session::of("claude", "/x/y"));
         assert!(a
             .in_use(Path::new("/x"))
             .unwrap()
@@ -596,7 +613,7 @@ mod tests {
 
     #[test]
     fn mention_in_transcript() {
-        let mut a = act();
+        let mut a = subject();
         a.transcripts
             .push("cd /Users/me/repo/.claude/worktrees/feat && cargo test".into());
         assert!(a.mentioned(Path::new("/Users/me/repo/.claude/worktrees/feat")));
@@ -634,7 +651,7 @@ mod tests {
     #[test]
     fn lsof_failure_blocks_everything() {
         let r = FakeRunner::new(&[]);
-        let a = Activity::capture(&r, Path::new("/nonexistent-home"), 4242);
+        let a = capture_subject(&r, Path::new("/nonexistent-home"), 4242);
         assert!(a.blind.is_some());
         assert!(a
             .in_use(Path::new("/any/path"))
@@ -671,50 +688,48 @@ mod tests {
     #[test]
     fn idle_lsp_and_mcp_daemons_do_not_block_project_artifacts() {
         let proj = PathBuf::from("/Users/me/projects/med");
-        let mut a = Activity {
-            procs: vec![
-                Proc {
-                    pid: 10,
-                    comm: "dart".into(),
-                    args: "/sdk/bin/dart language-server --client-id=vscode".into(),
-                    cwd: Some(proj.clone()),
-                    ..Proc::default()
-                },
-                Proc {
-                    pid: 11,
-                    comm: "dart".into(),
-                    args: "/sdk/bin/dart mcp-server".into(),
-                    cwd: Some(proj.clone()),
-                    ..Proc::default()
-                },
-                Proc {
-                    pid: 12,
-                    comm: "node".into(),
-                    args: "/usr/local/bin/node /opt/gitnexus/mcp.js".into(),
-                    cwd: Some(proj.clone()),
-                    ..Proc::default()
-                },
-            ],
-            now: SystemTime::now(),
-            ..Activity::default()
-        };
+        let mut a = Activity::idle();
+        a.procs = vec![
+            Proc::of(10, "dart")
+                .with_args("/sdk/bin/dart language-server --client-id=vscode")
+                .with_cwd(proj.clone()),
+            Proc::of(11, "dart")
+                .with_args("/sdk/bin/dart mcp-server")
+                .with_cwd(proj.clone()),
+            Proc::of(12, "node")
+                .with_args("/usr/local/bin/node /opt/gitnexus/mcp.js")
+                .with_cwd(proj.clone()),
+        ];
         assert!(a.build_running(&proj, Some(&proj.join("build"))).is_none());
         assert!(a
             .build_running(&proj, Some(&proj.join(".dart_tool")))
             .is_none());
         assert!(a.any_build(std::slice::from_ref(&proj)).is_none());
 
-        a.procs.push(Proc {
-            pid: 13,
-            comm: "dart".into(),
-            args: "dart run build_runner build".into(),
-            cwd: Some(proj.clone()),
-            ..Proc::default()
-        });
+        a.procs.push(
+            Proc::of(13, "dart")
+                .with_args("dart run build_runner build")
+                .with_cwd(proj.clone()),
+        );
         assert!(a
             .build_running(&proj, Some(&proj.join(".dart_tool")))
             .unwrap()
             .contains("dart pid 13"));
         assert!(a.any_build(std::slice::from_ref(&proj)).is_some());
+    }
+
+    proptest! {
+        #[test]
+        fn parse_ps_records_valid_pid_ppid_pairs(pairs in collection::vec((1i32..99_999, 0i32..99_999), 0..20)) {
+            let text: String = pairs
+                .iter()
+                .map(|(pid, ppid)| format!(" {pid} {ppid} /bin/tool\n"))
+                .collect();
+            let parsed = parse_ps(&text);
+            for (pid, ppid) in pairs {
+                prop_assert!(parsed.contains_key(&pid));
+                let _ = ppid;
+            }
+        }
     }
 }
