@@ -38,13 +38,20 @@ impl Scanner for WorktreesScanner {
                     None,
                 );
                 if out.is_success() {
-                    for wt in linked(&parse_worktrees(&out.stdout)) {
-                        if std::fs::symlink_metadata(&wt.path).is_ok()
+                    let parsed = parse_worktrees(&out.stdout);
+                    let main_root = parsed
+                        .first()
+                        .map(|w| w.path.clone())
+                        .unwrap_or_else(|| root.clone());
+                    let main_group = display_path(&main_root, &ctx.home);
+                    let main_root_str = main_root.to_string_lossy().into_owned();
+                    for wt in linked(&parsed) {
+                        if crate::wrappers::fs::symlink_metadata(&wt.path).is_ok()
                             && seen.insert(wt.path.clone())
                         {
                             listed.push(Listed {
-                                group: group.clone(),
-                                root: root_str.clone(),
+                                group: main_group.clone(),
+                                root: main_root_str.clone(),
                                 path: wt.path.clone(),
                                 locked: wt.locked,
                             });
@@ -789,5 +796,47 @@ branch refs/heads/dirty
             Path::new("/Volumes/dev-test-not-mounted-7f3a/repo/.git/worktrees/x"),
         );
         assert!(discover_tmp_zombies(&[root.to_path_buf()]).is_empty());
+    }
+
+    #[test]
+    fn subproject_inside_linked_worktree_anchors_remove_on_main_repo_root() {
+        let tmp = crate::wrappers::test_support::TempSandbox::new();
+        let main_repo = tmp.path().join("banjen");
+        let wt_a = main_repo.join(".claude/worktree/ci-1password");
+        let wt_a_android = wt_a.join("android");
+        let wt_b = main_repo.join(".claude/worktrees/landing");
+        mkdir(tmp.path(), "banjen/.claude/worktree/ci-1password/android");
+        mkdir(tmp.path(), "banjen/.claude/worktrees/landing");
+        let porcelain = format!(
+            "worktree {main}\nHEAD aaaa\nbranch refs/heads/main\n\nworktree {a}\nHEAD bbbb\nbranch refs/heads/ci\n\nworktree {b}\nHEAD cccc\nbranch refs/heads/landing\n",
+            main = main_repo.display(),
+            a = wt_a.display(),
+            b = wt_b.display(),
+        );
+        let runner = FakeRunner::new(&["git"])
+            .respond_if("git", "worktree", RunResult::success(porcelain))
+            .respond_if("git", "status", RunResult::success(String::new()))
+            .respond_if(
+                "git",
+                "symbolic-ref",
+                RunResult::success("refs/heads/feat\n".into()),
+            )
+            .respond_if("git", "stash", RunResult::success(String::new()));
+        let projects = vec![(crate::engine::models::ProjectType::Android, wt_a_android)];
+        let roots: Vec<PathBuf> = vec![];
+        let c = ctx(&roots, &projects, tmp.path(), vec![], &runner);
+
+        let found = WorktreesScanner.scan(&c);
+        assert_eq!(found.len(), 2, "{found:?}");
+        for cand in &found {
+            let Target::Action { args, .. } = &cand.target else {
+                panic!("expected git worktree action: {cand:?}");
+            };
+            assert_eq!(
+                args[1],
+                main_repo.to_string_lossy(),
+                "must anchor -C on main repo root, not nested linked-worktree subproject: {args:?}"
+            );
+        }
     }
 }

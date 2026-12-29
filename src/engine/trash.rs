@@ -174,4 +174,22 @@ mod tests {
         drop(a);
         assert!(lock(d.path()).unwrap().is_some());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_dir_handles_readonly_sdk_subdirectories() {
+        let d = TempSandbox::new();
+        let j = d.path().join("cache");
+        let sdk = d.path().join("fvm/versions/3.50.4");
+        let ro_sub = sdk.join("bin/cache/pkg");
+        fs::create_dir_all(&ro_sub).unwrap();
+        fs::write_string(&ro_sub.join("engine.stamp"), "abc").unwrap();
+        fs::set_unix_mode(&ro_sub, 0o555).unwrap();
+        let res = remove_dir(&sdk, &j);
+        if fs::symlink_metadata(&ro_sub).is_ok() {
+            let _ = fs::set_unix_mode(&ro_sub, 0o755);
+        }
+        res.unwrap();
+        assert!(fs::symlink_metadata(&sdk).is_err());
+    }
 }

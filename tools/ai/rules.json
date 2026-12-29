@@ -535,7 +535,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 621,
+      "limit": 583,
       "probe": {
         "bad": {
           "src/comment_probe.rs": "// Increment the byte total\npub fn add_bytes(total: u64, delta: u64) -> u64 {\n    total + delta\n}\n"
@@ -705,7 +705,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 300,
+      "limit": 278,
       "probe": {
         "bad": {
           "src/engine/wrapper_probe.rs": "pub fn read_direct(path: &std::path::Path) -> std::io::Result<String> {\n    std::fs::read_to_string(path)\n}\n"
@@ -984,7 +984,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 97,
+      "limit": 87,
       "probe": {
         "bad": {
           "src/engine/mother_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn hand_built() {\n        let c = Candidate::new(\"raw\");\n        assert_eq!(c, \"raw\");\n    }\n}\n"

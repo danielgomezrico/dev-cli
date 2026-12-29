@@ -30,17 +30,28 @@ const TOOL_OWNED: &[&str] = &[
     ".kotlin",
     ".cxx",
     ".expo",
+    ".ktlint",
+    ".detekt",
+    ".eslintcache",
+    ".stylelintcache",
+    ".parcel-cache",
+    ".svelte-kit",
+    ".angular",
+    ".astro",
+    ".vercel",
+    ".netlify",
+    ".docusaurus",
+    "storybook-static",
+    ".zig-cache",
+    "zig-out",
 ];
 
-/// Ignored path under `root` that is rebuildable output, not work. Dirs
-/// people also use by hand (`build`, `dist`, `vendor`…) must hold no git
-/// repo (a nested clone with local commits is work).
 fn is_artifact_at(root: &Path, rel: &str) -> bool {
     if !is_artifact(rel) {
         return false;
     }
-    let first = rel.trim_end_matches('/').split('/').next().unwrap_or("");
-    TOOL_OWNED.contains(&first) || !holds_repo(&root.join(rel.trim_end_matches('/')))
+    let trimmed = rel.trim_end_matches('/');
+    trimmed.split('/').any(|seg| TOOL_OWNED.contains(&seg)) || !holds_repo(&root.join(trimmed))
 }
 
 /// A `.git` anywhere below `dir` (bounded; too big to check = yes).
@@ -70,43 +81,21 @@ fn holds_repo(dir: &Path) -> bool {
     false
 }
 
-/// Ignored paths that are rebuildable artifacts, not work (name only).
-fn is_artifact(rel: &str) -> bool {
-    let first = rel.trim_end_matches('/').split('/').next().unwrap_or("");
-    TOOL_OWNED.contains(&first)
+fn is_artifact_segment(seg: &str) -> bool {
+    TOOL_OWNED.contains(&seg)
         || matches!(
-            first,
-            "build"
-                | "dist"
-                | ".dart_tool"
-                | "Pods"
-                | "DerivedData"
-                | ".venv"
-                | "venv"
-                | "__pycache__"
-                | ".gradle"
-                | ".next"
-                | ".nuxt"
-                | ".turbo"
-                | ".cache"
-                | ".pytest_cache"
-                | ".mypy_cache"
-                | ".ruff_cache"
-                | ".tox"
-                | "coverage"
-                | "htmlcov"
-                | ".nyc_output"
-                | "vendor"
-                | ".bundle"
-                | ".DS_Store"
-                | ".idea"
-                | ".kotlin"
-                | ".cxx"
-                | ".expo"
+            seg,
+            "build" | "dist" | ".cache" | "vendor" | ".DS_Store" | ".idea"
         )
+}
+
+fn is_artifact(rel: &str) -> bool {
+    let trimmed = rel.trim_end_matches('/');
+    trimmed.split('/').any(is_artifact_segment)
         || rel.ends_with(".log")
         || rel.ends_with("/__pycache__/")
         || rel.ends_with(".pyc")
+        || rel.ends_with(".tsbuildinfo")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -528,5 +517,23 @@ mod tests {
         assert!(only_artifacts(d.path()));
         std::fs::write(d.path().join("main.rs"), "").unwrap();
         assert!(!only_artifacts(d.path()));
+    }
+
+    #[test]
+    fn monorepo_nested_build_dirs_and_ktlint_cache_count_as_artifacts() {
+        let r = FakeRunner::new(&["git"])
+            .respond_if(
+                "git",
+                "status",
+                RunResult::success("!! web/dist/\n!! android/.gradle/\n!! .ktlint/\n".into()),
+            )
+            .respond_if(
+                "git",
+                "symbolic-ref",
+                RunResult::success("refs/heads/feat\n".into()),
+            )
+            .respond_if("git", "stash", RunResult::success(String::new()));
+        let st = inspect(&r, Path::new("/r/wt"), false, DAY, later());
+        assert!(st.safe(), "expected clean artifacts, got {:?}", st.reasons);
     }
 }

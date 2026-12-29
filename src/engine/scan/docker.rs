@@ -12,7 +12,8 @@ use crate::engine::scan_types::{
 
 pub struct DockerScanner;
 
-const DOCKER_INSTALL_PROCESS: &str = "[c]om\\.docker\\.install|[D]ocker\\.app";
+const DOCKER_INSTALL_PROCESS: &str =
+    "[c]om\\.docker\\.(install|backend|virtualization|vmnetd|vpnkit)|[D]ocker\\.app";
 const DOCKER_VM_PROCESS: &str =
     "[c]om\\.docker\\.(backend|virtualization|vmnetd|vpnkit)|[D]ocker\\.app";
 

@@ -31,7 +31,7 @@
 - **Who**: `WorktreesScanner` and `agent::clean::recheck` / `remove_worktree`.
 - **When**: 2026-12-19, recorded.
 - **Where**: `src/engine/worktree_inspect.rs` (`inspect`, `verify_linked`, `recently_active`, `only_artifacts`).
-- **How**: `inspect` checks `recently_active` and `<gitdir>/locked` first, runs `git --no-optional-locks status --porcelain=v1 --ignored=matching`, verifies ignored directories with `holds_repo` (20,000 entry cap), checks `symbolic-ref` / `rev-list --count HEAD --not --branches --remotes`, and checks `git stash list --format=%gs`.
+- **How**: `inspect` checks `recently_active` and `<gitdir>/locked` first, runs `git --no-optional-locks status --porcelain=v1 --ignored=matching`, classifies any path segment matching `TOOL_OWNED` (including `.ktlint` and monorepo `web/dist` or `android/.gradle`) or verified repo-free `build`/`dist`/`vendor` dirs as artifacts via `holds_repo` (20,000 entry cap), checks `symbolic-ref` / `rev-list --count HEAD --not --branches --remotes`, and checks `git stash list --format=%gs`.
 - **How much**: Default 24 h `worktree.active_hours` guard; 20,000 entry cap on nested-repo walk.
 
 ### Use agent session files and transcripts only to block deletions

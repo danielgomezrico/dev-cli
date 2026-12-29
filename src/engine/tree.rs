@@ -343,16 +343,29 @@ impl SelectionTree {
 }
 
 pub fn covered_by_parent(tree: &SelectionTree, items: &[ItemId]) -> Vec<ItemId> {
+    use crate::engine::candidate::{Freed, Target};
     let paths: Vec<(ItemId, &Path)> = items
         .iter()
         .filter_map(|id| tree.candidate(*id).target.path().map(|p| (*id, p)))
         .collect();
-    let roots: HashSet<&Path> = outermost(paths.iter().map(|(_, p)| *p).collect())
-        .into_iter()
+    let action_roots: Vec<&Path> = items
+        .iter()
+        .flat_map(|id| match &tree.candidate(*id).target {
+            Target::Action {
+                freed: Freed::Paths(ps),
+                ..
+            } => ps.iter().map(|p| p.as_path()).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
         .collect();
+    let mut all_candidates: Vec<&Path> = paths.iter().map(|(_, p)| *p).collect();
+    all_candidates.extend(action_roots.iter().copied());
+    let roots: HashSet<&Path> = outermost(all_candidates).into_iter().collect();
     paths
         .into_iter()
-        .filter(|(_, p)| !roots.contains(p))
+        .filter(|(_, p)| {
+            !roots.contains(p) || action_roots.iter().any(|ar| *p != *ar && p.starts_with(ar))
+        })
         .map(|(id, _)| id)
         .collect()
 }

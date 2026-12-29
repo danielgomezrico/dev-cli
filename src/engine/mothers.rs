@@ -85,3 +85,77 @@ impl Runner for FakeRunner {
 pub fn empty_fake_runner() -> FakeRunner {
     FakeRunner::new(&[])
 }
+
+pub struct CandidateMother {
+    category: crate::engine::candidate::Category,
+    group: String,
+    label: String,
+    target: crate::engine::candidate::Target,
+    size: crate::engine::candidate::Size,
+    tier: crate::engine::candidate::Tier,
+    hold: Option<String>,
+}
+
+impl CandidateMother {
+    pub fn category(mut self, category: crate::engine::candidate::Category) -> Self {
+        self.category = category;
+        self
+    }
+
+    pub fn group(mut self, group: impl Into<String>) -> Self {
+        self.group = group.into();
+        self
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    pub fn target(mut self, target: crate::engine::candidate::Target) -> Self {
+        self.target = target;
+        self
+    }
+
+    pub fn size(mut self, size: crate::engine::candidate::Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn tier(mut self, tier: crate::engine::candidate::Tier) -> Self {
+        self.tier = tier;
+        self
+    }
+
+    pub fn hold(mut self, reason: impl Into<String>) -> Self {
+        self.hold = Some(reason.into());
+        self
+    }
+
+    pub fn build(self) -> crate::engine::candidate::Candidate {
+        let mut c = crate::engine::candidate::Candidate::new(
+            self.category,
+            self.group,
+            self.label,
+            self.target,
+            self.size,
+            self.tier,
+        );
+        if let Some(h) = self.hold {
+            c = c.with_hold(h);
+        }
+        c
+    }
+}
+
+pub fn candidate_mother() -> CandidateMother {
+    CandidateMother {
+        category: crate::engine::candidate::Category::Projects,
+        group: "g".to_string(),
+        label: "item".to_string(),
+        target: crate::engine::candidate::Target::dir(std::path::PathBuf::from("/tmp/item")),
+        size: crate::engine::candidate::Size::Bytes(10),
+        tier: crate::engine::candidate::Tier::Local,
+        hold: None,
+    }
+}

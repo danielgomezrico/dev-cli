@@ -6,7 +6,7 @@
 
 ### Rename directories into sibling trash before unlinking
 
-- **What**: Directory deletion renames the target to a same-volume sibling `.dev-trash-<pid>-<n>` recorded in `trash.journal` before calling `remove_dir_all`, under an exclusive `flock` on `clean.lock`.
+- **What**: Directory deletion renames the target to a same-volume sibling `.dev-trash-<pid>-<tid>-<n>` recorded in `trash.journal` before calling `remove_dir_all` (falling back on `PermissionDenied` or APFS `ENOTEMPTY` to a buffered post-order walk that repairs read-only SDK directory modes), under an exclusive `flock` on `clean.lock`.
 - **Why**: Deleting `target/` or `node_modules/` in place leaves a half-deleted directory window where a concurrent compiler or watcher sees corrupt partial artifacts, and a crash mid-unlink otherwise leaves unnamed partial folders behind.
 - **Who**: `dev purge` and `dev agent clean` directory removals and startup trash sweeps.
 - **When**: 2026-12-19, recorded.
@@ -16,7 +16,7 @@
 
 ### Fail closed on path safety and parent symlink resolution
 
-- **What**: Every removed path must be absolute, exist, not match system/home/scan/project/temp/volume roots, and resolve via canonicalized parent inside `home`, `scan_roots`, `tmp_roots`, or a verified JetBrains `.app` bundle directly inside `app_roots`.
+- **What**: Every removed path must be absolute, lack macOS/BSD kernel immutable or `SF_NOUNLINK` (`st_flags`) bits, not match system/home/scan/project/temp/volume roots, and resolve via canonicalized ancestor inside `home`, `scan_roots`, `tmp_roots`, or a verified JetBrains `.app` bundle directly inside `app_roots`; safe paths that already vanished before execution or sit inside a selected worktree removal action complete as 0-byte no-ops.
 - **Why**: A symlinked ancestor directory inside a project or cache could otherwise redirect deletion outside allowed roots, and candidates under read-only package managers (such as Homebrew Caskroom) would fail mid-delete if listed at scan time.
 - **Who**: Scan-time candidate filtering (`run_all`), `executor::execute`, and `agent::clean::recheck`.
 - **When**: 2026-11-10, recorded.
@@ -51,7 +51,7 @@
 - **Who**: `scan::process_running`, `PackageCachesScanner`, `EmulatorsScanner`, `AppsScanner`, `AgentsScanner`, `XcodeScanner`, `AndroidSdkScanner`, `JetbrainsScanner`, `DockerScanner`, `TempScanner`, `WorktreesScanner`.
 - **When**: 2026-12-29, recorded.
 - **Where**: `src/engine/scan_types.rs` (`process_running`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`), `src/engine/scan/emulators.rs` (`EmulatorsScanner`), `src/engine/scan/apps.rs` (`AppsScanner`), `src/engine/scan/agents.rs` (`AgentsScanner`).
-- **How**: `process_running` defaults to busy when `pgrep` is absent; `AgentsScanner` allowlists child caches while guarding transcripts by live session UUIDs and `tmp_age`; `executor` runs parallel path wipes before sequential actions so nested AVD lock files vanish before whole-AVD `Target::Paths` removal.
+- **How**: `process_running` defaults to busy when `pgrep` is absent (including `com.docker.backend` for Docker Desktop caches); `WorktreesScanner` anchors `git -C` on the main worktree root from `worktree list --porcelain` rather than nested subprojects; `TempScanner` skips `SF_NOUNLINK`/immutable daemon sandboxes; `executor` retries transient Docker socket `_ping` timeouts and runs parallel path wipes before sequential actions.
 - **How much**: 12 categories scanned in parallel; 5 MB rotation cap on `purge.log` (`DeletionLog`).
 
 ### Compute selection tree subtotals in one reverse pass

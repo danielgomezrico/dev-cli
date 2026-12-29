@@ -67,6 +67,62 @@ pub(super) fn unlock_fd(raw_fd: i32) {
     }
 }
 
+pub const fn has_undeletable_flags(flags: u32) -> bool {
+    const MASK: u32 = 0x0000_0002
+        | 0x0000_0004
+        | 0x0000_0010
+        | 0x0002_0000
+        | 0x0004_0000
+        | 0x0008_0000
+        | 0x0010_0000;
+    (flags & MASK) != 0
+}
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd"
+))]
+pub fn is_os_undeletable(path: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::lstat(c.as_ptr(), &mut st) } != 0 {
+        return false;
+    }
+    has_undeletable_flags(st.st_flags)
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd"
+)))]
+pub fn is_os_undeletable(_path: &Path) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_user_immutable(path: &Path, immutable: bool) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c = CString::new(path.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let flags: libc::c_uint = if immutable { 0x0000_0002 } else { 0 };
+    if unsafe { libc::chflags(c.as_ptr(), flags) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 pub fn stdin_is_tty() -> bool {
     unsafe { libc::isatty(libc::STDIN_FILENO) == 1 }
 }

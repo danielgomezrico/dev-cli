@@ -95,7 +95,89 @@ pub fn remove_file(path: &Path) -> std::io::Result<()> {
 }
 
 pub fn remove_dir_all(path: &Path) -> std::io::Result<()> {
-    std::fs::remove_dir_all(path)
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(err)
+            if err.kind() == std::io::ErrorKind::PermissionDenied
+                || err.kind() == std::io::ErrorKind::DirectoryNotEmpty
+                || err.raw_os_error() == Some(66) =>
+        {
+            let mut last_err = err;
+            for _ in 0..3 {
+                match force_remove_dir_tree(path) {
+                    Ok(()) => return Ok(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                    Err(e) => last_err = e,
+                }
+            }
+            Err(last_err)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn make_writable(path: &Path, is_dir: bool) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = std::fs::symlink_metadata(path) {
+            if !meta.file_type().is_symlink() {
+                let mode = meta.permissions().mode();
+                let needed = if is_dir { mode | 0o700 } else { mode | 0o600 };
+                if needed != mode {
+                    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(needed));
+                }
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = is_dir;
+        if let Ok(meta) = std::fs::symlink_metadata(path) {
+            let mut perms = meta.permissions();
+            if perms.readonly() {
+                perms.set_readonly(false);
+                let _ = std::fs::set_permissions(path, perms);
+            }
+        }
+    }
+}
+
+fn force_remove_dir_tree(dir: &Path) -> std::io::Result<()> {
+    make_writable(dir, true);
+    loop {
+        let entries: Vec<_> = match std::fs::read_dir(dir) {
+            Ok(rd) => rd.collect::<Result<Vec<_>, _>>()?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        if entries.is_empty() {
+            break;
+        }
+        for entry in entries {
+            let p = entry.path();
+            let ft = match entry.file_type() {
+                Ok(t) => t,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            if ft.is_dir() && !ft.is_symlink() {
+                force_remove_dir_tree(&p)?;
+            } else {
+                make_writable(&p, false);
+                match std::fs::remove_file(&p) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+    match std::fs::remove_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -129,6 +211,12 @@ pub fn hard_link(original: &Path, link: &Path) -> std::io::Result<()> {
 #[cfg(unix)]
 pub fn unix_symlink(original: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(original, link)
+}
+
+#[cfg(unix)]
+pub fn set_unix_mode(path: &Path, mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
 }
 
 pub trait TextStore: Send + Sync {

@@ -103,7 +103,7 @@ pub fn stale_entries(
             Err(_) => continue,
         };
         let ft = meta.file_type();
-        if ft.is_symlink() || is_special(&ft) {
+        if ft.is_symlink() || is_special(&ft) || crate::wrappers::sys::is_os_undeletable(&path) {
             continue;
         }
         if let (Some(owner), Some(uid)) = (owner, uid_of(&meta)) {
@@ -304,5 +304,33 @@ mod tests {
         for n in ["claude-501", "pip-build-abc", "foo.txt"] {
             assert!(!is_protected_name(n), "{n}");
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn skips_macos_immutable_or_nounlink_flagged_entries() {
+        let tmp = TempDir::new().unwrap();
+        let locked_dir = tmp.path().join("AudioComponentRegistrar");
+        let normal_dir = tmp.path().join("normal-cache");
+        fs::create_dir_all(&locked_dir).unwrap();
+        fs::create_dir_all(&normal_dir).unwrap();
+        age(&locked_dir, 10);
+        age(&normal_dir, 10);
+
+        crate::wrappers::sys::set_user_immutable(&locked_dir, true).unwrap();
+
+        let got = stale_entries(
+            tmp.path(),
+            SystemTime::now(),
+            Duration::from_secs(3 * 86_400),
+            None,
+        );
+        crate::wrappers::sys::set_user_immutable(&locked_dir, false).unwrap();
+        let names: Vec<String> = got
+            .iter()
+            .map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["normal-cache"]);
+        assert!(crate::wrappers::sys::has_undeletable_flags(0x0010_0000));
     }
 }
