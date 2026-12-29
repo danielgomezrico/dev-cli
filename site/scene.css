@@ -15,7 +15,6 @@
   --color-accent-ink: oklch(18.5% 0.018 252);
   --color-card: oklch(98.5% 0.009 94);
   --color-card-edge: oklch(76% 0.042 88);
-  --color-bubble-ink: oklch(24% 0.048 40);
   --color-night-bg: oklch(17.5% 0.026 262);
   --color-night-card: oklch(23% 0.028 260);
   --color-night-rule: oklch(34% 0.03 258);
@@ -100,11 +99,11 @@ h1, h2, p, pre {
   /* on the way it crosses a dark screen and a light desk, so it carries its own outline */
   paint-order: stroke fill;
 }
+.word { --big: 2.4; }
 .word:nth-child(even) { --from-y: 4vh; }
-.on .line { animation: none; }
 
 @keyframes fly {
-  0% { opacity: 0; color: var(--color-accent); -webkit-text-stroke: 0.16em var(--color-screen); transform: translate(var(--from-x), var(--from-y)) scale(2.4) rotate(var(--lean)); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); }
+  0% { opacity: 0; color: var(--color-accent); -webkit-text-stroke: 0.16em var(--color-screen); transform: translate(var(--from-x), var(--from-y)) scale(var(--big)) rotate(var(--lean)); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); }
   14% { opacity: 1; }
   52% { color: var(--color-accent); -webkit-text-stroke: 0.16em var(--color-screen); }
   72% { opacity: 1; color: inherit; -webkit-text-stroke: 0 transparent; transform: translate(calc(var(--from-x) * -0.03), 0) scale(0.97) rotate(0deg); animation-timing-function: ease-in-out; }
@@ -130,19 +129,6 @@ h1, h2, p, pre {
   --iris-y: 44%;
 }
 
-/* Pressed directly into the sculpted 3D clay sheet so surface lumps & grain show through */
-.bubble {
-  padding: 0.52em 0.98em 0.58em;
-  color: var(--color-bubble-ink);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: clamp(15px, 1.32vw, 19px);
-  line-height: 1.05;
-  letter-spacing: -0.015em;
-  mix-blend-mode: multiply;
-  white-space: nowrap;
-}
-
 /* The terminal of the whole story. The clay monitor around it is fitted by clay/panel.ts; without WebGL this is the terminal */
 .screens {
   position: absolute;
@@ -157,8 +143,9 @@ h1, h2, p, pre {
   width: var(--mon);
   aspect-ratio: 4.25 / 2;
   transform-origin: 0 0;
-  border-radius: 0.5em;
   background: var(--color-screen);
+  /* reaches under the clay frame, so no sky shows through the hole while the head moves */
+  box-shadow: 0 0 0 0.35em var(--color-screen);
   color: var(--color-screen-ink);
   font-family: var(--font-mono);
   font-weight: 700;
@@ -183,8 +170,8 @@ h1, h2, p, pre {
   margin: 0 -1em 0.5em;
   padding: 0.12em 1em;
   background: var(--color-screen-bar);
-  color: var(--color-screen-soft);
-  font-size: 0.86em;
+  color: var(--color-screen-ink);
+  font-size: 1.05em;
 }
 
 .term .tab::before {
@@ -198,7 +185,7 @@ h1, h2, p, pre {
   box-shadow: 1em 0 var(--color-screen-gold), 2em 0 var(--color-screen-green);
 }
 
-.term .rows { grid-row: 2; }
+.term .rows { grid-row: 2; align-self: center; }
 .term .row { overflow-wrap: anywhere; }
 
 .cmd::before { content: "$ "; color: var(--color-screen-gold); }
@@ -207,16 +194,19 @@ h1, h2, p, pre {
 .a3::before { color: oklch(76% 0.13 355); }
 .a4::before { color: oklch(76% 0.11 305); }
 .bad { color: var(--color-screen-red); }
-.bad::before { content: "error: "; }
-.say::before { content: "● "; color: var(--color-screen-gold); }
-.good, .gone::before, .on-list::before { color: var(--color-screen-green); }
-.hook { width: fit-content; padding: 0 0.5em; margin-left: -0.5em; border-radius: 6px; background: var(--color-screen-green); color: var(--color-screen); }
+.good, .gone::before { color: var(--color-screen-green); }
 .gone::before { content: "✓ "; }
-.on-list::before { content: "[x] "; }
-.off-list::before { content: "[ ] "; }
-.off-list, .kept { color: var(--color-screen-gold); }
-.dim { color: var(--color-screen-soft); }
-.pair b { display: inline-block; min-width: 9.4em; color: var(--color-screen-gold); }
+.wake { color: var(--color-screen-gold); }
+
+/* One line at a time, big: the next one covers the one before */
+.reel { grid-row: 2; display: grid; align-content: center; font-size: 1.78em; line-height: 1.7; white-space: nowrap; }
+.reel .row { grid-area: 1 / 1; isolation: isolate; background: var(--color-screen); box-shadow: 0 0 0 3px var(--color-screen); }
+
+/* Numbers that run instead of being swapped */
+@property --n { syntax: "<integer>"; inherits: true; initial-value: 0; }
+.huge { grid-row: 2; align-self: center; color: color-mix(in oklch, var(--color-screen-red) calc((var(--n) - 66) * 4%), var(--color-screen-gold)); font-size: 5.6em; line-height: 1; letter-spacing: -0.05em; }
+.huge::before, .term .disk::before { counter-reset: used var(--n); content: counter(used) "%"; }
+@keyframes run { from { --n: var(--from); } }
 
 .term .disk,
 .term .status {
@@ -226,47 +216,40 @@ h1, h2, p, pre {
   align-items: center;
   gap: 0.8em;
   margin: 0 -1em;
-  padding: 0.12em 1em;
+  padding: 0.2em 1em;
   background: var(--color-screen-bar);
   color: var(--color-screen-soft);
   font-size: 0.86em;
 }
+.term .status:empty { visibility: hidden; }
 
 .term .disk i {
   flex: 1;
   height: 0.62em;
   border-radius: 0.31em;
-  background: linear-gradient(90deg, var(--fill, var(--color-screen-green)) var(--used), var(--color-screen) 0);
+  background: linear-gradient(90deg, color-mix(in oklch, var(--color-screen-red) calc((var(--n) - 66) * 5%), var(--color-screen-green)) calc(var(--n) * 1%), var(--color-screen) 0);
 }
 
-.term :is([data-in="crash"], [data-in="scan"], [data-in="clean"], [data-in="agent"]) .disk:not([data-cue]) { --fill: var(--color-screen-red); }
 .story[data-copied] .term .status { background: var(--color-screen-green); color: var(--color-screen); }
+.story:not([data-hooked]) .rows .cmd:nth-child(2),
+.story[data-hooked] .rows .cmd:nth-child(1) { display: none; }
 
 .whole { display: inline-block; max-width: 100%; }
 
-.meter {
-  grid-row: 2;
-  display: grid;
-  grid-template-rows: 1fr auto;
-  gap: 0.5em;
-  padding-bottom: 0.9em;
-}
-
-.ticker { display: grid; align-items: center; color: var(--color-screen-red); font-size: 3.2em; line-height: 1; letter-spacing: -0.04em; }
-.ticker span { grid-area: 1 / 1; background: var(--color-screen); }
-.ticker span::before { content: attr(data-now) " full"; }
-.segs { display: flex; gap: 0.4em; height: 1.1em; }
-.seg { flex: 1; border-radius: 5px; background: var(--color-screen-red); transform-origin: 0 50%; }
-
-/* Typed, printed or stamped on the beat of its cue */
-.on .row:is(.cmd, .say):not(.still) { animation: typed calc(var(--beat) * 1.1) var(--d) steps(22) both; }
-.on .row:not(.cmd, .say), .on .disk[data-cue], .on .ticker span { animation: printed calc(var(--beat) * 0.3) var(--d) var(--ease-spring) both; }
-.on .seg { animation: filled calc(var(--beat) * 0.5) var(--d) var(--ease-spring) both; }
-.on .row.ask::after, .on .status::after { content: "▌"; margin-left: 0.3em; animation: caret calc(var(--beat) * 2) steps(1) infinite; }
-@keyframes typed { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -2% 0 0); } }
-@keyframes printed { 0% { visibility: hidden; scale: 0.96; } 1% { visibility: visible; scale: 0.96; } 60% { scale: 1.015; } 100% { visibility: visible; scale: 1; } }
-@keyframes filled { from { transform: scaleX(0); } to { transform: none; } }
-.row { transform-origin: 0 50%; }
+/* Typed, printed or counted on the beat of its cue */
+/* A new line hides the last one at once, and only then its own words come */
+.on .reel .row { animation: cover 1ms var(--d) both; }
+.reel span { display: inline-block; transform-origin: 0 50%; }
+.on :is(.rows .cmd, .cmd > span) { animation: typed calc(var(--beat) * 0.9) var(--d) steps(14) both; }
+.on .reel .row:not(.cmd) > span { animation: printed calc(var(--beat) * 0.35) var(--d) var(--ease-spring) both; }
+.on :is(.huge, .disk[data-cue]) { animation: run calc(var(--beat) * var(--for, 4)) var(--d) cubic-bezier(0.3, 0, 0.4, 1) both; }
+.on .status::after { content: "▌"; margin-left: 0.3em; animation: caret calc(var(--beat) * 2) steps(1) infinite; }
+@keyframes typed { from { clip-path: inset(-3px 100% -3px -3px); } to { clip-path: inset(-3px -3px); } }
+@keyframes printed { 0% { visibility: hidden; scale: 0.8; } 1% { visibility: visible; scale: 0.8; } 60% { scale: 1.06; } 100% { visibility: visible; scale: 1; } }
+/* The name goes down with what it names */
+.on .reel .gone > span { animation: printed calc(var(--beat) * 0.35) var(--d) var(--ease-spring) both, eaten calc(var(--beat) * 0.3) calc(var(--d) + var(--beat) * 0.75) ease-in forwards; }
+@keyframes eaten { to { translate: 6em 1.6em; rotate: 24deg; scale: 0; } }
+@keyframes cover { from { visibility: hidden; } to { visibility: visible; } }
 @keyframes caret { 50% { opacity: 0; } }
 
 .story:not([data-copied]) .after-copy,
@@ -305,34 +288,13 @@ h1, h2, p, pre {
   color: var(--color-paper-ink);
 }
 
-/* Plain stamped timestamp — no pill box so it never mimics or competes with 3D clay bubbles */
-.when {
-  color: var(--color-ink-soft);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 0.9em;
-  line-height: 1.25;
-}
-
-.step[data-tone="dark"] .when {
-  color: var(--color-paper-muted);
-}
-
-.caption :is(h1, h2, .shout) {
+.caption :is(h1, h2) {
   min-width: 0;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(25px, calc(var(--side) * 0.185), 92px);
+  font-size: clamp(25px, calc(var(--side) * 0.215), 104px);
   line-height: 1;
   letter-spacing: -0.03em;
-}
-
-.caption .line {
-  font-family: var(--font-body);
-  font-size: clamp(18px, calc(var(--side) * 0.118), 56px);
-  font-weight: 600;
-  line-height: 1.16;
-  letter-spacing: -0.015em;
 }
 
 .actions {
@@ -581,10 +543,6 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--color-pape
     --edge-x: 20px;
     --side: calc(100vw - 40px);
   }
-  .bubble {
-    padding: 0.4em 0.7em 0.45em;
-    font-size: clamp(12px, 3.2vw, 19px);
-  }
   .term {
     top: 24%;
   }
@@ -604,14 +562,12 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--color-pape
   [data-at] .tail { bottom: calc(var(--ctl) + 26px); --from-y: -42vh; }
   [data-at$="low"] .head { top: auto; bottom: calc(var(--ctl) + 26px); --from-y: -34vh; }
   [data-at$="low"] .tail { bottom: auto; top: 52px; --from-y: 42vh; }
-  .word:nth-child(even) { --from-y: 26vh; --from-x: 30vw; }
+  .word { --from-x: var(--fly-x, 0px); }
+  .word:nth-child(even) { --from-y: 26vh; }
   :is([data-at$="low"] .head, [data-at] .tail) .word:nth-child(even) { --from-y: -26vh; }
   [data-at$="low"] .tail .word:nth-child(even) { --from-y: 26vh; }
-  .caption :is(h1, h2, .shout) {
+  .caption :is(h1, h2) {
     font-size: clamp(26px, 8.4vw, 60px);
-  }
-  .caption .line {
-    font-size: clamp(18px, 5.2vw, 34px);
   }
   .moments > div {
     grid-template-columns: 1fr;
@@ -639,15 +595,11 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--color-pape
 }
 
 @media (max-height: 480px) {
-  .bubble {
-    padding: 0.35em 0.6em 0.4em;
-    font-size: 11.5px;
-  }
   .head,
   .tail {
     gap: 5px;
   }
-  .caption :is(h1, h2, .shout) {
+  .caption :is(h1, h2) {
     font-size: clamp(21px, calc(var(--side) * 0.13), 34px);
   }
   .cta {
@@ -659,9 +611,7 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--color-pape
 
 @media (max-width: 360px) {
   .story { --mon: 82vw; }
-  .caption :is(h1, h2, .shout) { font-size: 23px; }
-  .caption .line { font-size: 18px; letter-spacing: -0.03em; }
-  .step:not([data-step-id="install"]) .when { font-size: 13px; }
+  .caption :is(h1, h2) { font-size: 23px; }
   [data-at] .head { top: 34px; }
   [data-at] .tail,
   [data-at$="low"] .head { bottom: calc(var(--ctl) + 22px); }

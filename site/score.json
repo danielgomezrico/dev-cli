@@ -5,52 +5,65 @@
     {
       "id": "morning",
       "cut": "dusk",
-      "beats": 20,
-      "loopFrom": 12,
+      "beats": 14,
+      "loopFrom": 10,
       "feel": "calm",
       "words": {
-        "caption": 22,
-        "pick": 3,
-        "auto": 6
+        "caption": 8,
+        "type": 1
       },
       "cues": {
         "boot": 0.75,
-        "pick": 2.0,
-        "wake": 4.0,
-        "auto": 6.0,
-        "hum": 9.0
+        "type": 2,
+        "out": 4,
+        "bite": 5.75,
+        "back": 8
+      },
+      "hits": {
+        "out": 4,
+        "bite": 4,
+        "back": 3
       },
       "shots": [
         {
           "x": 50,
           "y": 30,
           "zoom": 1.0
+        },
+        {
+          "x": 62,
+          "y": 70,
+          "zoom": 1.03,
+          "on": "out"
         }
       ]
     },
     {
       "id": "spawn",
       "cut": "whip",
-      "beats": 18,
-      "loopFrom": 10,
+      "beats": 10,
+      "loopFrom": 6,
       "feel": "delight",
       "words": {
-        "caption": 12,
-        "ag1": 4,
-        "ag2": 4,
-        "ag3": 4,
-        "ag4": 4,
-        "mods": 1
+        "caption": 3,
+        "ag1": 2,
+        "ag2": 2,
+        "ag3": 2,
+        "ag4": 2
       },
       "cues": {
         "ag1": 0.75,
-        "ag2": 2.0,
-        "ag3": 3.25,
-        "ag4": 4.5,
-        "mods": 7.0
+        "ag2": 1.75,
+        "ag3": 2.5,
+        "ag4": 3.25,
+        "mods": 4.5
       },
       "hits": {
-        "mods": 4
+        "ag1": 3,
+        "ag2": 3,
+        "ag3": 3,
+        "ag4": 3,
+        "mods": 5
       },
       "shots": [
         {
@@ -59,9 +72,9 @@
           "zoom": 1.0
         },
         {
-          "x": 52,
-          "y": 30,
-          "zoom": 1.025,
+          "x": 55,
+          "y": 60,
+          "zoom": 1.03,
           "on": "mods"
         }
       ]
@@ -69,25 +82,20 @@
     {
       "id": "bloat",
       "cut": "slam",
-      "beats": 16,
-      "loopFrom": 12,
-      "feel": "tension",
+      "beats": 12,
+      "loopFrom": 8,
+      "feel": "overwhelm",
       "words": {
-        "caption": 15,
-        "targ": 1,
-        "xcode": 1,
-        "grad": 1,
-        "dirty": 2
+        "caption": 3
       },
       "cues": {
         "targ": 0.75,
-        "xcode": 2.0,
-        "pods": 3.0,
+        "xcode": 2,
+        "pods": 3,
         "grad": 3.75,
         "sim": 4.25,
-        "dirty": 4.75,
-        "squash": 6.0,
-        "groan": 7.25
+        "squash": 5,
+        "groan": 6
       },
       "hits": {
         "targ": 3,
@@ -95,7 +103,6 @@
         "pods": 4,
         "grad": 5,
         "sim": 5,
-        "dirty": 6,
         "squash": 7,
         "groan": 9
       },
@@ -107,8 +114,8 @@
         },
         {
           "x": 52,
-          "y": 30,
-          "zoom": 1.03,
+          "y": 50,
+          "zoom": 1.04,
           "on": "grad"
         }
       ]
@@ -116,57 +123,62 @@
     {
       "id": "crash",
       "cut": "hush",
-      "beats": 20,
-      "loopFrom": 12,
+      "beats": 14,
+      "loopFrom": 10,
       "feel": "dread",
       "words": {
-        "caption": 13,
-        "err": 7,
-        "ask": 11
+        "caption": 3,
+        "err": 5
       },
       "cues": {
         "halt": 0,
         "err": 1.25,
-        "ask": 4.0,
-        "sweat": 9.0
+        "retry": 3,
+        "melt": 5,
+        "sweat": 7.5
       },
       "hits": {
-        "err": 6
+        "err": 6,
+        "retry": 7,
+        "melt": 4
       },
       "shots": [
         {
           "x": 50,
           "y": 20,
           "zoom": 1.02
+        },
+        {
+          "x": 50,
+          "y": 50,
+          "zoom": 1.05,
+          "on": "melt"
         }
       ],
-      "quiet": "The build stops dead. One red block, one drop of sweat, and the agent gives up"
+      "quiet": "The music stops. The build rams the full disk twice, then every agent melts"
     },
     {
       "id": "scan",
       "cut": "iris",
-      "beats": 22,
-      "loopFrom": 14,
+      "beats": 18,
+      "loopFrom": 10,
       "feel": "awe",
       "words": {
-        "caption": 16,
+        "caption": 4,
         "cmd": 2,
-        "lift": 2,
-        "safe": 2,
-        "shield": 5,
-        "stamp": 3
+        "hold": 3
       },
       "cues": {
         "cmd": 0.75,
-        "lift": 2.75,
-        "safe": 4.5,
-        "shield": 6.5,
-        "hold": 9.5,
-        "stamp": 10.25
+        "out": 3,
+        "lift": 4.25,
+        "safe": 6,
+        "hold": 6.75,
+        "stamp": 8.25
       },
       "hits": {
         "cmd": 3,
-        "lift": 3,
+        "out": 6,
         "stamp": 8
       },
       "shots": [
@@ -176,8 +188,8 @@
           "zoom": 1.02
         },
         {
-          "x": 50,
-          "y": 20,
+          "x": 55,
+          "y": 50,
           "zoom": 1.0,
           "on": "stamp"
         }
@@ -186,75 +198,82 @@
     {
       "id": "clean",
       "cut": "punch",
-      "beats": 18,
-      "loopFrom": 10,
+      "beats": 20,
+      "loopFrom": 16,
       "feel": "satisfaction",
       "words": {
-        "caption": 16,
+        "caption": 4,
         "w1": 1,
         "w2": 1,
         "w3": 1,
-        "w4": 2,
-        "kept": 5,
-        "w5": 3
+        "w4": 1,
+        "w5": 1,
+        "w6": 1,
+        "burp": 2,
+        "kept": 3
       },
       "cues": {
-        "w1": 0.75,
-        "w2": 1.5,
-        "w3": 2.25,
-        "w4": 3.0,
-        "w5": 4.0,
-        "kept": 7.0
+        "w1": 1,
+        "w2": 2.25,
+        "w3": 3.5,
+        "w4": 4.75,
+        "w5": 5.75,
+        "w6": 6.75,
+        "burp": 8.25,
+        "kept": 10,
+        "back": 13
       },
       "hits": {
         "w1": 3,
         "w2": 3,
-        "w3": 2,
-        "w4": 2,
-        "w5": 2,
+        "w3": 4,
+        "w4": 4,
+        "w5": 5,
+        "w6": 5,
+        "burp": 7,
         "kept": 4
       },
       "shots": [
         {
-          "x": 50,
-          "y": 25,
+          "x": 58,
+          "y": 60,
           "zoom": 1.03
         },
         {
           "x": 50,
           "y": 20,
           "zoom": 1.0,
-          "on": "kept"
+          "on": "burp"
         }
       ]
     },
     {
       "id": "agent",
       "cut": "slam",
-      "beats": 24,
-      "loopFrom": 16,
+      "beats": 18,
+      "loopFrom": 14,
       "feel": "relief",
       "words": {
-        "caption": 16,
-        "run": 4,
+        "caption": 5,
+        "run": 2,
         "fail": 5,
-        "hook": 5,
         "fix": 4,
-        "free": 5,
         "pass": 3
       },
       "cues": {
         "run": 0.75,
         "fail": 2.25,
-        "hook": 5.0,
-        "fix": 7.75,
-        "free": 10.25,
-        "pass": 13.0
+        "hook": 5,
+        "fix": 6.5,
+        "free": 8.5,
+        "pass": 10.75,
+        "back": 12.75
       },
       "hits": {
         "fail": 6,
-        "free": 4,
-        "pass": 3
+        "hook": 4,
+        "free": 7,
+        "pass": 4
       },
       "shots": [
         {
@@ -263,9 +282,9 @@
           "zoom": 1.0
         },
         {
-          "x": 52,
-          "y": 25,
-          "zoom": 1.03,
+          "x": 55,
+          "y": 55,
+          "zoom": 1.04,
           "on": "free"
         }
       ]
@@ -273,27 +292,38 @@
     {
       "id": "when",
       "cut": "whip",
-      "beats": 16,
-      "loopFrom": 12,
+      "beats": 12,
+      "loopFrom": 8,
       "feel": "calm",
       "words": {
-        "caption": 13,
-        "you": 4,
-        "open": 4,
-        "error": 6
+        "caption": 3,
+        "you": 2,
+        "open": 2,
+        "error": 2
       },
       "cues": {
         "you": 0.75,
-        "open": 3.5,
-        "error": 6.5
+        "open": 2.75,
+        "error": 5,
+        "eat": 6
       },
       "shots": [
         {
           "x": 50,
           "y": 20,
-          "zoom": 1.01
+          "zoom": 1.0
+        },
+        {
+          "x": 58,
+          "y": 35,
+          "zoom": 1.03,
+          "on": "open"
         }
-      ]
+      ],
+      "hits": {
+        "open": 3,
+        "eat": 5
+      }
     },
     {
       "id": "install",
@@ -302,21 +332,23 @@
       "loopFrom": 8,
       "feel": "warmth",
       "words": {
-        "caption": 33,
-        "paste": 9,
-        "hooks": 12
+        "caption": 16,
+        "paste": 9
       },
       "cues": {
         "lamp": 0,
         "paste": 1.25,
-        "sigh": 3.0,
-        "hooks": 4.5
+        "out": 3.5,
+        "sigh": 5.5
+      },
+      "hits": {
+        "out": 3
       },
       "shots": [
         {
           "x": 50,
           "y": 20,
-          "zoom": 1.01
+          "zoom": 1.0
         }
       ]
     }

@@ -3,7 +3,6 @@ import { mountStage, type MountedStage } from 'claymation/mount';
 import { Box3, Color, Ray, Vector3, type Object3D } from 'three';
 import { Spring, type Reading } from '../story/clock';
 import type { Draw } from '../story/drawing';
-import { createBubbles } from './bubbles';
 import { createPanel } from './panel';
 import { BREATH, LEAN, createPuppets, type ClayCast } from './puppets';
 import type { Built, ClayWorld, Sculpts } from './world';
@@ -79,7 +78,6 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
     let frames = 0;
     let shot = '';
     let shotAt = 0;
-    const bubbles = createBubbles(root, score, () => void shoot(true));
     const panel = createPanel(story, () => void shoot(true));
     const fps = (POSES * score.bpm) / 60;
 
@@ -92,7 +90,6 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
       for (const id of puppets.ids) puppets.pose(id, actor(id), held, springs.get(id)!.value);
       built.play?.(seen, time);
       if (stage) {
-        bubbles.pose(built.bubbles ?? {}, actor, stage.camera, canvas, held, (id) => springs.get(id)!.value);
         if (built.panel) panel.pose(built.panel, stage.camera, canvas);
         stage.set.setLight(litNow());
         stage.renderer.toneMappingExposure = stage.set.exposure;
@@ -173,8 +170,7 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
       const eye = stage.camera.position.clone();
       const aim = new Vector3(((x - left) / width) * 2 - 1, 1 - ((y - top) / height) * 2, 0.5).unproject(stage.camera).sub(eye).normalize();
       const ray = new Ray(eye, aim);
-      const pressable = [...puppets.ids.map((id) => ({ id, body: actor(id) })), ...bubbles.ownersOf(built.bubbles ?? {}).map(({ of, body }) => ({ id: of, body }))];
-      const hits = pressable.flatMap(({ id, body }) => {
+      const hits = puppets.ids.map((id) => ({ id, body: actor(id) })).filter(({ body }) => body.visible).flatMap(({ id, body }) => {
         const at = ray.intersectBox(new Box3().setFromObject(body), new Vector3());
         return at ? [{ id, far: at.distanceTo(eye) }] : [];
       });
@@ -187,7 +183,7 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
     return {
       show(step, jump) {
         lights = { from: litNow(), to: presetOf(world.light[step]) };
-        puppets.send(step, jump, held.total());
+        puppets.send(step, { jump, isCalm: isCalm() }, held.total());
       },
       setPresent,
       touchAt(x, y) {
@@ -221,7 +217,7 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
           return { cue, box: new DOMRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) };
         });
         return {
-          late: [...puppets.late(step, POSES / every), ...bubbles.late(step, POSES / every)],
+          late: puppets.late(step, POSES / every),
           drawn: [...cues],
           placed,
           idle: [...puppets.ids.flatMap(() => [BREATH, LEAN]), ...[...idle].map((name) => Number(name.split(':')[0]))],
@@ -229,7 +225,6 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
       },
       clear() {
         controller.abort();
-        bubbles.clear();
         panel.clear();
         cancelAnimationFrame(raf);
         stage?.dispose();

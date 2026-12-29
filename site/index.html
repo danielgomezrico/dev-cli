@@ -38,142 +38,95 @@
     <div class="sky studio" data-in="when"></div>
     <div class="sky dusk" data-in="install"></div>
     <div class="rig"><div class="camera"><div class="jolt">
-      <div class="clay">
-        <div data-in="spawn">
-          <b class="bubble" data-bubble="a1" data-cue="ag1" data-late="0.125">agent 1</b>
-          <b class="bubble" data-bubble="a2" data-cue="ag2" data-late="0.125">agent 2</b>
-          <b class="bubble" data-bubble="a3" data-cue="ag3" data-late="0.125">agent 3</b>
-          <b class="bubble" data-bubble="a4" data-cue="ag4" data-late="0.125">agent 4</b>
-          <b class="bubble" data-bubble="mods" data-cue="mods" data-late="0.125">node_modules</b>
-        </div>
-        <div data-in="bloat">
-          <b class="bubble" data-bubble="targ" data-cue="targ" data-late="0.125">target/</b>
-          <b class="bubble" data-bubble="xcode" data-cue="xcode" data-late="0.125">DerivedData</b>
-          <b class="bubble" data-bubble="grad" data-cue="grad" data-late="0.125">.gradle</b>
-          <b class="bubble" data-bubble="dirty" data-cue="dirty" data-late="0.125">your work</b>
-        </div>
-        <div data-in="crash">
-          <b class="bubble" data-bubble="room" data-cue="err" data-late="0.125">no room</b>
-          <b class="bubble" data-bubble="wait" data-cue="ask" data-late="0.125">waiting</b>
-        </div>
-        <div data-in="scan">
-          <b class="bubble" data-bubble="shield" data-cue="shield" data-late="0.125">held back</b>
-        </div>
-        <div data-in="clean">
-          <b class="bubble" data-bubble="kept" data-cue="kept" data-late="0.125">your work</b>
-        </div>
-        <div data-in="agent">
-          <b class="bubble" data-bubble="claude" data-cue="run" data-late="0.125">Claude Code</b>
-        </div>
-      </div>
       <div class="screens">
         <div class="term" data-panel>
           <div class="screen" data-in="morning">
-            <p class="tab">Terminal</p>
-            <div class="rows">
-              <p class="row cmd" data-cue="pick">dev purge <span class="dim"># you</span></p>
-              <p class="row cmd" data-cue="auto">dev agent clean --safe <span class="dim"># your agent</span></p>
+            <p class="tab"></p>
+            <div class="reel">
+              <p class="row cmd" data-cue="type"><span>dev</span></p>
             </div>
-            <p class="disk" style="--used:61%"><i></i><b>disk 61% full</b></p>
+            <p class="disk" data-cue="bite" style="--n:61;--from:64;--for:1"><i></i></p>
           </div>
           <div class="screen" data-in="spawn">
-            <p class="tab">running processes</p>
-            <div class="rows">
-              <p class="row cmd a1" data-cue="ag1">npm ci</p>
-              <p class="row cmd a2" data-cue="ag2">cargo build</p>
-              <p class="row cmd a3" data-cue="ag3">pod install</p>
-              <p class="row cmd a4" data-cue="ag4">gradlew build</p>
+            <p class="tab"></p>
+            <div class="reel">
+              <p class="row cmd a1" data-cue="ag1"><span>npm install</span></p>
+              <p class="row cmd a2" data-cue="ag2"><span>cargo build</span></p>
+              <p class="row cmd a3" data-cue="ag3"><span>pod install</span></p>
+              <p class="row cmd a4" data-cue="ag4"><span>gradle build</span></p>
             </div>
-            <p class="disk" style="--used:66%"><i></i><b>disk 66% full</b></p>
+            <p class="disk" data-cue="mods" style="--n:66;--from:61"><i></i></p>
           </div>
           <div class="screen" data-in="bloat">
-            <p class="tab">disk usage</p>
-            <div class="meter">
-              <div class="ticker"><span data-cue="targ" data-now="71%"></span><span data-cue="xcode" data-now="78%"></span><span data-cue="pods" data-now="84%"></span><span data-cue="grad" data-now="89%"></span><span data-cue="sim" data-now="94%"></span></div>
-              <div class="segs"><i class="seg" data-cue="targ"></i><i class="seg" data-cue="xcode"></i><i class="seg" data-cue="pods"></i><i class="seg" data-cue="grad"></i><i class="seg" data-cue="sim"></i></div>
-            </div>
-            <p class="status">every build adds more</p>
+            <p class="tab"></p>
+            <p class="huge" data-cue="targ" style="--n:98;--from:66"></p>
           </div>
           <div class="screen" data-in="crash">
-            <p class="tab">AI agent, without dev</p>
-            <div class="rows">
-              <p class="row cmd still">cargo build</p>
-              <p class="row bad" data-cue="err">No space left on device</p>
-              <p class="row say" data-cue="ask">Build removed. 8.5 GB free: big builds could fail again.</p>
+            <p class="tab"></p>
+            <div class="reel">
+              <p class="row bad" data-cue="err"><span>No space left on device</span></p>
             </div>
-            <p class="disk" style="--used:98%"><i></i><b>disk 98% full</b></p>
+            <p class="disk" style="--n:98"><i></i></p>
           </div>
           <div class="screen" data-in="scan">
-            <p class="tab">you, in the terminal</p>
-            <div class="rows">
-              <p class="row cmd" data-cue="cmd">dev purge</p>
-              <p class="row on-list" data-cue="lift">node_modules, target/</p>
-              <p class="row on-list" data-cue="safe">DerivedData, .gradle</p>
-              <p class="row off-list" data-cue="shield">branch: uncommitted work</p>
-              <p class="row ask" data-cue="stamp">Delete selected? Enter</p>
+            <p class="tab">you</p>
+            <div class="reel">
+              <p class="row cmd" data-cue="cmd"><span>dev purge</span></p>
+              <p class="row wake" data-cue="hold"><span>free 119GB? yes</span></p>
             </div>
-            <p class="disk" style="--used:98%"><i></i><b>disk 98% full</b></p>
+            <p class="disk" style="--n:98"><i></i></p>
           </div>
           <div class="screen" data-in="clean">
-            <p class="tab">you, in the terminal</p>
-            <div class="rows">
-              <p class="row gone" data-cue="w1">node_modules</p>
-              <p class="row gone" data-cue="w2">target/</p>
-              <p class="row gone" data-cue="w3">DerivedData</p>
-              <p class="row gone" data-cue="w4">Pods, .gradle</p>
-              <p class="row kept" data-cue="kept">kept: uncommitted branch</p>
+            <p class="tab">you</p>
+            <div class="reel">
+              <p class="row gone" data-cue="w1"><span>node_modules</span></p>
+              <p class="row gone" data-cue="w2"><span>target/</span></p>
+              <p class="row gone" data-cue="w3"><span>DerivedData</span></p>
+              <p class="row gone" data-cue="w4"><span>.gradle</span></p>
+              <p class="row gone" data-cue="w5"><span>Pods</span></p>
+              <p class="row gone" data-cue="w6"><span>.next</span></p>
+              <p class="row good" data-cue="burp"><span>freed 119GB</span></p>
+              <p class="row wake" data-cue="kept"><span>kept: your work</span></p>
             </div>
-            <p class="disk" style="--used:98%"><i></i><b>disk 98% full</b></p>
-            <p class="disk" style="--used:70%" data-cue="w5"><i></i><b>disk 70% full</b></p>
+            <p class="disk" data-cue="w1" style="--n:70;--from:98;--for:6"><i></i></p>
           </div>
           <div class="screen" data-in="agent">
-            <p class="tab">Claude Code, with dev</p>
-            <div class="rows">
-              <p class="row cmd" data-cue="run">cargo build</p>
-              <p class="row bad" data-cue="fail">No space left on device</p>
-              <p class="row hook" data-cue="hook">hook: run dev agent plan</p>
-              <p class="row cmd" data-cue="fix">dev agent clean --safe</p>
-              <p class="row good" data-cue="free">freed 119GB</p>
-              <p class="row good" data-cue="pass">cargo build: finished</p>
+            <p class="tab">Claude Code</p>
+            <div class="reel">
+              <p class="row cmd" data-cue="run"><span>cargo build</span></p>
+              <p class="row bad" data-cue="fail"><span>No space left on device</span></p>
+              <p class="row cmd" data-cue="fix"><span>dev agent clean --safe</span></p>
+              <p class="row good" data-cue="pass"><span>cargo build: finished</span></p>
             </div>
-            <p class="disk" style="--used:98%"><i></i><b>disk 98% full</b></p>
-            <p class="disk" style="--used:70%" data-cue="free"><i></i><b>disk 70% full</b></p>
+            <p class="disk" data-cue="free" style="--n:70;--from:98;--for:1"><i></i></p>
           </div>
           <div class="screen" data-in="when">
-            <p class="tab">what wakes dev</p>
-            <div class="rows">
-              <p class="row pair" data-cue="you"><b>You type</b> dev purge</p>
-              <p class="row pair" data-cue="open"><b>Agent starts</b> disk check</p>
-              <p class="row pair" data-cue="error"><b>Disk is full</b> dev agent clean</p>
+            <p class="tab"></p>
+            <div class="reel">
+              <p class="row cmd" data-cue="you"><span>dev purge</span></p>
+              <p class="row wake" data-cue="open"><span>agent starts</span></p>
+              <p class="row bad" data-cue="error"><span>disk full</span></p>
             </div>
-            <p class="status">nothing runs in the background</p>
           </div>
           <div class="screen" data-in="install">
             <p class="tab">your terminal</p>
             <div class="rows">
               <p class="row cmd" data-cue="paste">cargo install --git <span class="whole">https://github.com/danielgomezrico/dev-cli</span></p>
-              <p class="row dim" data-cue="hooks">optional, for your AI agents:</p>
-              <p class="row cmd" data-cue="hooks">dev install --agent <span class="whole">claude,codex,opencode --yes</span></p>
+              <p class="row cmd" style="--d:0s">dev install --agent <span class="whole">claude,codex,opencode --yes</span></p>
             </div>
-            <p class="status" data-status>Press Install to copy the install line</p>
+            <p class="status" data-status></p>
           </div>
         </div>
       </div>
+      <div class="clay"></div>
     </div></div></div>
   </div>
 
   <article class="step on" data-step-id="morning" data-tone="light" data-name="What dev is">
     <div class="caption" data-at="left">
       <div class="head">
-        <span class="when">a command-line tool</span>
-        <h1 data-words>Free disk space from your terminal.</h1>
-      </div>
-      <div class="tail">
-        <p class="line" data-words>You run it. Your AI agent can too.</p>
-        <div class="actions">
-          <a class="cta" data-install href="#install">Install</a>
-          <a class="cta secondary" href="#details">How it works</a>
-        </div>
+        <h1 data-words>Free your disk from the terminal.</h1>
+        <div class="actions"><a class="cta" data-install href="#install">Install</a></div>
       </div>
     </div>
   </article>
@@ -181,23 +134,15 @@
   <article class="step" data-step-id="spawn" data-tone="light" data-name="Agents build">
     <div class="caption" data-at="right-high">
       <div class="head">
-        <span class="when">9:15 am</span>
-        <h2 data-words>Four AI agents start building.</h2>
-      </div>
-      <div class="tail">
-        <p class="line" data-words>Four processes, one disk.</p>
+        <h2 data-words>AI agents build.</h2>
       </div>
     </div>
   </article>
 
   <article class="step" data-step-id="bloat" data-tone="light" data-name="The pile-up">
-    <div class="caption" data-at="left-low">
+    <div class="caption" data-at="left-high">
       <div class="head">
-        <span class="when">2:10 pm</span>
-        <h2 data-words>Build leftovers bury the disk.</h2>
-      </div>
-      <div class="tail">
-        <p class="line" data-words>Nobody deletes them.</p>
+        <h2 data-words>Leftovers pile up.</h2>
       </div>
     </div>
   </article>
@@ -205,36 +150,23 @@
   <article class="step" data-step-id="crash" data-tone="dark" data-name="Without dev">
     <div class="caption" data-at="right">
       <div class="head">
-        <span class="when">3:47 pm</span>
-        <h2 data-words>Your agent gets stuck.</h2>
-      </div>
-      <div class="tail">
-        <p class="line" data-words>It stops and waits for you.</p>
+        <h2 data-words>Agents get stuck.</h2>
       </div>
     </div>
   </article>
 
   <article class="step" data-step-id="scan" data-tone="light" data-name="You run dev purge">
-    <div class="caption" data-at="left-high">
+    <div class="caption" data-at="left">
       <div class="head">
-        <span class="when">3:48 pm, you type</span>
-        <h2 data-words>One command finds it all.</h2>
-      </div>
-      <div class="tail">
-        <p class="line" data-words>Nothing is deleted until you confirm.</p>
+        <h2 data-words>So you call dev.</h2>
       </div>
     </div>
   </article>
 
   <article class="step" data-step-id="clean" data-tone="light" data-name="What it clears">
-    <div class="caption" data-at="left">
+    <div class="caption" data-at="left-high">
       <div class="head">
-        <span class="when">3:49 pm, you confirm</span>
-        <h2 data-words>Caches go.</h2>
-      </div>
-      <div class="tail">
-        <p class="shout" data-words>Your work stays.</p>
-        <p class="line" data-words>Your tools rebuild what it deletes.</p>
+        <h2 data-words>It eats the caches.</h2>
       </div>
     </div>
   </article>
@@ -242,23 +174,15 @@
   <article class="step" data-step-id="agent" data-tone="light" data-name="Your agent runs it">
     <div class="caption" data-at="right-low">
       <div class="head">
-        <span class="when">next week, with dev</span>
-        <h2 data-words>Now the agent unblocks itself.</h2>
-      </div>
-      <div class="tail">
-        <p class="line" data-words>Live, mid-task, and only safe items.</p>
+        <h2 data-words>Or your agent calls it.</h2>
       </div>
     </div>
   </article>
 
   <article class="step" data-step-id="when" data-tone="light" data-name="When it runs">
-    <div class="caption" data-at="left-high">
+    <div class="caption" data-at="left-low">
       <div class="head">
-        <span class="when">no background process</span>
-        <h2 data-words>It runs at three moments.</h2>
-      </div>
-      <div class="tail">
-        <p class="line" data-words>Nothing stays running in between.</p>
+        <h2 data-words>Sleeps until called.</h2>
       </div>
     </div>
   </article>
@@ -266,13 +190,10 @@
   <article class="step" data-step-id="install" data-tone="dark" data-name="Install">
     <div class="caption" data-at="left">
       <div class="head">
-        <span class="when">your turn</span>
-        <h2 class="before-copy" data-words>Install it with one line.</h2>
+        <h2 class="before-copy" data-words>Take it home.</h2>
         <h2 class="after-copy" data-words>Copied. Paste it in your terminal.</h2>
       </div>
       <div class="tail">
-        <p class="line before-copy" data-words>Install copies it. You paste it.</p>
-        <p class="line after-copy" data-words>Then press Enter. Needs Rust.</p>
         <div class="actions">
           <a class="cta" data-install href="#install">Install</a>
           <button type="button" class="cta secondary" data-hook>Let my AI agents use it</button>
