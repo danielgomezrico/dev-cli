@@ -10,7 +10,7 @@
 - **Why**: Numeric-looking hashes force TOON encoders and LLM parsers to quote IDs inconsistently as numbers vs strings, and including display labels or status-dependent `--force` flags caused IDs to change between `plan` and `clean`.
 - **Who**: `dev agent plan` (`SavedPlan` in `plan.json`) and `dev agent clean <id>...`.
 - **When**: 2026-12-19, recorded.
-- **Where**: `src/commands/agent/classify.rs` (`id_of`, `classify`, `global_allowed`, `rank`), `src/commands/agent/cache.rs` (`save`, `load`).
+- **Where**: `src/engine/classify.rs` (`id_of`, `classify`, `global_allowed`, `rank`), `src/engine/plan_cache.rs` (`save`, `load`).
 - **How**: `id_of` hashes `category.slug()` + `target_key(&c.target)` over the 22-letter `ID_ALPHABET`; `plan::build` rejects any hash collision explicitly.
 - **How much**: 8 chars per ID (`22^8` = 54.8 billion combinations); saved plan expires after `plan.ttl_min` (30 min).
 
@@ -30,6 +30,6 @@
 - **Why**: Searching source code (`rg ENOSPC src/` or `cat` of error handlers) prints `"No space left on device"` on `stdout` with exit 0; firing the hook on `stdout` or when disks have plenty of space injects false disk-cleanup prompts into agent context.
 - **Who**: Claude Code `PostToolUse` and `PostToolUseFailure` Bash hooks.
 - **When**: 2026-12-19, recorded.
-- **Where**: `src/commands/agent/hook.rs` (`enospc_response_with`, `session_line`), `src/commands/agent/guide.rs` (`skill_md`, `instructions`).
+- **Where**: `src/commands/agent/hook.rs` (`enospc_response_with`, `session_line`), `src/engine/guide.rs` (`skill_md`, `instructions`).
 - **How**: `enospc_response_with` branches on `hook_event_name` and calls the injected `low_disk` predicate before returning `hookSpecificOutput.additionalContext` JSON; `guide.rs` generates both hook hints and `skills/dev/SKILL.md` from one source checked in CI.
 - **How much**: 1 plain line on `SessionStart`; 0 bytes printed on unrelated tool calls.

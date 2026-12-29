@@ -1,57 +1,34 @@
-//! `dev agent clean` — delete by id (from the saved plan) or `--safe`.
-//! Under the global clean lock every item is re-checked against the
-//! present, with the process list re-read right before its own delete.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use clap::Args;
 use serde_json::json;
 
-use super::cache::{self, Loaded};
-use super::classify::{self, Item, Status};
-use crate::activity::{worktree, Activity};
-use crate::commands::purge::candidate::{Category, ItemId, Size, Target};
-use crate::commands::purge::deletion_log::{DeletionLog, Entry, Status as LogStatus};
-use crate::commands::purge::executor::{self, ExecOptions};
-use crate::commands::purge::preview;
-use crate::commands::purge::safety::{assert_deletable, SafetyCtx};
-use crate::commands::purge::scan;
-use crate::commands::purge::tree::SelectionTree;
-use crate::disk::Level;
-use crate::fs_size::{compact_size, dir_size, SizeMode};
-use crate::output::{self, Doc};
-use crate::runner::Runner;
+use crate::engine::agent_service::{
+    disk_table, home_dir, load_config, self_pid, watched_volumes, CmdRunner,
+};
+use crate::engine::candidate::{Category, ItemId, Size, Target};
+use crate::engine::classify::{self, Item, Status};
+use crate::engine::deletion_log::{self, DeletionLog, Entry, Status as LogStatus};
+use crate::engine::disk::Level;
+use crate::engine::executor::{self, ExecOptions};
+use crate::engine::fs_size::{compact_size, dir_size, SizeMode};
+use crate::engine::output::{self, Doc};
+use crate::engine::plan_cache::{self as cache, Loaded};
+use crate::engine::preview;
+use crate::engine::safety::{assert_deletable, SafetyCtx};
+use crate::engine::scan;
+use crate::engine::tree::SelectionTree;
+use crate::engine::{activity::Activity, worktree_inspect as worktree};
 
-#[derive(Args, Debug)]
+#[derive(Debug, Clone, Default)]
 pub struct CleanArgs {
-    /// Ids from the last `dev agent plan`
     pub ids: Vec<String>,
-    /// Fresh scan, then delete every item whose status is safe
-    #[arg(long, conflicts_with = "ids")]
     pub safe: bool,
-    /// With --safe: where to look for project artifacts (default: current dir)
-    #[arg(long, requires = "safe")]
     pub path: Vec<PathBuf>,
-    /// With --safe: only these categories (comma separated)
-    #[arg(
-        long,
-        value_enum,
-        value_delimiter = ',',
-        requires = "safe",
-        conflicts_with = "skip"
-    )]
     pub only: Vec<Category>,
-    /// With --safe: skip these categories (comma separated)
-    #[arg(long, value_enum, value_delimiter = ',', requires = "safe")]
     pub skip: Vec<Category>,
-    /// Also allow cleaning global shared caches below critical disk level
-    /// (still requires no build running; never cleans blocked/held items)
-    #[arg(long)]
     pub global: bool,
-    /// Re-check and report, delete nothing
-    #[arg(short = 'n', long)]
     pub dry_run: bool,
 }
 
@@ -78,7 +55,7 @@ impl Row {
     }
 }
 
-pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
+pub fn run(a: &CleanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
     if a.ids.is_empty() && !a.safe {
         return output::error(
             "nothing to clean: give ids or --safe",
@@ -96,12 +73,12 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
             output::EXIT_USAGE,
         );
     }
-    let cfg = match super::load_config(None, None) {
+    let cfg = match load_config(None, None) {
         Ok(c) => c,
         Err(code) => return code,
     };
-    let cache_dir = crate::trash::cache_dir();
-    let _lock = match crate::trash::lock(&cache_dir) {
+    let cache_dir = crate::engine::trash::cache_dir();
+    let _lock = match crate::engine::trash::lock(&cache_dir) {
         Ok(Some(l)) => l,
         Ok(None) => {
             return output::error(
@@ -118,8 +95,8 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
             )
         }
     };
-    crate::trash::sweep(&cache_dir);
-    let log = (!a.dry_run).then(|| DeletionLog::open(&cache_dir, "agent-clean"));
+    crate::engine::trash::sweep(&cache_dir);
+    let log = (!a.dry_run).then(|| deletion_log::open_in(&cache_dir, "agent-clean"));
 
     let mut rows: Vec<Row> = Vec::new();
     let (roots, projects, chosen) = if a.safe {
@@ -172,10 +149,10 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         }
     };
 
-    let home = dirs::home_dir().unwrap_or_default();
-    let self_pid = std::process::id() as i32;
-    let mut act = Activity::capture(runner, &home, self_pid);
-    let vols = super::watched_volumes(&cfg, &roots);
+    let home = home_dir();
+    let cur_pid = self_pid();
+    let mut act = crate::engine::activity::capture_live(runner, &home, cur_pid);
+    let vols = watched_volumes(&cfg, &roots);
     let levels = classify::levels(&vols);
     let safety = SafetyCtx {
         home: home.clone(),
@@ -199,8 +176,7 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
             .and_then(|d| levels.get(&d).copied())
             .unwrap_or(Level::Ok);
         if n > 0 && !a.dry_run {
-            // Whatever started while earlier items were deleted counts.
-            act.refresh_procs(runner, self_pid);
+            act.refresh_procs(runner, cur_pid);
         }
         let verdict = recheck(&item, &act, level, &ctx);
         if let Verdict::Go { .. } = verdict {
@@ -253,7 +229,7 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         .filter(|r| r.result.starts_with("refused"))
         .count();
 
-    let vols_after = super::watched_volumes(&cfg, &roots);
+    let vols_after = watched_volumes(&cfg, &roots);
     let mut doc = Doc::new();
     if rows.is_empty() {
         doc.put(
@@ -280,7 +256,7 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         if a.dry_run { "would_free" } else { "freed" },
         json!(compact_size(freed)),
     );
-    doc.put("disk", super::disk_table(&vols_after, &home));
+    doc.put("disk", disk_table(&vols_after, &home));
     if let Some(p) = &log_path {
         doc.put("log", json!(p.display().to_string()));
     }
@@ -371,7 +347,7 @@ fn rerun(a: &CleanArgs) -> String {
 }
 
 /// Repo root of a `git -C <root> worktree remove …` action.
-fn action_root(c: &crate::commands::purge::candidate::Candidate) -> PathBuf {
+fn action_root(c: &crate::engine::candidate::Candidate) -> PathBuf {
     match &c.target {
         Target::Action { args, .. } => args
             .windows(2)
@@ -385,7 +361,7 @@ fn action_root(c: &crate::commands::purge::candidate::Candidate) -> PathBuf {
 pub struct Ctx<'a> {
     pub projects: &'a [PathBuf],
     pub safety: &'a SafetyCtx,
-    pub runner: &'a dyn Runner,
+    pub runner: &'a dyn CmdRunner,
     pub active: Duration,
     pub allow_global: bool,
 }
@@ -451,7 +427,7 @@ pub fn recheck(item: &Item, act: &Activity, level: Level, ctx: &Ctx) -> Verdict 
     Verdict::Go { branch }
 }
 
-fn delete_one(item: &Item, runner: &dyn Runner, safety: &SafetyCtx, journal: &Path) -> Row {
+fn delete_one(item: &Item, runner: &dyn CmdRunner, safety: &SafetyCtx, journal: &Path) -> Row {
     let tree = SelectionTree::build(vec![item.candidate.clone()]);
     let opts = ExecOptions {
         dry_run: false,
@@ -478,7 +454,7 @@ fn delete_one(item: &Item, runner: &dyn Runner, safety: &SafetyCtx, journal: &Pa
 fn remove_worktree(
     item: &Item,
     branch: Option<&str>,
-    runner: &dyn Runner,
+    runner: &dyn CmdRunner,
     journal: &Path,
 ) -> (String, u64) {
     if !matches!(item.candidate.target, Target::Action { .. }) {
@@ -510,7 +486,7 @@ fn remove_worktree(
             );
         }
     }
-    if let Err(e) = crate::trash::remove_dir(&wt, journal) {
+    if let Err(e) = crate::engine::trash::remove_dir(&wt, journal) {
         return (format!("failed: {e}"), 0);
     }
     if let Err(e) = std::fs::remove_dir_all(&admin) {
@@ -540,9 +516,9 @@ fn remove_worktree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::activity::Proc;
-    use crate::commands::purge::candidate::{Candidate, Freed, Tier};
-    use crate::commands::purge::scan::test_support::FakeRunner;
+    use crate::engine::activity::Proc;
+    use crate::engine::candidate::{Candidate, Freed, Tier};
+    use crate::engine::scan::test_support::FakeRunner;
     use tempfile::TempDir;
 
     fn item(c: Candidate) -> Item {
@@ -570,7 +546,13 @@ mod tests {
 
     const DAY: Duration = Duration::from_secs(86400);
 
-    fn check(i: &Item, act: &Activity, level: Level, home: &Path, runner: &dyn Runner) -> Verdict {
+    fn check(
+        i: &Item,
+        act: &Activity,
+        level: Level,
+        home: &Path,
+        runner: &dyn CmdRunner,
+    ) -> Verdict {
         let s = safety(home);
         recheck(
             i,
@@ -836,7 +818,7 @@ mod tests {
     /// No recency window: worktrees made a second ago count as idle.
     fn check_now(i: &Item, home: &Path) -> Verdict {
         let s = safety(home);
-        let r = crate::runner::ProcessRunner;
+        let r = crate::engine::agent_service::new_test_process_runner();
         recheck(
             i,
             &idle(),
@@ -869,7 +851,7 @@ mod tests {
         let (r, _) = remove_worktree(
             &i,
             branch.as_deref(),
-            &crate::runner::ProcessRunner,
+            &crate::engine::agent_service::new_test_process_runner(),
             &d.path().join("c"),
         );
         assert_eq!(r, "deleted");
@@ -895,7 +877,7 @@ mod tests {
         let (r, _) = remove_worktree(
             &i,
             Some("refs/heads/feat"),
-            &crate::runner::ProcessRunner,
+            &crate::engine::agent_service::new_test_process_runner(),
             &d.path().join("c"),
         );
         assert!(r.starts_with("refused"), "{r}");
@@ -919,7 +901,7 @@ mod tests {
         let (r, _) = remove_worktree(
             &i,
             Some("refs/heads/gone"),
-            &crate::runner::ProcessRunner,
+            &crate::engine::agent_service::new_test_process_runner(),
             &d.path().join("c"),
         );
         assert!(

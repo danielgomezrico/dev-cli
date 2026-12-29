@@ -1,0 +1,750 @@
+//! Removes selected candidates: path targets in parallel, action targets
+//! one after another on the calling thread.
+
+use std::path::{Path, PathBuf};
+
+use crate::engine::fs_size::{dir_size, SizeMode};
+use crate::wrappers::parallel;
+use crate::wrappers::process::Runner;
+
+pub use super::candidate::Outcome;
+use super::candidate::{EntryKind, Freed, ItemId, Size, Target};
+use super::safety::{assert_deletable, SafetyCtx};
+use super::scan::docker::reclaimed;
+use super::scan_types::existing;
+pub use super::tree::covered_by_parent;
+use super::tree::SelectionTree;
+
+pub struct ExecOptions {
+    pub dry_run: bool,
+    pub safety: SafetyCtx,
+    pub size_mode: SizeMode,
+    /// Where the trash journal lives (see `crate::engine::trash`).
+    pub journal: PathBuf,
+}
+
+/// Delete `items`. Nested path items are skipped (their parent removal
+/// covers them). Paths failing the safety check become error outcomes and
+/// are never touched. `on_done` is called from worker threads.
+pub fn execute(
+    tree: &SelectionTree,
+    items: &[ItemId],
+    runner: &dyn Runner,
+    opts: &ExecOptions,
+    on_done: &(dyn Fn(&Outcome) + Sync),
+) -> Vec<Outcome> {
+    let covered = covered_by_parent(tree, items);
+    let mut outcomes: Vec<Outcome> = Vec::new();
+    let mut paths: Vec<(ItemId, &Path, EntryKind)> = Vec::new();
+    let mut actions: Vec<ItemId> = Vec::new();
+
+    for id in items {
+        let cand = tree.candidate(*id);
+        match &cand.target {
+            Target::Path { path, kind } => {
+                if covered.contains(id) {
+                    outcomes.push(done(*id, 0, None, on_done));
+                    continue;
+                }
+                if let Err(e) = assert_deletable(path, &opts.safety) {
+                    outcomes.push(done(*id, 0, Some(format!("refused: {e}")), on_done));
+                    continue;
+                }
+                paths.push((*id, path.as_path(), *kind));
+            }
+            Target::Paths(_) | Target::Action { .. } => actions.push(*id),
+        }
+    }
+
+    let path_outcomes = parallel::map(paths, |(id, path, kind)| {
+        let size = tree.candidate(id).size.bytes();
+        if opts.dry_run {
+            return done(id, size, None, on_done);
+        }
+        match remove(path, kind, &opts.journal) {
+            Ok(()) => done(id, size, None, on_done),
+            Err(e) => done(id, 0, Some(e.to_string()), on_done),
+        }
+    });
+    outcomes.extend(path_outcomes);
+
+    // After the parallel phase, so path items nested inside (AVD lock
+    // files) are already gone.
+    for id in actions {
+        if let Target::Paths(paths) = &tree.candidate(id).target {
+            let size = tree.candidate(id).size.bytes();
+            let result = if opts.dry_run {
+                Ok(())
+            } else {
+                remove_all(paths, &opts.safety, &opts.journal)
+            };
+            outcomes.push(match result {
+                Ok(()) => done(id, size, None, on_done),
+                Err(e) => done(id, 0, Some(e), on_done),
+            });
+            continue;
+        }
+        if let Target::Action {
+            exe,
+            args,
+            cwd,
+            freed,
+        } = &tree.candidate(id).target
+        {
+            let size = tree.candidate(id).size.bytes();
+            if opts.dry_run {
+                outcomes.push(done(id, size, None, on_done));
+                continue;
+            }
+            let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            let cwd_str = cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
+            let result = runner.run(exe, &arg_refs, cwd_str.as_deref());
+            if result.is_success() {
+                let bytes = match freed {
+                    Freed::Paths(affects) => {
+                        freed_by_action(affects, tree.candidate(id).size, opts.size_mode)
+                    }
+                    Freed::Reported => reclaimed(&result.stdout).unwrap_or(size),
+                    Freed::ScanSize => size,
+                };
+                outcomes.push(done(id, bytes, None, on_done));
+            } else {
+                let msg = if result.stderr.is_empty() {
+                    format!("exit {}", result.exit_code)
+                } else {
+                    result.stderr.lines().last().unwrap_or("").to_string()
+                };
+                outcomes.push(done(id, 0, Some(msg), on_done));
+            }
+        }
+    }
+
+    outcomes.sort_by_key(|o| o.item);
+    outcomes
+}
+
+fn done(
+    item: ItemId,
+    bytes_freed: u64,
+    error: Option<String>,
+    on_done: &(dyn Fn(&Outcome) + Sync),
+) -> Outcome {
+    let o = Outcome {
+        item,
+        bytes_freed,
+        error,
+    };
+    on_done(&o);
+    o
+}
+
+/// Safety-check every path first, then remove them in order; a path that is
+/// already gone counts as removed.
+fn remove_all(paths: &[PathBuf], safety: &SafetyCtx, journal: &Path) -> Result<(), String> {
+    for p in paths {
+        if std::fs::symlink_metadata(p).is_err() {
+            continue;
+        }
+        assert_deletable(p, safety).map_err(|e| format!("refused: {e}"))?;
+    }
+    for p in paths {
+        match remove(p, EntryKind::Dir, journal) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{}: {e}", p.display())),
+        }
+    }
+    Ok(())
+}
+
+/// Directories go through the trash rename so no half-deleted tree is
+/// ever visible to a build that starts meanwhile.
+pub fn remove(path: &Path, kind: EntryKind, journal: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || kind == EntryKind::File || !meta.is_dir() {
+        std::fs::remove_file(path)
+    } else {
+        crate::engine::trash::remove_dir(path, journal)
+    }
+}
+
+fn freed_by_action(affects: &[PathBuf], size: Size, mode: SizeMode) -> u64 {
+    match size {
+        Size::Bytes(b) => b.saturating_sub(
+            existing(affects.to_vec())
+                .iter()
+                .map(|p| dir_size(p, mode))
+                .sum(),
+        ),
+        Size::Unknown | Size::Skipped => 0,
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub struct OutcomeLog(std::sync::Mutex<Vec<Outcome>>);
+
+#[cfg(test)]
+impl OutcomeLog {
+    pub fn push(&self, o: &Outcome) {
+        self.0.lock().unwrap().push(o.clone());
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::candidate::{Candidate, Category, Size, Tier};
+    use crate::engine::scan::test_support::FakeRunner;
+    use crate::wrappers::process::RunResult;
+    use std::fs;
+    use tempfile::TempDir;
+
+    fn opts(home: &Path) -> ExecOptions {
+        ExecOptions {
+            dry_run: false,
+            safety: SafetyCtx {
+                home: home.to_path_buf(),
+                ..Default::default()
+            },
+            size_mode: SizeMode::Apparent,
+            journal: home.join(".cache/dev"),
+        }
+    }
+
+    fn dir_cand(p: &Path, size: u64) -> Candidate {
+        Candidate::new(
+            Category::Projects,
+            "g",
+            p.display().to_string(),
+            Target::dir(p.to_path_buf()),
+            Size::Bytes(size),
+            Tier::Local,
+        )
+    }
+
+    #[test]
+    fn deletes_many_dirs_in_parallel_and_reports_sizes() {
+        let home = TempDir::new().unwrap();
+        let mut cands = Vec::new();
+        for i in 0..50 {
+            let d = home.path().join(format!("d{i}"));
+            fs::create_dir_all(d.join("sub")).unwrap();
+            fs::write(d.join("sub/f"), vec![0u8; 10]).unwrap();
+            cands.push(dir_cand(&d, 10));
+        }
+        let tree = SelectionTree::build(cands);
+        let items = tree.selected_items();
+        let log = OutcomeLog::default();
+        let runner = FakeRunner::new(&[]);
+
+        let out = execute(&tree, &items, &runner, &opts(home.path()), &|o| log.push(o));
+
+        assert_eq!(out.len(), 50);
+        assert_eq!(log.len(), 50);
+        assert!(out.iter().all(|o| o.error.is_none() && o.bytes_freed == 10));
+        for i in 0..50 {
+            assert!(!home.path().join(format!("d{i}")).exists());
+        }
+    }
+
+    #[test]
+    fn dry_run_deletes_nothing_but_reports_sizes() {
+        let home = TempDir::new().unwrap();
+        let d = home.path().join("x");
+        fs::create_dir_all(&d).unwrap();
+        let tree = SelectionTree::build(vec![dir_cand(&d, 7)]);
+        let mut o = opts(home.path());
+        o.dry_run = true;
+        let out = execute(
+            &tree,
+            &tree.selected_items(),
+            &FakeRunner::new(&[]),
+            &o,
+            &|_| {},
+        );
+        assert_eq!(out[0].bytes_freed, 7);
+        assert!(d.exists());
+    }
+
+    #[test]
+    fn refuses_unsafe_paths_and_skips_covered_children() {
+        let home = TempDir::new().unwrap();
+        let elsewhere = TempDir::new().unwrap();
+        let parent = home.path().join("p");
+        fs::create_dir_all(parent.join("child")).unwrap();
+        let tree = SelectionTree::build(vec![
+            dir_cand(&parent, 1),
+            dir_cand(&parent.join("child"), 1),
+            dir_cand(elsewhere.path(), 1),
+        ]);
+        let out = execute(
+            &tree,
+            &tree.selected_items(),
+            &FakeRunner::new(&[]),
+            &opts(home.path()),
+            &|_| {},
+        );
+        let by_label = |needle: &str| {
+            out.iter()
+                .find(|o| tree.candidate(o.item).label.contains(needle))
+                .unwrap()
+        };
+        assert!(by_label("/p").error.is_none());
+        assert_eq!(by_label("child").bytes_freed, 0);
+        assert!(by_label("child").error.is_none());
+        assert!(by_label(&elsewhere.path().display().to_string())
+            .error
+            .as_deref()
+            .unwrap()
+            .starts_with("refused"));
+        assert!(elsewhere.path().exists());
+        assert!(!parent.exists());
+    }
+
+    #[test]
+    fn file_kind_and_symlink_roots_use_remove_file() {
+        let home = TempDir::new().unwrap();
+        let f = home.path().join("f.log");
+        fs::write(&f, b"x").unwrap();
+        let real = home.path().join("real");
+        fs::create_dir_all(real.join("keep")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, home.path().join("link")).unwrap();
+        let mut cands = vec![Candidate::new(
+            Category::Extras,
+            "g",
+            "f.log",
+            Target::file(f.clone()),
+            Size::Bytes(1),
+            Tier::Local,
+        )];
+        #[cfg(unix)]
+        cands.push(dir_cand(&home.path().join("link"), 1));
+        let tree = SelectionTree::build(cands);
+        let out = execute(
+            &tree,
+            &tree.selected_items(),
+            &FakeRunner::new(&[]),
+            &opts(home.path()),
+            &|_| {},
+        );
+        assert!(out.iter().all(|o| o.error.is_none()), "{out:?}");
+        assert!(!f.exists());
+        assert!(real.join("keep").exists(), "symlink target must survive");
+    }
+
+    #[test]
+    fn actions_run_through_runner_and_measure_freed_bytes() {
+        let home = TempDir::new().unwrap();
+        let cache = home.path().join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("blob"), vec![0u8; 500]).unwrap();
+        let ok = Candidate::new(
+            Category::PackageCaches,
+            "go",
+            "mod cache",
+            Target::action(
+                "go",
+                &["clean", "-modcache"],
+                None,
+                Freed::Paths(vec![cache.clone()]),
+            ),
+            Size::Bytes(500),
+            Tier::Local,
+        );
+        let failing = Candidate::new(
+            Category::Docker,
+            "docker",
+            "prune",
+            Target::action("docker", &["system", "prune", "-f"], None, Freed::Reported),
+            Size::Bytes(99),
+            Tier::Local,
+        );
+        let tree = SelectionTree::build(vec![ok, failing]);
+        let mut items = tree.selected_items();
+        items.sort();
+        // Emulate `go clean` by deleting the blob when the runner is invoked.
+        struct GoRunner(std::path::PathBuf);
+        impl Runner for GoRunner {
+            fn run(&self, exe: &str, _args: &[&str], _cwd: Option<&str>) -> RunResult {
+                if exe == "go" {
+                    fs::remove_file(self.0.join("blob")).unwrap();
+                    RunResult::success(String::new())
+                } else {
+                    RunResult::failure(1, "daemon not running".into())
+                }
+            }
+            fn which(&self, _exe: &str) -> Option<String> {
+                None
+            }
+        }
+        let out = execute(
+            &tree,
+            &[ItemId(0), ItemId(1)],
+            &GoRunner(cache.clone()),
+            &opts(home.path()),
+            &|_| {},
+        );
+        assert_eq!(out[0].bytes_freed, 500);
+        assert!(out[0].error.is_none());
+        assert_eq!(out[1].error.as_deref(), Some("daemon not running"));
+    }
+
+    /// Removes the given paths when invoked.
+    struct RmRunner(Vec<std::path::PathBuf>);
+    impl Runner for RmRunner {
+        fn run(&self, _exe: &str, _args: &[&str], _cwd: Option<&str>) -> RunResult {
+            self.0.iter().for_each(|p| fs::remove_dir_all(p).unwrap());
+            RunResult::success(String::new())
+        }
+        fn which(&self, _exe: &str) -> Option<String> {
+            None
+        }
+    }
+
+    fn action_cand(affects: Vec<std::path::PathBuf>, size: u64) -> Candidate {
+        Candidate::new(
+            Category::Docker,
+            "g",
+            "a",
+            Target::action("x", &[], None, Freed::Paths(affects)),
+            Size::Bytes(size),
+            Tier::Local,
+        )
+    }
+
+    #[test]
+    fn action_freeing_everything_reports_scan_size_without_walking() {
+        let home = TempDir::new().unwrap();
+        let a = home.path().join("a");
+        fs::create_dir_all(&a).unwrap();
+        fs::write(a.join("blob"), vec![0u8; 500]).unwrap();
+        let tree = SelectionTree::build(vec![action_cand(vec![a.clone()], 300)]);
+        let out = execute(
+            &tree,
+            &[ItemId(0)],
+            &RmRunner(vec![a]),
+            &opts(home.path()),
+            &|_| {},
+        );
+        assert_eq!(out[0].bytes_freed, 300, "before must be the scan size");
+    }
+
+    #[test]
+    fn action_partially_freeing_measures_only_what_remains() {
+        let home = TempDir::new().unwrap();
+        let (a, b) = (home.path().join("a"), home.path().join("b"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(a.join("blob"), vec![0u8; 500]).unwrap();
+        fs::write(b.join("blob"), vec![0u8; 200]).unwrap();
+        let tree = SelectionTree::build(vec![action_cand(vec![a.clone(), b], 1000)]);
+        let out = execute(
+            &tree,
+            &[ItemId(0)],
+            &RmRunner(vec![a]),
+            &opts(home.path()),
+            &|_| {},
+        );
+        assert_eq!(out[0].bytes_freed, 800);
+    }
+
+    #[test]
+    fn reported_action_frees_what_the_command_prints() {
+        let home = TempDir::new().unwrap();
+        let prune = |size| {
+            Candidate::new(
+                Category::Docker,
+                "docker",
+                "build cache",
+                Target::action("docker", &["builder", "prune", "-f"], None, Freed::Reported),
+                Size::Bytes(size),
+                Tier::Local,
+            )
+        };
+        let tree = SelectionTree::build(vec![prune(999), prune(7)]);
+        let printed = FakeRunner::new(&[]).respond(
+            "docker",
+            RunResult::success(
+                "Deleted build cache objects:\nx\nTotal reclaimed space: 2.5kB".into(),
+            ),
+        );
+        let out = execute(&tree, &[ItemId(0)], &printed, &opts(home.path()), &|_| {});
+        assert_eq!(out[0].bytes_freed, 2_500);
+        let silent = FakeRunner::new(&[]).respond("docker", RunResult::success(String::new()));
+        let out = execute(&tree, &[ItemId(1)], &silent, &opts(home.path()), &|_| {});
+        assert_eq!(
+            out[0].bytes_freed, 7,
+            "unparseable output falls back to scan size"
+        );
+    }
+
+    #[test]
+    fn covered_by_parent_is_not_quadratic() {
+        let cands: Vec<Candidate> = (0..40_000)
+            .map(|i| dir_cand(Path::new(&format!("/r/p{i}")), 1))
+            .collect();
+        let tree = SelectionTree::build(cands);
+        let items = tree.selected_items();
+        let started = std::time::Instant::now();
+        assert!(covered_by_parent(&tree, &items).is_empty());
+        assert!(started.elapsed().as_secs() < 3, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn covered_by_parent_is_component_wise() {
+        let tree = SelectionTree::build(vec![
+            dir_cand(Path::new("/r/a"), 1),
+            dir_cand(Path::new("/r/ab"), 1),
+            dir_cand(Path::new("/r/a/x"), 1),
+        ]);
+        let covered = covered_by_parent(&tree, &tree.selected_items());
+        let labels: Vec<&str> = covered
+            .iter()
+            .map(|id| tree.candidate(*id).label.as_str())
+            .collect();
+        assert_eq!(labels, vec!["/r/a/x"]);
+    }
+
+    #[test]
+    fn skipped_size_action_is_not_measured() {
+        let home = TempDir::new().unwrap();
+        let wt = home.path().join("wt");
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join("blob"), vec![0u8; 500]).unwrap();
+        let cand = Candidate::new(
+            Category::Worktrees,
+            "repo",
+            "wt",
+            Target::action(
+                "git",
+                &["worktree", "remove"],
+                None,
+                Freed::Paths(vec![wt.clone()]),
+            ),
+            Size::Skipped,
+            Tier::Local,
+        );
+        let tree = SelectionTree::build(vec![cand]);
+        let out = execute(
+            &tree,
+            &[ItemId(0)],
+            &RmRunner(vec![wt.clone()]),
+            &opts(home.path()),
+            &|_| {},
+        );
+        assert!(out[0].error.is_none());
+        assert_eq!(out[0].bytes_freed, 0, "measuring would report 500");
+        assert!(!wt.exists());
+    }
+
+    #[test]
+    fn delete_failure_is_reported_not_panicked() {
+        let home = TempDir::new().unwrap();
+        let missing = home.path().join("gone");
+        let tree = SelectionTree::build(vec![dir_cand(&missing, 1)]);
+        let out = execute(
+            &tree,
+            &tree.selected_items(),
+            &FakeRunner::new(&[]),
+            &opts(home.path()),
+            &|_| {},
+        );
+        assert!(out[0].error.is_some());
+    }
+
+    #[test]
+    fn paths_item_removes_every_path_after_nested_lock_items() {
+        let home = TempDir::new().unwrap();
+        let avd = home.path().join("a.avd");
+        fs::create_dir_all(&avd).unwrap();
+        fs::write(avd.join("x.lock"), b"").unwrap();
+        let ini = home.path().join("a.ini");
+        fs::write(&ini, b"").unwrap();
+        let lock = Candidate::new(
+            Category::Android,
+            "g",
+            "lock",
+            Target::file(avd.join("x.lock")),
+            Size::Bytes(0),
+            Tier::Local,
+        );
+        let mut emu = Candidate::new(
+            Category::Emulators,
+            "g",
+            "a",
+            Target::Paths(vec![avd.clone(), ini.clone()]),
+            Size::Unknown,
+            Tier::Global,
+        );
+        emu.size = Size::Bytes(9); // as the scan's sizing pass would
+        let mut tree = SelectionTree::build(vec![lock, emu]);
+        tree.select_tier(Tier::Global, true);
+        let items = tree.selected_items();
+        assert_eq!(items.len(), 2);
+
+        let out = execute(
+            &tree,
+            &items,
+            &FakeRunner::new(&[]),
+            &opts(home.path()),
+            &|_| {},
+        );
+
+        assert!(out.iter().all(|o| o.error.is_none()), "{out:?}");
+        assert_eq!(out.iter().map(|o| o.bytes_freed).sum::<u64>(), 9);
+        assert!(!avd.exists() && !ini.exists());
+    }
+
+    #[test]
+    fn paths_item_refuses_all_when_one_path_is_unsafe() {
+        let home = TempDir::new().unwrap();
+        let elsewhere = TempDir::new().unwrap();
+        let inside = home.path().join("a.ini");
+        fs::write(&inside, b"").unwrap();
+        let emu = Candidate::new(
+            Category::Emulators,
+            "g",
+            "a",
+            Target::Paths(vec![inside.clone(), elsewhere.path().to_path_buf()]),
+            Size::Bytes(1),
+            Tier::Local,
+        );
+        let tree = SelectionTree::build(vec![emu]);
+        let out = execute(
+            &tree,
+            &tree.selected_items(),
+            &FakeRunner::new(&[]),
+            &opts(home.path()),
+            &|_| {},
+        );
+        assert!(out[0]
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with("refused")));
+        assert!(inside.exists(), "nothing removed when any path is refused");
+        assert!(elsewhere.path().exists());
+    }
+
+    mod props {
+        use super::*;
+        use crate::engine::deletion_log::{self, log_entry, DeletionLog};
+        use proptest::prelude::*;
+        use std::collections::{BTreeSet, HashSet};
+
+        /// Random nested layout: up to 24 distinct relative dirs, depth 1–3,
+        /// over a 3-letter alphabet so nesting is common.
+        fn layout() -> impl Strategy<Value = Vec<(PathBuf, u64, bool)>> {
+            prop::collection::btree_set(prop::collection::vec(0u8..3, 1..4), 1..24).prop_flat_map(
+                |set: BTreeSet<Vec<u8>>| {
+                    let rels: Vec<PathBuf> = set
+                        .into_iter()
+                        .map(|v| v.iter().map(|c| ["a", "b", "c"][*c as usize]).collect())
+                        .collect();
+                    let n = rels.len();
+                    (
+                        Just(rels),
+                        prop::collection::vec(0u64..300, n),
+                        prop::collection::vec(any::<bool>(), n),
+                    )
+                        .prop_map(|(r, s, p)| {
+                            r.into_iter()
+                                .zip(s)
+                                .zip(p)
+                                .map(|((r, s), p)| (r, s, p))
+                                .collect()
+                        })
+                },
+            )
+        }
+
+        fn materialise(home: &Path, spec: &[(PathBuf, u64, bool)]) -> (SelectionTree, Vec<ItemId>) {
+            let mut cands = Vec::new();
+            for (rel, size, _) in spec {
+                let d = home.join(rel);
+                fs::create_dir_all(&d).unwrap();
+                fs::write(d.join("f"), vec![0u8; *size as usize]).unwrap();
+                cands.push(dir_cand(&d, *size));
+            }
+            let tree = SelectionTree::build(cands);
+            let items = spec
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.2)
+                .map(|(i, _)| ItemId(i))
+                .collect();
+            (tree, items)
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(48))]
+
+            /// A real run removes exactly the selected paths (and what is
+            /// under them), leaves every other path alone, reports one
+            /// outcome per item, never claims more than was scanned, and
+            /// logs one record per outcome.
+            #[test]
+            fn deletes_exactly_the_selection(spec in layout()) {
+                let home = TempDir::new().unwrap();
+                let (tree, items) = materialise(home.path(), &spec);
+                let covered: HashSet<ItemId> = covered_by_parent(&tree, &items).into_iter().collect();
+                let logdir = TempDir::new().unwrap();
+                let log = DeletionLog::open(logdir.path(), "purge");
+                let out = execute(&tree, &items, &FakeRunner::new(&[]), &opts(home.path()), &|o| {
+                    log.record(&log_entry(&tree, o, &covered));
+                });
+                prop_assert!(log.finish().is_none());
+
+                prop_assert_eq!(out.len(), items.len());
+                prop_assert!(out.iter().all(|o| o.error.is_none()), "{:?}", out);
+                let selected: Vec<PathBuf> = items.iter().map(|i| home.path().join(&spec[i.0].0)).collect();
+                for (rel, _, _) in &spec {
+                    let p = home.path().join(rel);
+                    let under_selected = selected.iter().any(|s| p.starts_with(s));
+                    prop_assert_eq!(p.exists(), !under_selected, "{}", p.display());
+                }
+                let freed: u64 = out.iter().map(|o| o.bytes_freed).sum();
+                let scanned: u64 = items.iter().map(|i| spec[i.0].1).sum();
+                prop_assert!(freed <= scanned);
+                for o in &out {
+                    if covered.contains(&o.item) {
+                        prop_assert_eq!(o.bytes_freed, 0);
+                    }
+                }
+                let run = deletion_log::last_run(logdir.path()).unwrap();
+                prop_assert_eq!(run.len(), out.len() + 2);
+                let covered_logged = run.iter().filter(|v| v["status"] == "covered").count();
+                prop_assert_eq!(covered_logged, covered.len());
+            }
+
+            /// Dry run touches nothing yet reports the scan size for every
+            /// outermost item.
+            #[test]
+            fn dry_run_touches_nothing(spec in layout()) {
+                let home = TempDir::new().unwrap();
+                let (tree, items) = materialise(home.path(), &spec);
+                let mut o = opts(home.path());
+                o.dry_run = true;
+                let out = execute(&tree, &items, &FakeRunner::new(&[]), &o, &|_| {});
+                prop_assert_eq!(out.len(), items.len());
+                for (rel, _, _) in &spec {
+                    prop_assert!(home.path().join(rel).exists());
+                }
+                let covered: HashSet<ItemId> = covered_by_parent(&tree, &items).into_iter().collect();
+                for o in &out {
+                    let want = if covered.contains(&o.item) { 0 } else { spec[o.item.0].1 };
+                    prop_assert_eq!(o.bytes_freed, want);
+                }
+            }
+        }
+    }
+}

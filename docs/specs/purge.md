@@ -10,7 +10,7 @@
 - **Why**: Deleting `target/` or `node_modules/` in place leaves a half-deleted directory window where a concurrent compiler or watcher sees corrupt partial artifacts, and a crash mid-unlink otherwise leaves unnamed partial folders behind.
 - **Who**: `dev purge` and `dev agent clean` directory removals and startup trash sweeps.
 - **When**: 2026-12-19, recorded.
-- **Where**: `src/trash.rs` (`remove_dir`, `sweep`, `lock`), `src/commands/purge/executor.rs` (`execute`, `remove`).
+- **Where**: `src/engine/trash.rs` (`remove_dir`, `sweep`, `lock`), `src/engine/executor.rs` (`execute`, `remove`).
 - **How**: `remove_dir` verifies `device_of(parent) == device_of(path)`, appends `<pid>\t<trash_path>` to `trash.journal`, atomically renames, unlinks, and drops the journal row; `sweep` cleans entries whose PID is no longer alive.
 - **How much**: O(1) atomic rename before parallel unlink; `clean.lock` serializes concurrent delete runs.
 
@@ -20,7 +20,7 @@
 - **Why**: A symlinked ancestor directory inside a project or cache could otherwise redirect deletion outside allowed roots, and candidates under read-only package managers (such as Homebrew Caskroom) would fail mid-delete if listed at scan time.
 - **Who**: Scan-time candidate filtering (`run_all`), `executor::execute`, and `agent::clean::recheck`.
 - **When**: 2026-11-10, recorded.
-- **Where**: `src/commands/purge/safety.rs` (`assert_deletable`, `is_jetbrains_app_bundle`), `src/commands/purge/scan/mod.rs` (`run_all`).
+- **Where**: `src/engine/safety.rs` (`assert_deletable`, `is_jetbrains_app_bundle`), `src/engine/scan/mod.rs` (`run_all`).
 - **How**: `assert_deletable` canonicalizes `path.parent()` without following a leaf symlink, checks root containment, and `is_jetbrains_app_bundle` requires `Contents/Info.plist` containing `<string>com.jetbrains.`.
 - **How much**: Checked twice (at scan post-filter and immediately before unlink).
 
@@ -30,7 +30,7 @@
 - **Why**: Content-addressable stores (`pnpm`, Cargo, Gradle, Xcode) link files heavily so naive `stat` summing over-reports space by multiples, mounted volumes under a directory do not free space on the parent disk, and thread-pool scheduling on tiny folders costs more than sequential iteration.
 - **Who**: Parallel candidate sizing and freed-byte measurement.
 - **When**: 2026-11-10, recorded.
-- **Where**: `src/fs_size.rs` (`dir_size`, `SizeMode`).
+- **Where**: `src/engine/fs_size.rs` (`dir_size`, `SizeMode`).
 - **How**: `Walk` records `(meta.dev(), meta.ino())` in a `Mutex<HashSet<(u64, u64)>>` whenever `meta.nlink() > 1`, skips directories whose `device(&meta) != self.dev`, and branches on `PARALLEL_THRESHOLD` (32).
 - **How much**: 32-entry threshold; exact block-aligned `blocks * 512` disk bytes on Unix.
 
@@ -40,7 +40,7 @@
 - **Why**: `$HOME` often contains a stray `package.json` or `Gemfile` that previously caused `dev purge ~` to stop at `$HOME` and miss `~/projects/*`, Flutter platform subdirs are part of the parent Flutter app rather than standalone projects, and mobile repos frequently keep a root Fastlane `Gemfile` that must not shadow `app/build.gradle.kts` or `*.xcodeproj`.
 - **Who**: Project discovery for `Projects`, `Extras`, `Worktrees`, `Apps`, and `PackageCaches` scanners.
 - **When**: 2026-12-10, recorded.
-- **Where**: `src/app_detector.rs` (`AppDetector`, `classify_dir`), `src/commands/purge/mod.rs` (`collect_projects`, `scan_roots`).
+- **Where**: `src/engine/app_detector.rs` (`AppDetector`, `classify_dir`), `src/engine/purge_service.rs` (`collect_projects`, `scan_roots`).
 - **How**: `discover_recursive` bounded by `MAX_DISCOVERY_DEPTH` (6) checks children first when `is_scan_root`, enters `.worktree*`, `.claude/worktree*`, and `.agents/wt`, and `classify_dir` evaluates anchor precedence 1..11 reading at most `SCAN_BYTES` (64 KiB) for FastAPI detection.
 - **How much**: Max depth 6; 64 KiB file-head read bound.
 
@@ -50,7 +50,7 @@
 - **Why**: Unbracketed `pgrep -f` matches a sibling scanner's own concurrent `pgrep` argv; running `go env` inside a repo with `go.mod` can trigger an unintended `GOTOOLCHAIN` download; `plutil -convert json` fails on `NSDate` `lastBootedAt` fields in booted simulators; and listing `~/Library/Containers` triggers macOS TCC privacy prompts and risks touching personal apps.
 - **Who**: `scan::process_running`, `PackageCachesScanner`, `EmulatorsScanner`, `AppsScanner`, `AgentsScanner`, `XcodeScanner`, `AndroidSdkScanner`, `JetbrainsScanner`, `DockerScanner`, `TempScanner`, `WorktreesScanner`.
 - **When**: 2026-12-29, recorded.
-- **Where**: `src/commands/purge/scan/mod.rs` (`process_running`), `src/commands/purge/scan/package_caches.rs` (`PackageCachesScanner`), `src/commands/purge/scan/emulators.rs` (`EmulatorsScanner`), `src/commands/purge/scan/apps.rs` (`AppsScanner`), `src/commands/purge/scan/agents.rs` (`AgentsScanner`).
+- **Where**: `src/engine/scan_types.rs` (`process_running`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`), `src/engine/scan/emulators.rs` (`EmulatorsScanner`), `src/engine/scan/apps.rs` (`AppsScanner`), `src/engine/scan/agents.rs` (`AgentsScanner`).
 - **How**: `process_running` defaults to busy when `pgrep` is absent; `AgentsScanner` allowlists child caches while guarding transcripts by live session UUIDs and `tmp_age`; `executor` runs parallel path wipes before sequential actions so nested AVD lock files vanish before whole-AVD `Target::Paths` removal.
 - **How much**: 12 categories scanned in parallel; 5 MB rotation cap on `purge.log` (`DeletionLog`).
 
@@ -60,6 +60,6 @@
 - **Why**: Per-row `subtotal`/`check` walks degrade TUI rendering and dry-run formatting to `O(n^2)` on 10,000+ candidates, whereas child `NodeId`s always exceed their parent `NodeId`.
 - **Who**: Interactive TUI (`tree_select`), non-interactive `text_ui`, `preview`, and `executor::covered_by_parent`.
 - **When**: 2026-12-19, recorded.
-- **Where**: `src/commands/purge/tree.rs` (`SelectionTree`), `src/commands/purge/candidate.rs` (`outermost`, `dedupe_covered`), `src/tui/tree_select.rs` (`App`).
+- **Where**: `src/engine/tree.rs` (`SelectionTree`), `src/engine/candidate.rs` (`outermost`, `dedupe_covered`), `src/engine/tree_ui.rs` (`App`).
 - **How**: `node_totals` iterates `(0..nodes.len()).rev()` accumulating each node into `nodes[i].parent`, and `App` eases header byte counters over an 180 ms cubic ease-out `Tween` (`Duration::ZERO` in tests).
 - **How much**: 10,000 candidates build, total, and render a 140x50 frame well under 400 ms release / 4 s debug budget.

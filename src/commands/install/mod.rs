@@ -1,21 +1,17 @@
-//! `dev install` — opt-in agent integration: session hooks + a tiny
-//! instructions block. Idempotent, repairs a moved binary path, reversible.
-
-pub mod edit;
-
-/// Changed lines shown per file in `--dry-run`.
 const DIFF_LINES: usize = 25;
 
 use std::path::{Path, PathBuf};
 
-use clap::{Args, ValueEnum};
 use serde_json::json;
 
-use crate::commands::agent::guide;
-use crate::commands::purge::candidate::display_path;
-use crate::output::{self, Doc};
+use crate::engine::candidate::display_path;
+use crate::engine::config;
+use crate::engine::guide;
+use crate::engine::install_edit as edit;
+use crate::engine::install_service;
+use crate::engine::output::{self, Doc};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Agent {
     Claude,
     Codex,
@@ -75,22 +71,11 @@ impl Agent {
     }
 }
 
-#[derive(Args, Debug)]
-#[command(
-    after_help = "Examples:\n  dev install                                   # pick agents interactively\n  dev install --agent claude,codex,opencode --yes\n  dev install --agent claude --dry-run\n  dev install --uninstall --agent claude,codex,opencode --yes"
-)]
+#[derive(Debug, Clone, Default)]
 pub struct InstallArgs {
-    /// Agents to set up (comma separated). Required without a terminal.
-    #[arg(long, value_enum, value_delimiter = ',')]
     pub agent: Vec<Agent>,
-    /// Apply without asking
-    #[arg(short = 'y', long)]
     pub yes: bool,
-    /// Show what would change, write nothing
-    #[arg(short = 'n', long)]
     pub dry_run: bool,
-    /// Remove dev's hooks, plugin and instructions block
-    #[arg(long)]
     pub uninstall: bool,
 }
 
@@ -114,8 +99,8 @@ impl Change {
 }
 
 pub fn run(a: &InstallArgs) -> i32 {
-    let home = dirs::home_dir().unwrap_or_default();
-    let interactive = crate::sys::stdin_is_tty() && crate::tui::stdout_is_tty();
+    let home = install_service::home_dir();
+    let interactive = install_service::is_interactive_terminal();
     let agents: Vec<Agent> = if !a.agent.is_empty() {
         a.agent.clone()
     } else if interactive {
@@ -126,7 +111,7 @@ pub fn run(a: &InstallArgs) -> i32 {
         } else {
             "set up dev for"
         };
-        match crate::tui::prompt::multi_select(
+        match install_service::select_agents_interactively(
             &format!("Which agents should I {verb}? (space toggles, enter confirms)"),
             &items,
             &defaults,
@@ -240,16 +225,18 @@ pub fn run(a: &InstallArgs) -> i32 {
                 output::EXIT_USAGE,
             );
         }
-        for c in &changes {
-            eprintln!("\n{} ({})", display_path(&c.file, &home), c.action());
-            for l in edit::short_diff(
-                c.before.as_deref().unwrap_or(""),
-                c.after.as_deref().unwrap_or(""),
-            ) {
-                eprintln!("  {l}");
-            }
-        }
-        if !crate::tui::prompt::confirm("Apply these changes?") {
+        let preview_items: Vec<(String, &'static str, Option<String>, Option<String>)> = changes
+            .iter()
+            .map(|c| {
+                (
+                    c.file.display().to_string(),
+                    c.action(),
+                    c.before.clone(),
+                    c.after.clone(),
+                )
+            })
+            .collect();
+        if !install_service::confirm_changes_interactively(&preview_items, &home) {
             Doc::new()
                 .set("install", "cancelled, nothing changed")
                 .print();
@@ -278,37 +265,12 @@ fn names(agents: &[Agent]) -> String {
         .join(",")
 }
 
-/// `dev` when PATH resolves to this binary, else its absolute path.
 pub fn hook_exe() -> String {
-    let me = std::env::current_exe()
-        .ok()
-        .and_then(|p| std::fs::canonicalize(p).ok());
-    let on_path = std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|d| d.join("dev"))
-            .find(|p| p.is_file())
-            .and_then(|p| std::fs::canonicalize(p).ok())
-    });
-    match (me, on_path) {
-        (Some(me), Some(found)) if me == found => "dev".to_string(),
-        (Some(me), _) => {
-            let s = me.display().to_string();
-            if s.contains(' ') {
-                format!("'{s}'")
-            } else {
-                s
-            }
-        }
-        (None, _) => "dev".to_string(),
-    }
+    install_service::hook_exe()
 }
 
 fn read(path: &Path) -> Result<Option<String>, String> {
-    match std::fs::read_to_string(path) {
-        Ok(t) => Ok(Some(t)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
-    }
+    install_service::read_optional_file(path)
 }
 
 /// Changes for one agent (computed, not written) plus notes for the user.
@@ -408,7 +370,7 @@ pub fn plan_agent(
                 // wrote into a fresh file.
                 let cfg = home.join(".codex/config.toml");
                 let before = read(&cfg)?;
-                let ours = crate::config::ensure_toml_bool("", "features", "hooks")
+                let ours = config::ensure_toml_bool("", "features", "hooks")
                     .ok()
                     .flatten()
                     .unwrap_or_default();
@@ -424,12 +386,9 @@ pub fn plan_agent(
             if !uninstall {
                 let cfg = home.join(".codex/config.toml");
                 let before = read(&cfg)?;
-                if let Some(after) = crate::config::ensure_toml_bool(
-                    before.as_deref().unwrap_or(""),
-                    "features",
-                    "hooks",
-                )
-                .map_err(|e| format!("{}: {e}", cfg.display()))?
+                if let Some(after) =
+                    config::ensure_toml_bool(before.as_deref().unwrap_or(""), "features", "hooks")
+                        .map_err(|e| format!("{}: {e}", cfg.display()))?
                 {
                     changes.push(Change {
                         agent,
@@ -473,24 +432,8 @@ pub fn plan_agent(
     Ok((changes, notes))
 }
 
-/// Write through symlinks (dotfile setups): resolve, then atomic replace.
 fn apply(c: &Change) -> Result<(), String> {
-    let target = std::fs::canonicalize(&c.file).unwrap_or_else(|_| c.file.clone());
-    match &c.after {
-        None => std::fs::remove_file(&target)
-            .map_err(|e| format!("cannot delete {}: {e}", target.display())),
-        Some(text) => {
-            if let Some(dir) = target.parent() {
-                std::fs::create_dir_all(dir)
-                    .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-            }
-            let tmp = target.with_extension("dev-tmp");
-            std::fs::write(&tmp, text)
-                .map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-            std::fs::rename(&tmp, &target)
-                .map_err(|e| format!("cannot write {}: {e}", target.display()))
-        }
-    }
+    install_service::apply_file_change(&c.file, c.after.as_deref())
 }
 
 #[cfg(test)]

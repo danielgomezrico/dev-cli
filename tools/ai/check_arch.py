@@ -135,17 +135,43 @@ def _resolve_crate_segments(segs: list[str], mod_index: dict[tuple[str, ...], st
     return None
 
 
-def _resolve_path_from(rel: str, segs: list[str], mod_index: dict[tuple[str, ...], str]) -> str | None:
+INLINE_MOD_RE = re.compile(r"\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")
+
+
+def _inline_mod_spans(stripped: str) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    n = len(stripped)
+    for m in INLINE_MOD_RE.finditer(stripped):
+        open_idx = m.end() - 1
+        depth = 1
+        i = open_idx + 1
+        while i < n and depth > 0:
+            if stripped[i] == "{":
+                depth += 1
+            elif stripped[i] == "}":
+                depth -= 1
+            i += 1
+        spans.append((open_idx, i, m[1]))
+    return spans
+
+
+def _resolve_path_from(
+    rel: str,
+    segs: list[str],
+    mod_index: dict[tuple[str, ...], str],
+    extra_mods: list[str] | None = None,
+) -> str | None:
     if not segs:
         return None
-    cur_mod = _module_path_of_file(rel)
+    cur_mod = _module_path_of_file(rel) + (extra_mods or [])
     if segs[0] == "crate":
         target = _resolve_crate_segments(segs[1:], mod_index)
         if target:
             return target
         return "src/lib.rs" if (tuple(),) and () in mod_index else mod_index.get((), None)
     if segs[0] == "self":
-        return _resolve_crate_segments(cur_mod + segs[1:], mod_index)
+        target = _resolve_crate_segments(cur_mod + segs[1:], mod_index)
+        return target or mod_index.get(tuple(_module_path_of_file(rel)))
     if segs[0] == "super":
         up = list(cur_mod)
         idx = 0
@@ -191,27 +217,36 @@ def _collect_edges(root: Path, all_src: list[str]) -> list[tuple[str, str, int]]
 
         aliases: dict[str, list[str]] = {}
         cur_mod = _module_path_of_file(rel)
+        inline_spans = _inline_mod_spans(stripped)
+
+        def extra_at(pos: int) -> list[str]:
+            return [name for s, e, name in inline_spans if s < pos < e]
+
         for m in MOD_DECL_RE.finditer(stripped):
             child = m[1]
             ln = line_at(m.start())
-            target = mod_index.get(tuple(cur_mod + [child]))
+            target = mod_index.get(tuple(cur_mod + extra_at(m.start()) + [child]))
             if target and target != rel:
                 edges.append((rel, target, ln))
                 aliases[child] = ["self", child]
         for m in USE_STMT_RE.finditer(stripped):
             ln = line_at(m.start())
             raw_expr = m[1]
+            extra = extra_at(m.start())
             for alias_m in re.finditer(r"([A-Za-z0-9_:]+)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)", raw_expr):
                 src_segs = [s.strip() for s in alias_m[1].split("::") if s.strip()]
                 if src_segs and src_segs[0] in ("crate", "super", "self"):
                     aliases[alias_m[2]] = src_segs
             for segs in _expand_use_tree(raw_expr):
-                target = _resolve_path_from(rel, segs, mod_index)
+                target = _resolve_path_from(rel, segs, mod_index, extra)
                 if target and target != rel:
                     edges.append((rel, target, ln))
 
         for m in INLINE_PATH_RE.finditer(stripped):
+            if re.match(r"\s*::\s*\{", stripped[m.end() :]):
+                continue
             ln = line_at(m.start())
+            extra = extra_at(m.start())
             head = m[1]
             rest = [s.strip() for s in m[2].split("::") if s.strip()]
             if head in ("crate", "super", "self"):
@@ -220,7 +255,7 @@ def _collect_edges(root: Path, all_src: list[str]) -> list[tuple[str, str, int]]
                 segs = [*aliases[head], *rest]
             else:
                 continue
-            target = _resolve_path_from(rel, segs, mod_index)
+            target = _resolve_path_from(rel, segs, mod_index, extra)
             if target and target != rel:
                 edges.append((rel, target, ln))
     return edges

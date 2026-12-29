@@ -1,0 +1,71 @@
+pub mod logger;
+
+pub mod wrappers {
+    pub mod analytics;
+    pub mod cli;
+    pub mod cli_types;
+    pub mod clock;
+    pub mod di;
+    pub mod env;
+    pub mod fs;
+    pub mod json;
+    pub mod monitoring;
+    pub mod parallel;
+    pub mod process;
+    pub mod progress;
+    pub mod prompt;
+    pub mod stdio;
+    pub mod style;
+    pub mod sys;
+    pub mod test_support;
+    pub mod toml;
+    pub mod toon;
+    pub mod tui;
+}
+
+pub mod engine {
+    pub mod activity;
+    pub mod agent_service;
+    pub mod app_detector;
+    pub mod candidate;
+    pub mod classify;
+    pub mod config;
+    pub mod deletion_log;
+    pub mod disk;
+    pub mod executor;
+    pub mod fs_size;
+    pub mod guide;
+    pub mod install_edit;
+    pub mod install_service;
+    pub mod models;
+    #[cfg(test)]
+    pub mod mothers;
+    pub mod output;
+    #[cfg(test)]
+    pub mod perf_tests;
+    pub mod plan_cache;
+    pub mod preview;
+    pub mod purge_service;
+    pub mod report;
+    pub mod router;
+    pub mod safety;
+    pub mod scan;
+    pub mod scan_types;
+    pub mod sessions;
+    pub mod text_ui;
+    pub mod trash;
+    pub mod tree;
+    pub mod tree_ui;
+    pub mod worktree_inspect;
+}
+
+pub mod commands {
+    pub mod agent;
+    pub mod config;
+    pub mod install;
+    pub mod purge;
+}
+
+pub mod wiring {
+    pub mod container;
+}

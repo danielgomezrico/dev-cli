@@ -10,7 +10,7 @@
 - **Why**: A missing, permission-restricted, or timed-out `lsof` returning empty output would otherwise make active working directories appear idle, and an unbounded mtime walk on huge trees either stalls the CLI or misses fresh files if truncated optimistically.
 - **Who**: `Activity::capture`, `Activity::refresh_procs`, `Activity::in_use`, and `Activity::any_build`.
 - **When**: 2026-12-19, recorded.
-- **Where**: `src/activity/mod.rs` (`Activity`, `snapshot_procs`, `recently_written`).
+- **Where**: `src/engine/activity.rs` (`Activity`, `snapshot_procs`, `recently_written`).
 - **How**: `snapshot_procs` runs `lsof -n -P -w +c 0 -Fpcfn` with a 15 s timeout and checks `procs.iter().any(|p| p.pid == self_pid)`; `recently_written` checks 2 directory levels against `RECENT_WRITE` (10 min) and returns a blocking reason when `budget == 0`.
 - **How much**: 15 s `lsof` timeout, 5 s `ps` timeout, 50,000 stat budget, 10 min recency window.
 
@@ -20,7 +20,7 @@
 - **Why**: Editors keep `dart language-server`, `node ... gitnexus`, `tsserver`, `pyright`, and `jdtls` alive all day with `cwd` set to the project root, which previously blocked `dev agent clean` on idle projects permanently while real builds (`dart run build_runner`, `cargo build`) still write files and carry distinct args.
 - **Who**: `Activity::build_running` and `Activity::any_build`.
 - **When**: 2026-12-29, recorded.
-- **Where**: `src/activity/mod.rs` (`is_non_build_daemon`, `WRITERS`).
+- **Where**: `src/engine/activity.rs` (`is_non_build_daemon`, `WRITERS`).
 - **How**: `Activity::capture` joins `lsof` PIDs with `ps -axo pid=,ppid=,args=` command lines and filters `is_non_build_daemon(&p.comm, &p.args)` before matching `WRITERS`.
 - **How much**: Covers 6 runtime families; 0 impact on `lsof` open-file or 10-minute recent-write guards.
 
@@ -30,7 +30,7 @@
 - **Why**: Plain `git status` takes optional index locks that update `.git/worktrees/<name>/index` mtime—making every inspected worktree look freshly active for the next 24 hours—and removing a worktree containing `.env`, nested git clones, submodules, or unreferenced detached commits causes permanent data loss.
 - **Who**: `WorktreesScanner` and `agent::clean::recheck` / `remove_worktree`.
 - **When**: 2026-12-19, recorded.
-- **Where**: `src/activity/worktree.rs` (`inspect`, `verify_linked`, `recently_active`, `only_artifacts`).
+- **Where**: `src/engine/worktree_inspect.rs` (`inspect`, `verify_linked`, `recently_active`, `only_artifacts`).
 - **How**: `inspect` checks `recently_active` and `<gitdir>/locked` first, runs `git --no-optional-locks status --porcelain=v1 --ignored=matching`, verifies ignored directories with `holds_repo` (20,000 entry cap), checks `symbolic-ref` / `rev-list --count HEAD --not --branches --remotes`, and checks `git stash list --format=%gs`.
 - **How much**: Default 24 h `worktree.active_hours` guard; 20,000 entry cap on nested-repo walk.
 
@@ -40,6 +40,6 @@
 - **Why**: Agent session schemas change without notice; trusting a missing or malformed field as proof of inactivity could delete an active session's transcript or worktree.
 - **Who**: `Activity::capture` and `AgentsScanner`.
 - **When**: 2026-12-19, recorded.
-- **Where**: `src/activity/sessions.rs` (`live`, `claude_live`, `recent_transcripts`).
+- **Where**: `src/engine/sessions.rs` (`live`, `claude_live`, `recent_transcripts`).
 - **How**: `claude_live` checks `pid_alive(pid)` and defaults unreadable `startedAt` to `UNIX_EPOCH` and missing `sessionId` to `unnamed_live = true`.
 - **How much**: 2 h transcript recency window; 1 MiB tail read per transcript; 20,000 file walk cap.

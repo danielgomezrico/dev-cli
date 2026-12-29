@@ -65,7 +65,7 @@
       ],
       "breaks": [],
       "unaffected": {},
-      "done": false
+      "done": true
     },
     {
       "id": "break-cycles-and-extract-engine",
@@ -86,7 +86,9 @@
         ]
       },
       "files": [
-        "src/*"
+        "src/*",
+        "docs/*",
+        "tools/ai/*"
       ],
       "moves": {
         "src/models.rs": "src/engine/models.rs",
@@ -177,7 +179,7 @@
       ],
       "breaks": [],
       "unaffected": {},
-      "done": false
+      "done": true
     },
     {
       "id": "pilot-config-and-install-slices",

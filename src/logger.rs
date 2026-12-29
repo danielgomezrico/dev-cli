@@ -1,148 +1,207 @@
-use colored::Colorize;
-use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
-use std::time::Duration;
+use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
-/// Spinner frames; the last entry is drawn once the indicator finishes.
-const TICKS: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "✓"];
+static DEBUG_ENABLED: AtomicBool = AtomicBool::new(false);
 
-pub struct Logger;
+pub trait LogSink: Send + Sync {
+    fn write(&self, level: &'static str, line: &str);
+}
 
-impl Logger {
-    pub fn new() -> Self {
-        Self
-    }
+struct StderrSink;
 
-    pub fn info(&self, msg: &str) {
-        println!("{}", msg);
-    }
-
-    pub fn err(&self, msg: &str) {
-        eprintln!("{}", msg.red());
-    }
-
-    pub fn warn(&self, msg: &str) {
-        println!("{}", msg.yellow());
-    }
-
-    pub fn success(&self, msg: &str) {
-        println!("{}", msg.green());
-    }
-
-    pub fn detail(&self, msg: &str) {
-        println!("{}", msg.dimmed());
-    }
-
-    /// Indeterminate spinner with a message. Caller finishes it.
-    pub fn progress(&self, msg: &str) -> Progress {
-        let pb = ProgressBar::new_spinner();
-        pb.set_style(
-            ProgressStyle::with_template("{spinner:.cyan} {msg}")
-                .unwrap()
-                .tick_strings(TICKS),
-        );
-        pb.set_message(msg.to_string());
-        pb.enable_steady_tick(Duration::from_millis(80));
-        Progress(pb)
-    }
-
-    /// Determinate `pos/len` bar with a message. Caller finishes it.
-    pub fn progress_bar(&self, total: u64, msg: &str) -> Progress {
-        let pb = ProgressBar::new(total);
-        pb.set_style(
-            ProgressStyle::with_template("{spinner:.cyan} [{bar:24.cyan/blue}] {pos}/{len} {msg}")
-                .unwrap()
-                .progress_chars("█▓░")
-                .tick_strings(TICKS),
-        );
-        pb.set_message(msg.to_string());
-        pb.enable_steady_tick(Duration::from_millis(80));
-        Progress(pb)
-    }
-
-    /// Several live indicators stacked on screen. Caller clears it.
-    pub fn progress_group(&self) -> ProgressGroup {
-        ProgressGroup(MultiProgress::new())
+impl LogSink for StderrSink {
+    fn write(&self, level: &'static str, line: &str) {
+        if level == "ERROR" || level == "WARN" || level == "DEBUG" {
+            eprintln!("[{level}] {line}");
+        }
     }
 }
 
-/// Stack of indicators, one line each, redrawn together.
-pub struct ProgressGroup(MultiProgress);
+fn sink_slot() -> &'static Mutex<Arc<dyn LogSink>> {
+    static SINK: OnceLock<Mutex<Arc<dyn LogSink>>> = OnceLock::new();
+    SINK.get_or_init(|| Mutex::new(Arc::new(StderrSink)))
+}
 
-impl ProgressGroup {
-    /// Spinner line `⠋ prefix   message`; message truncates to the terminal.
-    pub fn spinner(&self, prefix: &str, msg: &str) -> Progress {
-        let pb = self.0.add(ProgressBar::new_spinner());
-        pb.set_style(
-            ProgressStyle::with_template("{spinner:.cyan} {prefix:<15.bold} {wide_msg}")
-                .unwrap()
-                .tick_strings(TICKS),
-        );
-        pb.set_prefix(prefix.to_string());
-        pb.set_message(msg.to_string());
-        pb.enable_steady_tick(Duration::from_millis(80));
-        Progress(pb)
+pub trait LogInput {
+    fn into_cow(self) -> Cow<'static, str>;
+}
+
+impl LogInput for &'static str {
+    fn into_cow(self) -> Cow<'static, str> {
+        Cow::Borrowed(self)
+    }
+}
+
+impl LogInput for String {
+    fn into_cow(self) -> Cow<'static, str> {
+        Cow::Owned(self)
+    }
+}
+
+impl LogInput for &String {
+    fn into_cow(self) -> Cow<'static, str> {
+        Cow::Owned(self.clone())
+    }
+}
+
+impl<F> LogInput for F
+where
+    F: FnOnce() -> String,
+{
+    fn into_cow(self) -> Cow<'static, str> {
+        Cow::Owned(self())
+    }
+}
+
+pub fn set_debug(enabled: bool) {
+    DEBUG_ENABLED.store(enabled, Ordering::Relaxed);
+}
+
+pub fn debug_enabled() -> bool {
+    DEBUG_ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn set_sink(sink: Arc<dyn LogSink>) {
+    if let Ok(mut guard) = sink_slot().lock() {
+        *guard = sink;
+    }
+}
+
+pub fn reset_sink() {
+    set_sink(Arc::new(StderrSink));
+}
+
+pub fn scrub_secrets(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for (idx, token) in raw.split_whitespace().enumerate() {
+        if idx > 0 {
+            out.push(' ');
+        }
+        if token.starts_with("op://") {
+            out.push_str("op://[REDACTED]");
+        } else if let Some((k, _)) = token.split_once('=') {
+            let upper = k.to_ascii_uppercase();
+            if upper.contains("KEY")
+                || upper.contains("TOKEN")
+                || upper.contains("SECRET")
+                || upper.contains("PASSWORD")
+            {
+                out.push_str(k);
+                out.push_str("=[REDACTED]");
+            } else {
+                out.push_str(token);
+            }
+        } else {
+            out.push_str(token);
+        }
+    }
+    out
+}
+
+fn emit(level: &'static str, text: &str) {
+    let clean = scrub_secrets(text);
+    let current = sink_slot().lock().ok().map(|g| Arc::clone(&g));
+    if let Some(sink) = current {
+        sink.write(level, &clean);
+    }
+}
+
+pub fn d(msg: impl LogInput) {
+    if !DEBUG_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    let cow = msg.into_cow();
+    emit("DEBUG", &cow);
+}
+
+pub fn w(msg: impl LogInput) {
+    let cow = msg.into_cow();
+    emit("WARN", &cow);
+}
+
+pub fn e(msg: impl LogInput) {
+    let cow = msg.into_cow();
+    emit("ERROR", &cow);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    struct CaptureSink {
+        lines: Mutex<Vec<(String, String)>>,
     }
 
-    /// Determinate bar line below the spinners.
-    pub fn bar(&self, total: u64, msg: &str) -> Progress {
-        let pb = self.0.add(ProgressBar::new(total));
-        pb.set_style(
-            ProgressStyle::with_template(
-                "{spinner:.cyan} [{bar:24.cyan/blue}] {pos}/{len} {wide_msg}",
+    impl CaptureSink {
+        fn new() -> Self {
+            Self {
+                lines: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn snapshot(&self) -> Vec<(String, String)> {
+            self.lines.lock().unwrap().clone()
+        }
+    }
+
+    impl LogSink for CaptureSink {
+        fn write(&self, level: &'static str, line: &str) {
+            self.lines
+                .lock()
+                .unwrap()
+                .push((level.to_string(), line.to_string()));
+        }
+    }
+
+    fn subject() -> Arc<CaptureSink> {
+        Arc::new(CaptureSink::new())
+    }
+
+    #[test]
+    fn line_reaches_fake_sink_and_scrubs_secrets_while_debug_off_is_zero_cost() {
+        static SERIAL: Mutex<()> = Mutex::new(());
+        let _guard = SERIAL.lock().unwrap();
+        let fake = subject();
+        set_sink(fake.clone());
+        set_debug(false);
+
+        let evaluated = AtomicUsize::new(0);
+        d(|| {
+            evaluated.fetch_add(1, Ordering::SeqCst);
+            "expensive debug payload".to_string()
+        });
+        assert_eq!(evaluated.load(Ordering::SeqCst), 0);
+
+        w("API_TOKEN=xyz987 op://proj-cli-dev/dev-config/item");
+        e(String::from("disk failure"));
+
+        set_debug(true);
+        d(|| {
+            evaluated.fetch_add(1, Ordering::SeqCst);
+            "debug active".to_string()
+        });
+        set_debug(false);
+        reset_sink();
+
+        assert_eq!(evaluated.load(Ordering::SeqCst), 1);
+        let captured = fake.snapshot();
+        assert_eq!(captured.len(), 3);
+        assert_eq!(
+            captured[0],
+            (
+                "WARN".to_string(),
+                "API_TOKEN=[REDACTED] op://[REDACTED]".to_string()
             )
-            .unwrap()
-            .progress_chars("█▓░")
-            .tick_strings(TICKS),
         );
-        pb.set_message(msg.to_string());
-        pb.enable_steady_tick(Duration::from_millis(80));
-        Progress(pb)
-    }
-
-    /// Remove every line from the screen.
-    pub fn clear(&self) {
-        let _ = self.0.clear();
-    }
-}
-
-impl Default for Logger {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Live progress indicator (spinner or bar). Wraps the terminal library so
-/// callers never touch it directly. Safe to share across threads.
-#[derive(Clone)]
-pub struct Progress(ProgressBar);
-
-impl Progress {
-    pub fn set_message(&self, msg: String) {
-        self.0.set_message(msg);
-    }
-
-    pub fn set_position(&self, pos: u64) {
-        self.0.set_position(pos);
-    }
-
-    pub fn set_length(&self, len: u64) {
-        self.0.set_length(len);
-    }
-
-    pub fn inc(&self, delta: u64) {
-        self.0.inc(delta);
-    }
-
-    /// Run `f` with the indicator hidden so printed lines are not eaten.
-    pub fn suspend<R>(&self, f: impl FnOnce() -> R) -> R {
-        self.0.suspend(f)
-    }
-
-    pub fn finish_and_clear(&self) {
-        self.0.finish_and_clear();
-    }
-
-    pub fn finish_with_message(&self, msg: String) {
-        self.0.finish_with_message(msg);
+        assert_eq!(
+            captured[1],
+            ("ERROR".to_string(), "disk failure".to_string())
+        );
+        assert_eq!(
+            captured[2],
+            ("DEBUG".to_string(), "debug active".to_string())
+        );
     }
 }

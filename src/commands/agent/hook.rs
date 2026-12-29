@@ -1,55 +1,44 @@
-//! Hook entry points. `session-start` prints one plain line (stdout becomes
-//! context); `enospc` answers Claude Code PostToolUse/PostToolUseFailure
-//! with the JSON `additionalContext` form, or prints nothing.
-
-use std::io::Read;
-
-use clap::{Args, ValueEnum};
 use serde_json::{json, Value};
 
-use crate::commands::purge::candidate::display_path;
-use crate::disk::Level;
-use crate::fs_size::compact_size;
+use crate::engine::agent_service::{
+    home_dir, read_stdin_payload, watched_volumes, worst, write_stdout_line,
+};
+use crate::engine::candidate::display_path;
+use crate::engine::config;
+use crate::engine::disk::Level;
+use crate::engine::fs_size::compact_size;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum HookKind {
-    SessionStart,
-    Enospc,
+const PATTERNS: &[&str] = &[
+    "no space left on device",
+    "enospc",
+    "disk quota exceeded",
+    "not enough space on the disk",
+    "disk full",
+];
+
+pub fn run_session_start() -> i32 {
+    write_stdout_line(&session_line());
+    0
 }
 
-#[derive(Args, Debug)]
-pub struct HookArgs {
-    pub kind: HookKind,
-}
-
-pub fn run(a: &HookArgs) -> i32 {
-    match a.kind {
-        HookKind::SessionStart => {
-            println!("{}", session_line());
-            0
-        }
-        HookKind::Enospc => {
-            let mut input = String::new();
-            let _ = std::io::stdin().read_to_string(&mut input);
-            if let Some(out) = enospc_response(&input) {
-                println!("{out}");
-            }
-            0
-        }
+pub fn run_enospc() -> i32 {
+    let input = read_stdin_payload();
+    if let Some(out) = enospc_response(&input) {
+        write_stdout_line(&out);
     }
+    0
 }
 
-/// One short line, always (AXI: definitive state, minimal tokens).
 pub fn session_line() -> String {
-    let Ok(cfg) = crate::config::Config::load() else {
+    let Ok(cfg) = config::load_strict() else {
         return "dev: config file is invalid; run `dev config` to see the error".into();
     };
-    let home = dirs::home_dir().unwrap_or_default();
-    let vols = super::watched_volumes(&cfg, &[]);
-    let worst = super::worst(&vols);
+    let home = home_dir();
+    let vols = watched_volumes(&cfg, &[]);
+    let worst_lvl = worst(&vols);
     let parts: Vec<String> = vols
         .iter()
-        .filter(|v| worst == Level::Ok || v.level != Level::Ok)
+        .filter(|v| worst_lvl == Level::Ok || v.level != Level::Ok)
         .map(|v| {
             format!(
                 "{} {} free on {} ({}%)",
@@ -60,7 +49,7 @@ pub fn session_line() -> String {
             )
         })
         .collect();
-    let next = if worst == Level::Ok {
+    let next = if worst_lvl == Level::Ok {
         "if a command fails with ENOSPC run `dev agent plan`"
     } else {
         "run `dev agent plan`, then `dev agent clean <id>...` (never rm -rf by hand)"
@@ -68,25 +57,13 @@ pub fn session_line() -> String {
     format!("disk: {}; {next}", parts.join(", "))
 }
 
-const PATTERNS: &[&str] = &[
-    "no space left on device",
-    "enospc",
-    "disk quota exceeded",
-    "not enough space on the disk",
-    "disk full",
-];
-
-/// JSON hook answer when the tool output shows a full disk.
-/// PostToolUseFailure: the `error` text. PostToolUse (command exited 0):
-/// only its stderr, and only when a watched volume really is low — so
-/// `grep ENOSPC src/` never cries wolf.
 pub fn enospc_response(input: &str) -> Option<String> {
     enospc_response_with(input, &low_disk)
 }
 
 fn low_disk() -> bool {
-    crate::config::Config::load()
-        .map(|cfg| super::worst(&super::watched_volumes(&cfg, &[])) > Level::Ok)
+    config::load_strict()
+        .map(|cfg| worst(&watched_volumes(&cfg, &[])) > Level::Ok)
         .unwrap_or(true)
 }
 
@@ -139,7 +116,10 @@ mod tests {
 
     #[test]
     fn failure_event_with_enospc_answers_json() {
-        let out = enospc_response(r#"{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","error":"cp: x: No space left on device"}"#).unwrap();
+        let out = enospc_response(
+            r#"{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","error":"cp: x: No space left on device"}"#,
+        )
+        .unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(
             v["hookSpecificOutput"]["hookEventName"],
@@ -156,29 +136,19 @@ mod tests {
         let input = r#"{"hook_event_name":"PostToolUse","tool_response":{"stdout":"","stderr":"npm ERR! code ENOSPC"}}"#;
         let out = enospc_response_with(input, &|| true).unwrap();
         assert!(out.contains("\"hookEventName\":\"PostToolUse\""));
-        assert!(
-            enospc_response_with(input, &|| false).is_none(),
-            "disk fine: no false alarm"
-        );
+        assert!(enospc_response_with(input, &|| false).is_none());
         let grep = r#"{"hook_event_name":"PostToolUse","tool_response":{"stdout":"src/a.rs: ENOSPC","stderr":""}}"#;
-        assert!(
-            enospc_response_with(grep, &|| true).is_none(),
-            "stdout matches are ignored"
-        );
+        assert!(enospc_response_with(grep, &|| true).is_none());
     }
 
     #[test]
-    fn unrelated_output_prints_nothing() {
+    fn unrelated_output_prints_nothing_and_session_is_single_line() {
         assert!(
             enospc_response(r#"{"hook_event_name":"PostToolUse","tool_response":"ok"}"#).is_none()
         );
         assert!(enospc_response("not json").is_none());
-    }
-
-    #[test]
-    fn session_line_is_one_line() {
         let l = session_line();
-        assert!(l.starts_with("disk: ") || l.starts_with("dev: "), "{l}");
+        assert!(l.starts_with("disk: ") || l.starts_with("dev: "));
         assert!(!l.contains('\n'));
     }
 }

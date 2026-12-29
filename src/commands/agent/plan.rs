@@ -1,24 +1,22 @@
-//! `dev agent plan` — scan, classify, rank, save, print a short TOON list.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use clap::{Args, ValueEnum};
 use serde_json::{json, Value};
 
-use super::cache::{self, SavedPlan};
-use super::classify::{self, Item, Status};
-use crate::activity::Activity;
-use crate::commands::purge::candidate::{display_path, Category, Size};
-use crate::commands::purge::{collect, ScanRequest};
-use crate::fs_size::compact_size;
-use crate::output::{self, Doc};
-use crate::runner::Runner;
+use crate::engine::agent_service::{
+    disk_table, home_dir, load_config, self_pid, watched_volumes, worst, CmdRunner,
+};
+use crate::engine::candidate::{display_path, Category, Size};
+use crate::engine::classify::{self, Item, Status};
+use crate::engine::fs_size::compact_size;
+use crate::engine::output::{self, Doc};
+use crate::engine::plan_cache::{self as cache, SavedPlan};
+use crate::engine::purge_service::{collect, ScanRequest};
 
 const PATH_MAX: usize = 100;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Id,
     Size,
@@ -29,56 +27,35 @@ pub enum Field {
     Volume,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusFilter {
     Safe,
     Global,
     Blocked,
 }
 
-#[derive(Args, Debug)]
+#[derive(Debug, Clone)]
 pub struct PlanArgs {
-    /// Where to look for project artifacts and worktrees (default: current dir)
     pub paths: Vec<PathBuf>,
-    /// Only these categories (comma separated)
-    #[arg(long, value_enum, value_delimiter = ',', conflicts_with = "skip")]
     pub only: Vec<Category>,
-    /// Skip these categories (comma separated)
-    #[arg(long, value_enum, value_delimiter = ',')]
     pub skip: Vec<Category>,
-    /// Rows to show [default: config plan.limit = 50]
-    #[arg(long)]
     pub limit: Option<usize>,
-    /// Columns [default: id,size,path,status]
-    #[arg(long, value_enum, value_delimiter = ',')]
     pub fields: Vec<Field>,
-    /// Which statuses to list [default: safe,global]
-    #[arg(long, value_enum, value_delimiter = ',')]
     pub status: Vec<StatusFilter>,
-    /// Do not shorten long paths
-    #[arg(long)]
     pub full: bool,
-    /// Temp entries and AI agent / editor leftovers younger than this many
-    /// days are left alone
-    #[arg(long, default_value_t = 3)]
     pub tmp_age: u64,
-    /// One-off override of disk.warn_free (e.g. 50GB)
-    #[arg(long, value_parser = super::parse_size_arg)]
     pub warn: Option<u64>,
-    /// One-off override of disk.critical_free (e.g. 10GB)
-    #[arg(long, value_parser = super::parse_size_arg)]
     pub critical: Option<u64>,
 }
 
-/// Fresh scan + live activity → ranked items (unsaved).
 pub fn build(
     paths: &[PathBuf],
     only: &[Category],
     skip: &[Category],
     tmp_age: u64,
-    runner: &(dyn Runner + Sync),
+    runner: &(dyn CmdRunner + Sync),
 ) -> Result<(SavedPlan, Vec<String>), String> {
-    let home = dirs::home_dir().unwrap_or_default();
+    let home = home_dir();
     let collected = collect(
         &ScanRequest {
             paths,
@@ -88,7 +65,7 @@ pub fn build(
         },
         runner,
     );
-    let act = Activity::capture(runner, &home, std::process::id() as i32);
+    let act = crate::engine::activity::capture_live(runner, &home, self_pid());
     let mut seen: HashSet<String> = HashSet::new();
     let mut items = Vec::with_capacity(collected.candidates.len());
     for c in collected.candidates {
@@ -116,7 +93,7 @@ pub fn build(
     ))
 }
 
-pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
+pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
     if let Some(missing) = a.paths.iter().find(|p| !p.exists()) {
         return output::error(
             &format!("path does not exist: {}", missing.display()),
@@ -124,19 +101,19 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
             output::EXIT_USAGE,
         );
     }
-    let cfg = match super::load_config(a.warn, a.critical) {
+    let cfg = match load_config(a.warn, a.critical) {
         Ok(c) => c,
         Err(code) => return code,
     };
-    let home = dirs::home_dir().unwrap_or_default();
+    let home = home_dir();
     let (mut plan, warnings) = match build(&a.paths, &a.only, &a.skip, a.tmp_age, runner) {
         Ok(p) => p,
         Err(e) => return output::error(&e, vec![], output::EXIT_ERROR),
     };
-    let vols = super::watched_volumes(&cfg, &plan.roots);
-    let levels: HashMap<u64, crate::disk::Level> = classify::levels(&vols);
+    let vols = watched_volumes(&cfg, &plan.roots);
+    let levels: HashMap<u64, crate::engine::disk::Level> = classify::levels(&vols);
     classify::rank(&mut plan.items, &levels);
-    if let Err(e) = cache::save(&crate::trash::cache_dir(), &plan) {
+    if let Err(e) = cache::save(&crate::engine::trash::cache_dir(), &plan) {
         return output::error(&e, vec![], output::EXIT_ERROR);
     }
 
@@ -224,7 +201,7 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
     };
     let mut doc = Doc::new()
         .set("roots", json!(roots))
-        .set("disk", super::disk_table(&vols, &home))
+        .set("disk", disk_table(&vols, &home))
         .set(
             "count",
             json!(format!(
@@ -280,7 +257,7 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         ));
     }
     if shown.iter().any(|i| i.status == Status::Global)
-        && super::worst(&vols) < crate::disk::Level::Critical
+        && worst(&vols) < crate::engine::disk::Level::Critical
     {
         help.push(
             "global = shared caches: pass `--global` to `dev agent clean` when explicitly cleaning shared caches below critical disk level"
@@ -373,6 +350,6 @@ fn safe_scope(a: &PlanArgs) -> String {
     s
 }
 
-pub fn ttl(cfg: &crate::config::Config) -> Duration {
+pub fn ttl(cfg: &crate::engine::config::Config) -> Duration {
     Duration::from_secs(cfg.get("plan.ttl_min") * 60)
 }

@@ -10,6 +10,6 @@
 - **Why**: On a 4 TB external SSD, a bare 15% threshold warns permanently with 500+ GB still free, training users and agents to ignore warnings, while small 64 GB volumes need percentage triggers before hitting a fixed 20 GB floor.
 - **Who**: `disk::level`, `dev`, `dev agent status`, `dev agent plan`, `dev agent clean`, and `dev config`.
 - **When**: 2026-12-19, recorded.
-- **Where**: `src/disk.rs` (`Thresholds`, `level`, `volumes`), `src/config.rs` (`Config`, `KEYS`), `src/commands/config_cmd.rs` (`run`).
+- **Where**: `src/engine/disk.rs` (`Thresholds`, `level`, `volumes`), `src/engine/config.rs` (`Config`, `KEYS`), `src/commands/config.rs` (`run`).
 - **How**: `disk::level` evaluates `free < abs || (pct < p && free < cap)` for critical then warn; `Config::load` fails closed on invalid TOML, bad `DEV_*` env vars, or `critical > warn`, while `Config::load_lenient` lets `dev config set/unset` repair an inconsistent file and `toml_edit` preserves unrelated TOML comments/keys.
 - **How much**: 9 typed config keys; atomic `.toml.tmp` rename on save.

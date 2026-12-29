@@ -1,0 +1,198 @@
+use std::collections::HashMap;
+use std::fs::{File, Metadata, OpenOptions, ReadDir};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub fn home_dir() -> PathBuf {
+    if let Some(override_home) = std::env::var_os("HOME") {
+        let p = PathBuf::from(override_home);
+        if p.is_absolute() {
+            return p;
+        }
+    }
+    dirs::home_dir().unwrap_or_default()
+}
+
+pub struct FileLock {
+    _file: File,
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        use std::os::unix::io::AsRawFd;
+        super::sys::unlock_fd(self._file.as_raw_fd());
+    }
+}
+
+pub fn try_lock_file(lock_path: &Path) -> std::io::Result<Option<FileLock>> {
+    use std::os::unix::io::AsRawFd;
+    if let Some(parent) = lock_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock_path)?;
+    Ok(super::sys::try_flock_fd(file.as_raw_fd())?.then_some(FileLock { _file: file }))
+}
+
+pub fn lock_file_blocking(lock_path: &Path) -> std::io::Result<FileLock> {
+    use std::os::unix::io::AsRawFd;
+    if let Some(parent) = lock_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock_path)?;
+    super::sys::flock_fd_blocking(file.as_raw_fd())?;
+    Ok(FileLock { _file: file })
+}
+
+pub fn read_to_string(path: &Path) -> std::io::Result<String> {
+    std::fs::read_to_string(path)
+}
+
+pub fn read_optional(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("cannot read {}: {err}", path.display())),
+    }
+}
+
+pub fn write_string(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    std::fs::write(path, contents)
+}
+
+pub fn atomic_write(path: &Path, ext: &str, contents: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    let tmp = path.with_extension(ext);
+    std::fs::write(&tmp, contents).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+pub fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    writeln!(file, "{line}")
+}
+
+pub fn create_dir_all(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)
+}
+
+pub fn remove_file(path: &Path) -> std::io::Result<()> {
+    std::fs::remove_file(path)
+}
+
+pub fn remove_dir_all(path: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir_all(path)
+}
+
+pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
+pub fn canonicalize(path: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path)
+}
+
+pub fn canonicalize_or_self(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub fn metadata(path: &Path) -> std::io::Result<Metadata> {
+    std::fs::metadata(path)
+}
+
+pub fn symlink_metadata(path: &Path) -> std::io::Result<Metadata> {
+    std::fs::symlink_metadata(path)
+}
+
+pub fn read_dir(path: &Path) -> std::io::Result<ReadDir> {
+    std::fs::read_dir(path)
+}
+
+pub fn hard_link(original: &Path, link: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(original, link)
+}
+
+#[cfg(unix)]
+pub fn unix_symlink(original: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(original, link)
+}
+
+pub trait TextStore: Send + Sync {
+    fn load(&self, path: &Path) -> Result<Option<String>, String>;
+    fn save(&self, path: &Path, contents: &str) -> Result<(), String>;
+}
+
+pub struct OsTextStore;
+
+impl TextStore for OsTextStore {
+    fn load(&self, path: &Path) -> Result<Option<String>, String> {
+        read_optional(path)
+    }
+
+    fn save(&self, path: &Path, contents: &str) -> Result<(), String> {
+        atomic_write(path, "tmp", contents)
+    }
+}
+
+#[derive(Default)]
+pub struct FakeTextStore {
+    files: Mutex<HashMap<PathBuf, String>>,
+}
+
+impl FakeTextStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl TextStore for FakeTextStore {
+    fn load(&self, path: &Path) -> Result<Option<String>, String> {
+        Ok(self.files.lock().unwrap().get(path).cloned())
+    }
+
+    fn save(&self, path: &Path, contents: &str) -> Result<(), String> {
+        self.files
+            .lock()
+            .unwrap()
+            .insert(path.to_path_buf(), contents.to_string());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_store_contract(store: &dyn TextStore, root: &Path) {
+        let p = root.join("sub/sample.txt");
+        assert_eq!(store.load(&p).unwrap(), None);
+        store.save(&p, "hello").unwrap();
+        assert_eq!(store.load(&p).unwrap().as_deref(), Some("hello"));
+    }
+
+    #[test]
+    fn os_and_fake_text_stores_satisfy_contract_and_locks_are_exclusive() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert_store_contract(&OsTextStore, dir.path());
+        assert_store_contract(&FakeTextStore::new(), Path::new("/mem"));
+
+        let lock_path = dir.path().join("clean.lock");
+        let first = try_lock_file(&lock_path).unwrap();
+        assert!(first.is_some());
+        assert!(try_lock_file(&lock_path).unwrap().is_none());
+    }
+}

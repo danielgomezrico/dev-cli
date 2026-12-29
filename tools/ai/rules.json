@@ -535,7 +535,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 898,
+      "limit": 657,
       "probe": {
         "bad": {
           "src/comment_probe.rs": "// Increment the byte total\npub fn add_bytes(total: u64, delta: u64) -> u64 {\n    total + delta\n}\n"
@@ -568,7 +568,7 @@
         "Cargo.toml",
         "clippy.toml"
       ],
-      "limit": 4,
+      "limit": 0,
       "probe": {
         "bad": {
           "tests/clippy_probe.rs": "#[test]\nfn mismatched_type() {\n    let count: usize = \"wrong\";\n    assert_eq!(count, 0);\n}\n"
@@ -660,7 +660,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 42,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/unlayered_probe.rs": "pub fn outside_any_layer() -> u8 {\n    1\n}\n"
@@ -705,7 +705,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 554,
+      "limit": 364,
       "probe": {
         "bad": {
           "src/engine/wrapper_probe.rs": "pub fn read_direct(path: &std::path::Path) -> std::io::Result<String> {\n    std::fs::read_to_string(path)\n}\n"
@@ -743,7 +743,7 @@
         "src/*.rs",
         "src/**/*.rs"
       ],
-      "limit": 13,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/commands/di_probe.rs": "pub fn ad_hoc_service() {\n    let _svc = PurgeService::new();\n}\n"
@@ -787,7 +787,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 40,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/logger_probe.rs": "pub fn log_raw() {\n    eprintln!(\"scan failed\");\n}\n"
@@ -825,7 +825,7 @@
         "src/*.rs",
         "src/**/*.rs"
       ],
-      "limit": 15,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/router_probe.rs": "pub struct UntypedModal {\n    pub confirming: bool,\n}\n"
@@ -863,7 +863,7 @@
         "src/*.rs",
         "src/**/*.rs"
       ],
-      "limit": 1,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/commands/analytics_probe.rs": "pub fn emit_untyped() {\n    tracker.track(\"purge_ran\");\n}\n"
@@ -901,7 +901,7 @@
         "src/*.rs",
         "src/**/*.rs"
       ],
-      "limit": 2,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/commands/monitoring_probe.rs": "pub fn ignore_failure(result: Result<(), String>) {\n    if let Err(_) = result {}\n}\n"
@@ -941,7 +941,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 24,
+      "limit": 21,
       "probe": {
         "bad": {
           "src/engine/size_probe.rs": {
@@ -984,7 +984,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 98,
+      "limit": 97,
       "probe": {
         "bad": {
           "src/engine/mother_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn hand_built() {\n        let c = Candidate::new(\"raw\");\n        assert_eq!(c, \"raw\");\n    }\n}\n"
@@ -1024,7 +1024,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 44,
+      "limit": 43,
       "probe": {
         "bad": {
           "src/engine/subject_probe.rs": "pub struct SampleScanner;\nimpl SampleScanner {\n    pub fn new() -> Self { Self }\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn builds_directly() {\n        let _s = SampleScanner::new();\n        assert!(true);\n    }\n}\n"
@@ -1064,7 +1064,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 2,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/sleep_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn sleeps_on_wall_clock() {\n        std::thread::sleep(std::time::Duration::from_millis(5));\n        assert!(true);\n    }\n}\n"
@@ -1101,7 +1101,7 @@
       "files": [
         "src/engine/*.rs"
       ],
-      "limit": 15,
+      "limit": 13,
       "probe": {
         "bad": {
           "src/engine/prop_probe.rs": "pub fn clamp_ratio(pct: u8) -> u8 {\n    pct.min(100)\n}\n"
