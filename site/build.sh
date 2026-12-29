@@ -10,7 +10,7 @@ modules="${CLAY_MODULES:-$HOME/.cache/build-landing-scrolable/clay}"
 
 mkdir -p "$out/music" "$music_src" "$modules"
 
-if [ "$force_sound" = "--sound" ] || [ ! -f "$music_src/rest.mp3" ]; then
+if [ "$force_sound" = "--sound" ] || [ ! -f "$music_src/install.mp3" ]; then
   "$here/sound/build.sh" "$here/soundtrack.py" "$here/score.json" "$music_src"
 fi
 

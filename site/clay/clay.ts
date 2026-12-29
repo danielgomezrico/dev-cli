@@ -4,6 +4,7 @@ import { Box3, Color, Ray, Vector3, type Object3D } from 'three';
 import { Spring, type Reading } from '../story/clock';
 import type { Draw } from '../story/drawing';
 import { createBubbles } from './bubbles';
+import { createPanel } from './panel';
 import { BREATH, LEAN, createPuppets, type ClayCast } from './puppets';
 import type { Built, ClayWorld, Sculpts } from './world';
 
@@ -79,6 +80,7 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
     let shot = '';
     let shotAt = 0;
     const bubbles = createBubbles(root, score, () => void shoot(true));
+    const panel = createPanel(story, () => void shoot(true));
     const fps = (POSES * score.bpm) / 60;
 
     function actor(id: string): Object3D {
@@ -91,6 +93,7 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
       built.play?.(seen, time);
       if (stage) {
         bubbles.pose(built.bubbles ?? {}, actor, stage.camera, canvas, held, (id) => springs.get(id)!.value);
+        if (built.panel) panel.pose(built.panel, stage.camera, canvas);
         stage.set.setLight(litNow());
         stage.renderer.toneMappingExposure = stage.set.exposure;
       }
@@ -227,6 +230,7 @@ export function drawClay(root: HTMLElement, world: ClayWorld, hire?: () => Worke
       clear() {
         controller.abort();
         bubbles.clear();
+        panel.clear();
         cancelAnimationFrame(raf);
         stage?.dispose();
         canvas.remove();
