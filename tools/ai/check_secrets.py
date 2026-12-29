@@ -48,12 +48,12 @@ def _run_gitleaks(root: Path, mode: str) -> tuple[int, list[str]]:
             "--no-banner",
             "--redact=100",
             "--config",
-            str(root / ".gitleaks.toml"),
+            ".gitleaks.toml",
             "--report-format",
             "json",
             "--report-path",
             str(report_path),
-            str(root),
+            ".",
         ]
         res = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
         if res.returncode not in (0, 1):

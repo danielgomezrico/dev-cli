@@ -293,7 +293,7 @@
           "src/env_probe.rs": "pub fn undeclared() -> Option<String> {\n    std::env::var(\"UNDECLARED_MYSTERY_VAR\").ok()\n}\n"
         },
         "good": {
-          "src/env_probe.rs": "pub fn declared() -> Option<String> {\n    std::env::var(\"DEV_CONFIG\").ok()\n}\n"
+          "src/env_probe.rs": "pub fn declared() -> Option<String> {\n    std::env::var(\"DEV_PLAN_LIMIT\").ok()\n}\n"
         }
       },
       "sources": [
@@ -1232,7 +1232,7 @@
       "limit": 1,
       "probe": {
         "bad": {
-          "src/engine/wire_probe.rs": "pub fn pretty_wire() -> &'static str {\n    \"WIRE_UNBOUNDED_PRETTY_JSON\"\n}\n"
+          "src/engine/wire_probe.rs": "pub fn pretty_wire<T>(payload: &T) {\n    let _ = serde_json::to_string_pretty(payload);\n}\n"
         },
         "good": {
           "src/engine/wire_probe.rs": "pub fn compact_wire(bytes: &[u8]) -> usize {\n    bytes.len()\n}\n"

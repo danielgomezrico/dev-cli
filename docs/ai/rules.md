@@ -116,7 +116,7 @@ Every environment variable and key comes from a variable manager: the one that t
 
   ```rs
   pub fn declared() -> Option<String> {
-      std::env::var("DEV_CONFIG").ok()
+      std::env::var("DEV_PLAN_LIMIT").ok()
   }
   ```
 
@@ -712,8 +712,8 @@ Client and backend exchange the fewest bytes and round trips, over a typed contr
   Wrong, `src/engine/wire_probe.rs`:
 
   ```rs
-  pub fn pretty_wire() -> &'static str {
-      "WIRE_UNBOUNDED_PRETTY_JSON"
+  pub fn pretty_wire<T>(payload: &T) {
+      let _ = serde_json::to_string_pretty(payload);
   }
   ```
 
