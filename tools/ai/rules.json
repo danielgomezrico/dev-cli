@@ -406,7 +406,9 @@
           }
         },
         "good": {
-          ".rgignore": "/Cargo.lock\n"
+          ".rgignore": {
+            "append": "\n/nonexistent-noise-dir/\n"
+          }
         }
       },
       "sources": [

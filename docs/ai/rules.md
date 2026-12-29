@@ -146,12 +146,6 @@ Git, search, the code graph and each other tool that lists the files for an agen
 
 - **readers-see-source** (checked by a tool): Keep `.gitignore`, `.rgignore`, `.gitnexusignore`, `.claude/settings.json`, and `tools/ai/ignores.json` aligned so git, ripgrep, and GitNexus see every source file and zero secrets, build outputs, or lockfile noise. Why: Aligned ignore files prevent search and code-graph tools from hiding source files or indexing generated noise and local state.
 
-  Right, `.rgignore`:
-
-  ```
-  /Cargo.lock
-  ```
-
 ## fast-feedback
 
 make check checks everything and make check_quick only the changed files. Hooks and CI run them. Each message says how to fix the problem.
