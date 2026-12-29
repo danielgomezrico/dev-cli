@@ -1,10 +1,6 @@
-//! The one source of agent guidance: home view hints, the installed
-//! instructions block and SKILL.md are all built from these lines.
-
 pub const DESCRIPTION: &str =
     "Finds what eats a developer's disk and deletes it safely; agents free space with `dev agent` without touching work in progress";
 
-/// Next steps shown by the home view and `dev agent status`.
 pub fn home_hints() -> Vec<String> {
     vec![
         "Run `dev agent plan` to list what can be cleaned safely".into(),
@@ -13,8 +9,6 @@ pub fn home_hints() -> Vec<String> {
     ]
 }
 
-/// Lines inserted into agent instruction files (≤6 lines). `dev` is the
-/// command as the hooks run it (bare name or absolute path).
 pub fn instructions(dev: &str) -> Vec<String> {
     vec![
         "## Disk space (dev)".to_string(),
@@ -24,7 +18,6 @@ pub fn instructions(dev: &str) -> Vec<String> {
     ]
 }
 
-/// SKILL.md: static (no live state), trigger-shaped description.
 pub fn skill_md() -> String {
     let mut s = String::new();
     s.push_str("---\nname: dev\ndescription: >\n");

@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::engine::agent_service::{
-    disk_table, home_dir, load_config, self_pid, watched_volumes, worst, CmdRunner,
+    disk_table, home_dir, load_config, path_exists, self_pid, watched_volumes, worst, CmdRunner,
 };
 use crate::engine::candidate::{display_path, Category, Size};
 use crate::engine::classify::{self, Item, Status};
+use crate::engine::disk::{Level, Volume};
 use crate::engine::fs_size::compact_size;
 use crate::engine::output::{self, Doc, JsonVal};
 use crate::engine::plan_cache::{self as cache, SavedPlan};
@@ -92,7 +93,7 @@ pub fn build(
 }
 
 pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
-    if let Some(missing) = a.paths.iter().find(|p| !p.exists()) {
+    if let Some(missing) = a.paths.iter().find(|p| !path_exists(p)) {
         return output::error(
             &format!("path does not exist: {}", missing.display()),
             vec!["dev agent plan [<existing dir>...]".into()],
@@ -109,21 +110,27 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
         Err(e) => return output::error(&e, vec![], output::EXIT_ERROR),
     };
     let vols = watched_volumes(&cfg, &plan.roots);
-    let levels: HashMap<u64, crate::engine::disk::Level> = classify::levels(&vols);
+    let levels: HashMap<u64, Level> = classify::levels(&vols);
     classify::rank(&mut plan.items, &levels);
     if let Err(e) = cache::save(&crate::engine::trash::cache_dir(), &plan) {
         return output::error(&e, vec![], output::EXIT_ERROR);
     }
+    render_plan_output(a, &cfg, &plan, &vols, warnings, &home);
+    output::EXIT_OK
+}
 
+fn render_plan_output(
+    a: &PlanArgs,
+    cfg: &crate::engine::config::Config,
+    plan: &SavedPlan,
+    vols: &[Volume],
+    warnings: Vec<String>,
+    home: &Path,
+) {
     let wanted: Vec<StatusFilter> = if a.status.is_empty() {
         vec![StatusFilter::Safe, StatusFilter::Global]
     } else {
         a.status.clone()
-    };
-    let keep = |s: &Status| match s {
-        Status::Safe => wanted.contains(&StatusFilter::Safe),
-        Status::Global => wanted.contains(&StatusFilter::Global),
-        Status::Blocked(_) => wanted.contains(&StatusFilter::Blocked),
     };
     let fields: Vec<Field> = if a.fields.is_empty() {
         vec![Field::Id, Field::Size, Field::Path, Field::Status]
@@ -143,64 +150,17 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
         .iter()
         .filter(|i| matches!(i.status, Status::Blocked(_)))
         .count();
-    let matching: Vec<&Item> = plan.items.iter().filter(|i| keep(&i.status)).collect();
+    let matching: Vec<&Item> = plan
+        .items
+        .iter()
+        .filter(|i| matches_status(&i.status, &wanted))
+        .collect();
     let shown: Vec<&Item> = matching.iter().take(limit).copied().collect();
-    let mut longest_cut = 0usize;
-    let vol_name: HashMap<u64, String> = vols
-        .iter()
-        .map(|v| (v.device, display_path(&v.mount, &home)))
-        .collect();
-
-    let rows: Vec<Vec<(&str, JsonVal)>> = shown
-        .iter()
-        .map(|i| {
-            fields
-                .iter()
-                .map(|f| match f {
-                    Field::Id => ("id", JsonVal::from(i.id.as_str())),
-                    Field::Size => ("size", JsonVal::from(size_text(i.candidate.size))),
-                    Field::Path => {
-                        let p = classify::shown_path(&i.candidate, &home);
-                        let p_len = p.chars().count();
-                        let (t, cut) = if a.full {
-                            (p, false)
-                        } else {
-                            output::truncate_middle(&p, PATH_MAX)
-                        };
-                        if cut {
-                            longest_cut = longest_cut.max(p_len);
-                        }
-                        ("path", JsonVal::from(t))
-                    }
-                    Field::Status => ("status", JsonVal::from(i.status.text())),
-                    Field::Category => ("category", JsonVal::from(i.candidate.category.slug())),
-                    Field::Tier => (
-                        "tier",
-                        JsonVal::from(format!("{:?}", i.candidate.tier).to_lowercase()),
-                    ),
-                    Field::Volume => (
-                        "volume",
-                        JsonVal::from(
-                            i.device
-                                .and_then(|d| vol_name.get(&d).cloned())
-                                .unwrap_or_else(|| "?".into()),
-                        ),
-                    ),
-                })
-                .collect()
-        })
-        .collect();
-
-    let roots: Vec<String> = plan.roots.iter().map(|r| display_path(r, &home)).collect();
-    let carry = carry_flags(a);
-    let status = if a.status.is_empty() {
-        String::new()
-    } else {
-        format!(" --status {}", filter_text(&wanted).replace('/', ","))
-    };
+    let (rows, longest_cut) = build_rows(&shown, &fields, vols, home, a.full);
+    let roots: Vec<String> = plan.roots.iter().map(|r| display_path(r, home)).collect();
     let mut doc = Doc::new()
         .set("roots", roots.clone())
-        .set("disk", disk_table(&vols, &home))
+        .set("disk", disk_table(vols, home))
         .set(
             "count",
             format!(
@@ -228,7 +188,95 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
     if !warnings.is_empty() {
         doc.put("warnings", warnings);
     }
+    let help = build_help(
+        a,
+        &wanted,
+        &shown,
+        matching.len(),
+        longest_cut,
+        blocked,
+        vols,
+    );
+    doc.help(help).print();
+}
 
+fn matches_status(s: &Status, wanted: &[StatusFilter]) -> bool {
+    match s {
+        Status::Safe => wanted.contains(&StatusFilter::Safe),
+        Status::Global => wanted.contains(&StatusFilter::Global),
+        Status::Blocked(_) => wanted.contains(&StatusFilter::Blocked),
+    }
+}
+
+fn build_rows(
+    shown: &[&Item],
+    fields: &[Field],
+    vols: &[Volume],
+    home: &Path,
+    full: bool,
+) -> (Vec<Vec<(&'static str, JsonVal)>>, usize) {
+    let mut longest_cut = 0usize;
+    let vol_name: HashMap<u64, String> = vols
+        .iter()
+        .map(|v| (v.device, display_path(&v.mount, home)))
+        .collect();
+    let rows = shown
+        .iter()
+        .map(|i| {
+            fields
+                .iter()
+                .map(|f| match f {
+                    Field::Id => ("id", JsonVal::from(i.id.as_str())),
+                    Field::Size => ("size", JsonVal::from(size_text(i.candidate.size))),
+                    Field::Path => {
+                        let p = classify::shown_path(&i.candidate, home);
+                        let p_len = p.chars().count();
+                        let (t, cut) = if full {
+                            (p, false)
+                        } else {
+                            output::truncate_middle(&p, PATH_MAX)
+                        };
+                        if cut {
+                            longest_cut = longest_cut.max(p_len);
+                        }
+                        ("path", JsonVal::from(t))
+                    }
+                    Field::Status => ("status", JsonVal::from(i.status.text())),
+                    Field::Category => ("category", JsonVal::from(i.candidate.category.slug())),
+                    Field::Tier => (
+                        "tier",
+                        JsonVal::from(format!("{:?}", i.candidate.tier).to_lowercase()),
+                    ),
+                    Field::Volume => (
+                        "volume",
+                        JsonVal::from(
+                            i.device
+                                .and_then(|d| vol_name.get(&d).cloned())
+                                .unwrap_or_else(|| "?".into()),
+                        ),
+                    ),
+                })
+                .collect()
+        })
+        .collect();
+    (rows, longest_cut)
+}
+
+fn build_help(
+    a: &PlanArgs,
+    wanted: &[StatusFilter],
+    shown: &[&Item],
+    matching_len: usize,
+    longest_cut: usize,
+    blocked: usize,
+    vols: &[Volume],
+) -> Vec<String> {
+    let carry = carry_flags(a);
+    let status = if a.status.is_empty() {
+        String::new()
+    } else {
+        format!(" --status {}", filter_text(wanted).replace('/', ","))
+    };
     let mut help = Vec::new();
     if shown
         .iter()
@@ -243,11 +291,9 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
             safe_scope(a)
         ));
     }
-    if matching.len() > shown.len() {
+    if matching_len > shown.len() {
         help.push(format!(
-            "Run `dev agent plan{carry}{status} --limit {}` for all {}",
-            matching.len(),
-            matching.len()
+            "Run `dev agent plan{carry}{status} --limit {matching_len}` for all {matching_len}"
         ));
     }
     if longest_cut > 0 {
@@ -255,9 +301,7 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
             "Paths shortened to {PATH_MAX} chars (longest {longest_cut}); run `dev agent plan{carry}{status} --full` for complete paths"
         ));
     }
-    if shown.iter().any(|i| i.status == Status::Global)
-        && worst(&vols) < crate::engine::disk::Level::Critical
-    {
+    if shown.iter().any(|i| i.status == Status::Global) && worst(vols) < Level::Critical {
         help.push(
             "global = shared caches: pass `--global` to `dev agent clean` when explicitly cleaning shared caches below critical disk level"
                 .to_string(),
@@ -268,9 +312,7 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
             "Run `dev agent plan{carry} --status blocked` to see why {blocked} items are kept"
         ));
     }
-    doc = doc.help(help);
-    doc.print();
-    output::EXIT_OK
+    help
 }
 
 fn size_text(s: Size) -> String {
@@ -291,7 +333,6 @@ fn filter_text(f: &[StatusFilter]) -> String {
         .join("/")
 }
 
-/// Flags that scope the scan, repeated in every hint.
 fn carry_flags(a: &PlanArgs) -> String {
     let mut s = String::new();
     for p in &a.paths {
@@ -320,7 +361,6 @@ fn carry_flags(a: &PlanArgs) -> String {
     s
 }
 
-/// Scope of `dev agent clean --safe` matching this plan.
 fn safe_scope(a: &PlanArgs) -> String {
     let mut s = String::new();
     for p in &a.paths {

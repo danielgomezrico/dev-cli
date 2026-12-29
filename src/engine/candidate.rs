@@ -1,16 +1,7 @@
-//! Purgeable things discovered by scanners, before any selection or deletion.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use clap::ValueEnum;
-use serde::{Deserialize, Serialize};
-
-/// Top level of the selection tree. Declaration order is display order.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, ValueEnum, Serialize, Deserialize,
-)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Category {
     Projects,
     Extras,
@@ -42,11 +33,25 @@ impl Category {
         Category::Docker,
     ];
 
-    /// CLI spelling (`package-caches`).
-    pub fn slug(self) -> String {
-        self.to_possible_value()
-            .map(|v| v.get_name().to_string())
-            .unwrap_or_default()
+    pub fn slug(self) -> &'static str {
+        match self {
+            Category::Projects => "projects",
+            Category::Extras => "extras",
+            Category::Worktrees => "worktrees",
+            Category::Temp => "temp",
+            Category::Logs => "logs",
+            Category::AgentData => "agent-data",
+            Category::Apps => "apps",
+            Category::Xcode => "xcode",
+            Category::Android => "android",
+            Category::Emulators => "emulators",
+            Category::PackageCaches => "package-caches",
+            Category::Docker => "docker",
+        }
+    }
+
+    pub fn from_slug(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.slug() == s)
     }
 
     pub fn label(self) -> &'static str {
@@ -85,26 +90,22 @@ impl Category {
     }
 }
 
-/// `Global` = expensive to recreate (package caches, simulator data, dirty
-/// worktrees…) — listed but unchecked by default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
     Local,
     Global,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
     Dir,
     File,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Size {
     Bytes(u64),
-    /// Not measured yet; the scan post-pass sizes it.
     Unknown,
-    /// Never measured on purpose (too slow to walk, e.g. worktrees).
     Skipped,
 }
 
@@ -117,14 +118,13 @@ impl Size {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// A file or directory removed with `std::fs`.
-    Path { path: PathBuf, kind: EntryKind },
-    /// Several files/directories removed together as one item (an AVD's
-    /// `.avd` dir and its `.ini`). Not used for nesting dedupe.
+    Path {
+        path: PathBuf,
+        kind: EntryKind,
+    },
     Paths(Vec<PathBuf>),
-    /// A command that frees space; `freed` says how to measure it.
     Action {
         exe: String,
         args: Vec<String>,
@@ -133,15 +133,10 @@ pub enum Target {
     },
 }
 
-/// How an action's freed bytes are known.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Freed {
-    /// Scan size minus what remains of these paths afterwards.
     Paths(Vec<PathBuf>),
-    /// The command prints `Total reclaimed space: <size>` (docker prune).
     Reported,
-    /// The scan size, trusted on success (nothing on disk to re-measure,
-    /// e.g. a mounted simulator runtime image).
     ScanSize,
 }
 
@@ -207,18 +202,14 @@ impl Target {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub category: Category,
-    /// Second level of the tree (project root, "DerivedData", temp root…).
     pub group: String,
     pub label: String,
     pub target: Target,
     pub size: Size,
     pub tier: Tier,
-    /// Why AI agents must never delete this (set by scanners that know,
-    /// e.g. a worktree with unpushed state). Humans can still pick it.
-    #[serde(default)]
     pub hold: Option<String>,
 }
 

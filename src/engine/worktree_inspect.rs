@@ -1,68 +1,26 @@
-//! Is a linked worktree safe to remove? Fails closed: any git error blocks.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+pub use crate::engine::worktree_rules::stash_branch;
+use crate::engine::worktree_rules::{is_artifact_name, is_tool_owned_path};
+use crate::wrappers::fs;
 use crate::wrappers::process::Runner;
 
-/// Ignored dirs a tool fully manages: rebuildable, never hand-made.
-const TOOL_OWNED: &[&str] = &[
-    "node_modules",
-    "target",
-    ".dart_tool",
-    "Pods",
-    "DerivedData",
-    ".venv",
-    "venv",
-    "__pycache__",
-    ".gradle",
-    ".next",
-    ".nuxt",
-    ".turbo",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-    ".tox",
-    "coverage",
-    "htmlcov",
-    ".nyc_output",
-    ".bundle",
-    ".kotlin",
-    ".cxx",
-    ".expo",
-    ".ktlint",
-    ".detekt",
-    ".eslintcache",
-    ".stylelintcache",
-    ".parcel-cache",
-    ".svelte-kit",
-    ".angular",
-    ".astro",
-    ".vercel",
-    ".netlify",
-    ".docusaurus",
-    "storybook-static",
-    ".zig-cache",
-    "zig-out",
-];
-
 fn is_artifact_at(root: &Path, rel: &str) -> bool {
-    if !is_artifact(rel) {
+    if !is_artifact_name(rel) {
         return false;
     }
-    let trimmed = rel.trim_end_matches('/');
-    trimmed.split('/').any(|seg| TOOL_OWNED.contains(&seg)) || !holds_repo(&root.join(trimmed))
+    is_tool_owned_path(rel) || !holds_repo(&root.join(rel.trim_end_matches('/')))
 }
 
-/// A `.git` anywhere below `dir` (bounded; too big to check = yes).
 fn holds_repo(dir: &Path) -> bool {
-    if !dir.is_dir() {
+    if !fs::metadata(dir).is_ok_and(|m| m.is_dir()) {
         return false;
     }
     let mut budget = 20_000usize;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&d) else {
+        let Ok(entries) = fs::read_dir(&d) else {
             continue;
         };
         for e in entries.flatten() {
@@ -81,30 +39,10 @@ fn holds_repo(dir: &Path) -> bool {
     false
 }
 
-fn is_artifact_segment(seg: &str) -> bool {
-    TOOL_OWNED.contains(&seg)
-        || matches!(
-            seg,
-            "build" | "dist" | ".cache" | "vendor" | ".DS_Store" | ".idea"
-        )
-}
-
-fn is_artifact(rel: &str) -> bool {
-    let trimmed = rel.trim_end_matches('/');
-    trimmed.split('/').any(is_artifact_segment)
-        || rel.ends_with(".log")
-        || rel.ends_with("/__pycache__/")
-        || rel.ends_with(".pyc")
-        || rel.ends_with(".tsbuildinfo")
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WtState {
-    /// Full ref (`refs/heads/feat`), never an ambiguous short name.
     pub branch: Option<String>,
-    /// Why agents must not remove it; empty = safe.
     pub reasons: Vec<String>,
-    /// Uncommitted or untracked changes (removal needs --force).
     pub dirty: bool,
 }
 
@@ -114,8 +52,6 @@ impl WtState {
     }
 }
 
-/// Inspect `wt`. Mtimes are read before any git call, and every git read
-/// uses `--no-optional-locks`, so inspecting never looks like activity.
 pub fn inspect(
     runner: &dyn Runner,
     wt: &Path,
@@ -131,29 +67,53 @@ pub fn inspect(
                 .push(format!("active in the last {}h", active.as_secs() / 3600));
         }
     }
-    // git stores `worktree lock` as `<gitdir>/locked`: re-read at clean time.
-    if locked || gitdir.as_ref().is_some_and(|g| g.join("locked").exists()) {
+    if locked
+        || gitdir
+            .as_ref()
+            .is_some_and(|g| fs::symlink_metadata(&g.join("locked")).is_ok())
+    {
         st.reasons.push("locked".to_string());
     }
     let w = wt.to_string_lossy().into_owned();
-    let git = |args: &[&str]| {
-        let mut full = vec!["--no-optional-locks", "-C", w.as_str()];
-        full.extend_from_slice(args);
-        runner.run("git", &full, None)
-    };
-
-    let status = git(&[
-        "status",
-        "--porcelain=v1",
-        "--ignored=matching",
-        "--untracked-files=normal",
-    ]);
+    let status = run_git_no_locks(
+        runner,
+        &w,
+        &[
+            "status",
+            "--porcelain=v1",
+            "--ignored=matching",
+            "--untracked-files=normal",
+        ],
+    );
     if !status.is_success() {
         st.reasons.push("git status failed".to_string());
         return st;
     }
+    record_status_reasons(wt, &status.stdout, &mut st);
+    let has_modules = gitdir
+        .as_ref()
+        .and_then(|g| fs::read_dir(&g.join("modules")).ok())
+        .is_some_and(|mut r| r.next().is_some());
+    if fs::symlink_metadata(&wt.join(".gitmodules")).is_ok() || has_modules {
+        st.reasons.push("contains submodules".to_string());
+    }
+    inspect_head_and_stashes(runner, &w, &mut st);
+    st
+}
+
+fn run_git_no_locks(
+    runner: &dyn Runner,
+    wt: &str,
+    args: &[&str],
+) -> crate::wrappers::process::RunResult {
+    let mut full = vec!["--no-optional-locks", "-C", wt];
+    full.extend_from_slice(args);
+    runner.run("git", &full, None)
+}
+
+fn record_status_reasons(wt: &Path, stdout: &str, st: &mut WtState) {
     let (mut changed, mut untracked, mut extra) = (false, false, Vec::new());
-    for line in status.stdout.lines() {
+    for line in stdout.lines() {
         let (code, rel) = (line.get(..2).unwrap_or(""), line.get(3..).unwrap_or(""));
         match code {
             "??" => untracked = true,
@@ -177,29 +137,25 @@ pub fn inspect(
             .push(format!("ignored files that are not build output ({first})"));
     }
     st.dirty = changed || untracked || !extra.is_empty();
+}
 
-    // Submodule objects live in <gitdir>/modules: removal would lose them
-    // (git itself refuses such removals).
-    let has_modules = gitdir
-        .as_ref()
-        .and_then(|g| std::fs::read_dir(g.join("modules")).ok())
-        .is_some_and(|mut r| r.next().is_some());
-    if wt.join(".gitmodules").exists() || has_modules {
-        st.reasons.push("contains submodules".to_string());
-    }
-
-    let head = git(&["symbolic-ref", "-q", "HEAD"]);
+fn inspect_head_and_stashes(runner: &dyn Runner, wt: &str, st: &mut WtState) {
+    let head = run_git_no_locks(runner, wt, &["symbolic-ref", "-q", "HEAD"]);
     if head.is_success() {
         st.branch = Some(head.stdout.trim().to_string());
     } else if head.exit_code == 1 {
-        let orphan = git(&[
-            "rev-list",
-            "--count",
-            "HEAD",
-            "--not",
-            "--branches",
-            "--remotes",
-        ]);
+        let orphan = run_git_no_locks(
+            runner,
+            wt,
+            &[
+                "rev-list",
+                "--count",
+                "HEAD",
+                "--not",
+                "--branches",
+                "--remotes",
+            ],
+        );
         match orphan.stdout.trim().parse::<u64>() {
             Ok(0) if orphan.is_success() => {}
             Ok(n) if orphan.is_success() => st
@@ -211,46 +167,32 @@ pub fn inspect(
         st.reasons.push("git symbolic-ref failed".to_string());
     }
 
-    let stash = git(&["stash", "list", "--format=%gs"]);
+    let stash = run_git_no_locks(runner, wt, &["stash", "list", "--format=%gs"]);
     if !stash.is_success() {
         st.reasons.push("git stash list failed".to_string());
-    } else {
-        for line in stash.stdout.lines().filter(|l| !l.trim().is_empty()) {
-            let short = st
-                .branch
-                .as_deref()
-                .map(|b| b.strip_prefix("refs/heads/").unwrap_or(b));
-            match stash_branch(line) {
-                Some(b) if Some(b) == short => {
-                    st.reasons.push(format!("stash on branch {b}"));
-                    break;
-                }
-                Some(_) => {}
-                None => {
-                    st.reasons
-                        .push("repo has a stash not traceable to a branch".to_string());
-                    break;
-                }
+        return;
+    }
+    for line in stash.stdout.lines().filter(|l| !l.trim().is_empty()) {
+        let short = st
+            .branch
+            .as_deref()
+            .map(|b| b.strip_prefix("refs/heads/").unwrap_or(b));
+        match stash_branch(line) {
+            Some(b) if Some(b) == short => {
+                st.reasons.push(format!("stash on branch {b}"));
+                break;
+            }
+            Some(_) => {}
+            None => {
+                st.reasons
+                    .push("repo has a stash not traceable to a branch".to_string());
+                break;
             }
         }
     }
-    st
 }
 
-/// `WIP on feat: …` / `On feat: msg` → `feat`. `(no branch)` counts as untraceable.
-pub fn stash_branch(subject: &str) -> Option<&str> {
-    let rest = subject
-        .strip_prefix("WIP on ")
-        .or_else(|| subject.strip_prefix("On "))?;
-    let b = rest.split(':').next()?.trim();
-    (!b.is_empty() && b != "(no branch)").then_some(b)
-}
-
-/// Confirm `wt` is still a linked worktree of the repo at `root` (not a
-/// clone or a stranger that took its path). Returns its admin dir
-/// (`<common git dir>/worktrees/<name>`).
 pub fn verify_linked(runner: &dyn Runner, root: &Path, wt: &Path) -> Result<PathBuf, String> {
-    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let not_linked = || {
         format!(
             "{} is no longer a linked worktree of {}",
@@ -275,9 +217,12 @@ pub fn verify_linked(runner: &dyn Runner, root: &Path, wt: &Path) -> Result<Path
     if !common.is_success() {
         return Err("git rev-parse failed".into());
     }
-    let admin = canon(&admin);
+    let admin = fs::canonicalize_or_self(&admin);
     if admin.parent()
-        != Some(canon(&PathBuf::from(common.stdout.trim()).join("worktrees")).as_path())
+        != Some(
+            fs::canonicalize_or_self(&PathBuf::from(common.stdout.trim()).join("worktrees"))
+                .as_path(),
+        )
     {
         return Err(not_linked());
     }
@@ -296,12 +241,12 @@ pub fn verify_linked(runner: &dyn Runner, root: &Path, wt: &Path) -> Result<Path
     if !list.is_success() {
         return Err("git worktree list failed".into());
     }
-    let want = canon(wt);
+    let want = fs::canonicalize_or_self(wt);
     let listed = list
         .stdout
         .lines()
         .filter_map(|l| l.strip_prefix("worktree "))
-        .any(|p| canon(Path::new(p)) == want);
+        .any(|p| fs::canonicalize_or_self(Path::new(p)) == want);
     if listed {
         Ok(admin)
     } else {
@@ -310,7 +255,7 @@ pub fn verify_linked(runner: &dyn Runner, root: &Path, wt: &Path) -> Result<Path
 }
 
 pub fn gitdir_of(wt: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(wt.join(".git")).ok()?;
+    let text = fs::read_to_string(&wt.join(".git")).ok()?;
     let target = PathBuf::from(text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim());
     Some(if target.is_relative() {
         wt.join(target)
@@ -319,20 +264,18 @@ pub fn gitdir_of(wt: &Path) -> Option<PathBuf> {
     })
 }
 
-/// HEAD, index or reflog touched, or the worktree created, within `window`.
 pub fn recently_active(gitdir: &Path, window: Duration, now: SystemTime) -> bool {
     ["HEAD", "index", "logs/HEAD", "commondir", "gitdir"]
         .iter()
         .any(|f| {
-            std::fs::symlink_metadata(gitdir.join(f))
+            fs::symlink_metadata(&gitdir.join(f))
                 .and_then(|m| m.modified())
                 .is_ok_and(|t| now.duration_since(t).map(|d| d < window).unwrap_or(true))
         })
 }
 
-/// Orphan checkout (gitdir gone) holding nothing but artifacts.
 pub fn only_artifacts(dir: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return false;
     };
     entries.flatten().all(|e| {
@@ -346,6 +289,7 @@ mod tests {
     use super::*;
     use crate::engine::mothers::FakeRunner;
     use crate::wrappers::process::RunResult;
+    use crate::wrappers::test_support::TempSandbox;
 
     const DAY: Duration = Duration::from_secs(24 * 3600);
     fn later() -> SystemTime {
@@ -460,13 +404,13 @@ mod tests {
 
     #[test]
     fn recent_gitdir_activity_blocks_and_git_reads_skip_locks() {
-        let d = tempfile::TempDir::new().unwrap();
+        let d = TempSandbox::new();
         let wt = d.path().join("wt");
         let gd = d.path().join("repo/.git/worktrees/wt");
-        std::fs::create_dir_all(&wt).unwrap();
-        std::fs::create_dir_all(&gd).unwrap();
-        std::fs::write(gd.join("HEAD"), "ref: refs/heads/feat\n").unwrap();
-        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", gd.display())).unwrap();
+        fs::create_dir_all(&wt).unwrap();
+        fs::create_dir_all(&gd).unwrap();
+        fs::write_string(&gd.join("HEAD"), "ref: refs/heads/feat\n").unwrap();
+        fs::write_string(&wt.join(".git"), format!("gitdir: {}\n", gd.display())).unwrap();
         let r = clean_runner();
         let st = inspect(&r, &wt, false, DAY, SystemTime::now());
         assert_eq!(st.reasons, vec!["active in the last 24h"]);
@@ -475,8 +419,8 @@ mod tests {
 
     #[test]
     fn submodules_block() {
-        let d = tempfile::TempDir::new().unwrap();
-        std::fs::write(d.path().join(".gitmodules"), "[submodule \"s\"]").unwrap();
+        let d = TempSandbox::new();
+        fs::write_string(&d.path().join(".gitmodules"), "[submodule \"s\"]").unwrap();
         let st = inspect(
             &clean_runner(),
             d.path(),
@@ -492,30 +436,27 @@ mod tests {
 
     #[test]
     fn nested_repo_in_ignored_dir_blocks() {
-        let d = tempfile::TempDir::new().unwrap();
-        std::fs::create_dir_all(d.path().join("build/scratch/.git")).unwrap();
-        std::fs::create_dir_all(d.path().join("tmp")).unwrap();
+        let d = TempSandbox::new();
+        fs::create_dir_all(&d.path().join("build/scratch/.git")).unwrap();
+        fs::create_dir_all(&d.path().join("tmp")).unwrap();
         assert!(!is_artifact_at(d.path(), "build/"));
-        assert!(!is_artifact_at(d.path(), "tmp/"), "tmp/ may be hand-made");
-        std::fs::create_dir_all(d.path().join("dist/x")).unwrap();
+        assert!(!is_artifact_at(d.path(), "tmp/"));
+        fs::create_dir_all(&d.path().join("dist/x")).unwrap();
         assert!(is_artifact_at(d.path(), "dist/"));
-        std::fs::create_dir_all(d.path().join("node_modules/pkg/.git")).unwrap();
-        assert!(
-            is_artifact_at(d.path(), "node_modules/"),
-            "tool-owned: no walk"
-        );
+        fs::create_dir_all(&d.path().join("node_modules/pkg/.git")).unwrap();
+        assert!(is_artifact_at(d.path(), "node_modules/"));
         let o = d.path().join("orphan");
-        std::fs::create_dir_all(o.join("vendor/lib/.git")).unwrap();
+        fs::create_dir_all(&o.join("vendor/lib/.git")).unwrap();
         assert!(!only_artifacts(&o));
     }
 
     #[test]
     fn orphan_with_only_artifacts() {
-        let d = tempfile::TempDir::new().unwrap();
-        std::fs::create_dir_all(d.path().join("target")).unwrap();
-        std::fs::write(d.path().join(".git"), "gitdir: /gone").unwrap();
+        let d = TempSandbox::new();
+        fs::create_dir_all(&d.path().join("target")).unwrap();
+        fs::write_string(&d.path().join(".git"), "gitdir: /gone").unwrap();
         assert!(only_artifacts(d.path()));
-        std::fs::write(d.path().join("main.rs"), "").unwrap();
+        fs::write_string(&d.path().join("main.rs"), "").unwrap();
         assert!(!only_artifacts(d.path()));
     }
 

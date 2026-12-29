@@ -1,16 +1,11 @@
-//! Ongoing-work detection: what must never be deleted right now.
-//! One snapshot per command (all processes' cwd + open files, agent
-//! sessions, recent transcripts); every check is a pure lookup on it.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::sessions;
 use crate::wrappers::process::Runner;
+use crate::wrappers::{env, fs, sys};
 
-/// Build tools and the artifact dirs they write. An artifact name not
-/// listed anywhere is guarded by every tool (unknown = careful).
 const WRITERS: &[(&[&str], &[&str])] = &[
     (&["cargo", "rustc", "cargo-clippy"], &["target"]),
     (
@@ -83,13 +78,12 @@ const WRITERS: &[(&[&str], &[&str])] = &[
     ),
 ];
 
-/// Runtimes that also host long-lived servers (MCP, LSP, IDE helpers).
 const INTERPRETERS: &[&str] = &[
     "node", "python", "python3", "ruby", "java", "dart", "deno", "bun",
 ];
 
-/// Writes newer than this inside an artifact dir mean a build is running.
 pub const RECENT_WRITE: Duration = Duration::from_secs(10 * 60);
+const WRITE_SCAN_BUDGET: usize = 50_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Proc {
@@ -104,14 +98,10 @@ pub struct Proc {
 #[derive(Debug)]
 pub struct Activity {
     pub procs: Vec<Proc>,
-    /// cwd of `dev` and of every ancestor process (the calling agent, its shell…).
     pub caller_cwds: Vec<PathBuf>,
     pub sessions: Vec<sessions::Session>,
-    /// Tail of every recently written agent transcript.
     pub transcripts: Vec<String>,
     pub now: SystemTime,
-    /// Set when the process list could not be read: then everything is in
-    /// use (fail closed).
     pub blind: Option<String>,
 }
 
@@ -132,12 +122,10 @@ fn tool_path(candidates: &[&'static str], fallback: &'static str) -> &'static st
     candidates
         .iter()
         .copied()
-        .find(|p| Path::new(p).is_file())
+        .find(|p| fs::metadata(Path::new(p)).is_ok_and(|m| m.is_file()))
         .unwrap_or(fallback)
 }
 
-/// All processes with cwd + open files; `Err` when the list is unusable
-/// (lsof missing, timed out, or our own pid absent from its output).
 pub fn snapshot_procs(runner: &dyn Runner, self_pid: i32) -> Result<Vec<Proc>, String> {
     let lsof = tool_path(&["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"], "lsof");
     let out = runner.run_timeout(
@@ -188,7 +176,7 @@ impl Activity {
         let now = SystemTime::now();
         let caller_cwds = ancestor_cwds(&procs, &parents, self_pid);
         let sessions = sessions::live(home, now, &|pid| {
-            procs.iter().any(|p| p.pid == pid) || crate::wrappers::sys::pid_alive(pid)
+            procs.iter().any(|p| p.pid == pid) || sys::pid_alive(pid)
         });
         let transcripts = sessions::recent_transcripts(home, now);
         Self {
@@ -201,7 +189,6 @@ impl Activity {
         }
     }
 
-    /// Re-read processes right before a delete (cheap: one lsof).
     pub fn refresh_procs(&mut self, runner: &dyn Runner, self_pid: i32) {
         match snapshot_procs(runner, self_pid) {
             Ok(p) => {
@@ -213,7 +200,6 @@ impl Activity {
         self.now = SystemTime::now();
     }
 
-    /// Why `path` is in use right now, if it is.
     pub fn in_use(&self, path: &Path) -> Option<String> {
         if let Some(b) = &self.blind {
             return Some(b.clone());
@@ -235,8 +221,6 @@ impl Activity {
         None
     }
 
-    /// A tool that writes `artifact` running inside `project`, or recent
-    /// writes in `artifact`.
     pub fn build_running(&self, project: &Path, artifact: Option<&Path>) -> Option<String> {
         let dir_name = artifact
             .and_then(|a| a.strip_prefix(project).ok())
@@ -257,9 +241,6 @@ impl Activity {
         None
     }
 
-    /// A build running (gates shared caches): a dedicated build tool
-    /// anywhere, a Gradle daemon, or an interpreter (node, python…) working
-    /// inside one of `projects`. Long-lived servers elsewhere don't count.
     pub fn any_build(&self, projects: &[PathBuf]) -> Option<String> {
         if let Some(b) = &self.blind {
             return Some(b.clone());
@@ -284,7 +265,6 @@ impl Activity {
             .map(|p| format!("{} pid {}", p.comm, p.pid))
     }
 
-    /// `path` appears in a recent agent transcript (an agent works there).
     pub fn mentioned(&self, path: &Path) -> bool {
         let s = path.to_string_lossy();
         s.len() > 1 && self.transcripts.iter().any(|t| t.contains(s.as_ref()))
@@ -307,10 +287,6 @@ fn is_build_tool(comm: &str) -> bool {
     WRITERS.iter().any(|(tools, _)| tools.contains(&t))
 }
 
-/// Long-lived IDE language servers, MCP servers and tooling daemons share an
-/// interpreter/SDK binary name (`dart`, `node`, `python`, `java`, `flutter`)
-/// with actual build commands, and keep their `cwd` on the project all day.
-/// Open files (`lsof`) and recent writes still protect active work.
 fn is_non_build_daemon(comm: &str, args: &str) -> bool {
     let t = tool_name(comm);
     if t == "rust-analyzer" {
@@ -370,7 +346,6 @@ fn is_non_build_daemon(comm: &str, args: &str) -> bool {
     }
 }
 
-/// Does `comm` write artifact dir `dir`? Unknown dir names: any build tool.
 fn writes(comm: &str, dir: Option<&str>) -> bool {
     let t = tool_name(comm);
     match dir {
@@ -381,7 +356,6 @@ fn writes(comm: &str, dir: Option<&str>) -> bool {
     }
 }
 
-/// `lsof -Fpcfn`: `p<pid>`, `c<command>`, then per file `f<fd>` and `n<name>`.
 pub fn parse_lsof(out: &str) -> Vec<Proc> {
     let mut procs: Vec<Proc> = Vec::new();
     let mut fd = String::new();
@@ -423,7 +397,6 @@ pub fn parse_lsof(out: &str) -> Vec<Proc> {
     procs
 }
 
-/// `ps -axo pid=,ppid=[,args=]` → pid → ppid.
 pub fn parse_ps(out: &str) -> HashMap<i32, i32> {
     out.lines()
         .filter_map(|l| {
@@ -433,7 +406,6 @@ pub fn parse_ps(out: &str) -> HashMap<i32, i32> {
         .collect()
 }
 
-/// `ps -axo pid=,ppid=,args=` → pid → args text.
 pub fn parse_ps_args(out: &str) -> HashMap<i32, String> {
     out.lines()
         .filter_map(|l| {
@@ -466,7 +438,7 @@ fn ancestor_cwds(procs: &[Proc], parents: &HashMap<i32, i32>, self_pid: i32) -> 
         }
         pid = parents.get(&pid).copied().unwrap_or(0);
     }
-    if let Ok(c) = std::env::current_dir() {
+    if let Some(c) = env::current_dir() {
         if !out.contains(&c) {
             out.push(c);
         }
@@ -474,27 +446,32 @@ fn ancestor_cwds(procs: &[Proc], parents: &HashMap<i32, i32>, self_pid: i32) -> 
     out
 }
 
-/// `dir` or any entry up to two levels below it modified within `window`.
-/// Bounded: stops after 5000 entries.
 pub fn recently_written(dir: &Path, now: SystemTime, window: Duration) -> Option<&'static str> {
+    recently_written_with_budget(dir, now, window, WRITE_SCAN_BUDGET)
+}
+
+pub fn recently_written_with_budget(
+    dir: &Path,
+    now: SystemTime,
+    window: Duration,
+    mut budget: usize,
+) -> Option<&'static str> {
     const WRITTEN: &str = "written in the last 10 min (build likely running)";
     let fresh = |p: &Path| {
-        std::fs::symlink_metadata(p)
+        fs::symlink_metadata(p)
             .and_then(|m| m.modified())
             .is_ok_and(|t| now.duration_since(t).map(|d| d < window).unwrap_or(true))
     };
     if fresh(dir) {
         return Some(WRITTEN);
     }
-    let mut budget = WRITE_SCAN_BUDGET;
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
     while let Some((d, depth)) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&d) else {
+        let Ok(entries) = fs::read_dir(&d) else {
             continue;
         };
         for e in entries.flatten() {
             if budget == 0 {
-                // Unchecked entries could be fresh: fail closed.
                 return Some("too many files to check for recent writes");
             }
             budget -= 1;
@@ -510,12 +487,12 @@ pub fn recently_written(dir: &Path, now: SystemTime, window: Duration) -> Option
     None
 }
 
-/// Entries `recently_written` may stat before giving up (and blocking).
-const WRITE_SCAN_BUDGET: usize = 50_000;
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::mothers::FakeRunner;
+    use crate::wrappers::process::RunResult;
+    use crate::wrappers::test_support::TempSandbox;
 
     const LSOF: &str = "p100\ncclaude\nfcwd\nn/Users/me/repo/wt/feat\nf3\nn/Users/me/repo/wt/feat/log.txt\np200\nccargo\nfcwd\nn/Users/me/proj\nf4\nn/dev/null\nftxt\nn/usr/bin/cargo\np300\ncbash\nfcwd\nn/\n";
 
@@ -567,10 +544,7 @@ mod tests {
             .unwrap()
             .contains("cargo"));
         assert!(a.build_running(Path::new("/Users/me/repo"), None).is_none());
-        assert!(
-            a.any_build(&[]).unwrap().contains("cargo"),
-            "cargo counts anywhere"
-        );
+        assert!(a.any_build(&[]).unwrap().contains("cargo"));
         let mut b = Activity::default();
         b.procs.push(Proc {
             pid: 5,
@@ -578,10 +552,7 @@ mod tests {
             cwd: Some("/Users/me/mcp".into()),
             ..Proc::default()
         });
-        assert!(
-            b.any_build(&[PathBuf::from("/Users/me/proj")]).is_none(),
-            "MCP server elsewhere"
-        );
+        assert!(b.any_build(&[PathBuf::from("/Users/me/proj")]).is_none());
         assert!(b.any_build(&[PathBuf::from("/Users/me/mcp")]).is_some());
         b.procs[0] = Proc {
             pid: 6,
@@ -589,7 +560,7 @@ mod tests {
             cwd: Some("/Users/me/.gradle/daemon/8.5".into()),
             ..Proc::default()
         };
-        assert!(b.any_build(&[]).unwrap().contains("java"), "gradle daemon");
+        assert!(b.any_build(&[]).unwrap().contains("java"));
     }
 
     #[test]
@@ -603,11 +574,9 @@ mod tests {
         assert!(a
             .build_running(proj, Some(&proj.join("node_modules")))
             .is_none());
-        assert!(
-            a.build_running(proj, Some(&proj.join("weird-out")))
-                .is_some(),
-            "unknown dir: careful"
-        );
+        assert!(a
+            .build_running(proj, Some(&proj.join("weird-out")))
+            .is_some());
         assert!(writes("python3.13", Some("__pycache__")));
         assert!(!writes("python3.13", Some("target")));
     }
@@ -636,8 +605,8 @@ mod tests {
 
     #[test]
     fn recent_writes_detected() {
-        let d = tempfile::TempDir::new().unwrap();
-        std::fs::create_dir_all(d.path().join("debug/deps")).unwrap();
+        let d = TempSandbox::new();
+        fs::create_dir_all(&d.path().join("debug/deps")).unwrap();
         assert!(recently_written(d.path(), SystemTime::now(), RECENT_WRITE).is_some());
         let later = SystemTime::now() + Duration::from_secs(3600);
         assert!(recently_written(d.path(), later, RECENT_WRITE).is_none());
@@ -645,24 +614,25 @@ mod tests {
 
     #[test]
     fn too_many_entries_fails_closed() {
-        let d = tempfile::TempDir::new().unwrap();
-        for i in 0..(WRITE_SCAN_BUDGET / 1000 + 1) {
-            let sub = d.path().join(format!("s{i}"));
-            std::fs::create_dir(&sub).unwrap();
-            for j in 0..1000 {
-                std::fs::File::create(sub.join(j.to_string())).unwrap();
-            }
+        let d = TempSandbox::new();
+        let sub = d.path().join("s0");
+        fs::create_dir_all(&sub).unwrap();
+        for j in 0..30 {
+            fs::create_empty_file(&sub.join(j.to_string())).unwrap();
         }
         let later = SystemTime::now() + Duration::from_secs(3600);
         assert_eq!(
-            recently_written(d.path(), later, RECENT_WRITE),
+            recently_written_with_budget(d.path(), later, RECENT_WRITE, 25),
             Some("too many files to check for recent writes")
+        );
+        assert_eq!(
+            recently_written_with_budget(d.path(), later, RECENT_WRITE, 100),
+            None
         );
     }
 
     #[test]
     fn lsof_failure_blocks_everything() {
-        use crate::engine::mothers::FakeRunner;
         let r = FakeRunner::new(&[]);
         let a = Activity::capture(&r, Path::new("/nonexistent-home"), 4242);
         assert!(a.blind.is_some());
@@ -675,8 +645,6 @@ mod tests {
 
     #[test]
     fn lsof_output_without_own_pid_is_unusable() {
-        use crate::engine::mothers::FakeRunner;
-        use crate::wrappers::process::RunResult;
         let r = FakeRunner::new(&[]).respond_if(
             "/usr/sbin/lsof",
             "-Fpcfn",
@@ -736,7 +704,6 @@ mod tests {
             .is_none());
         assert!(a.any_build(std::slice::from_ref(&proj)).is_none());
 
-        // Real `dart run build_runner` or `flutter build` still blocks!
         a.procs.push(Proc {
             pid: 13,
             comm: "dart".into(),

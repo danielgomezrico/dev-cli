@@ -1,12 +1,12 @@
-use serde_json::{json, Value};
-
 use crate::engine::agent_service::{
-    home_dir, read_stdin_payload, watched_volumes, worst, write_stdout_line,
+    home_dir, minify_hook_json, parse_hook_json, read_stdin_payload, watched_volumes, worst,
+    write_stdout_line,
 };
 use crate::engine::candidate::display_path;
 use crate::engine::config;
 use crate::engine::disk::Level;
 use crate::engine::fs_size::compact_size;
+use crate::engine::output::{obj, JsonVal};
 
 const PATTERNS: &[&str] = &[
     "no space left on device",
@@ -72,42 +72,46 @@ fn mentions_full(text: &str) -> bool {
     PATTERNS.iter().any(|p| t.contains(p))
 }
 
+fn json_text_value(v: &JsonVal) -> String {
+    match v {
+        JsonVal::Str(s) => s.clone(),
+        other => minify_hook_json(other),
+    }
+}
+
 pub fn enospc_response_with(input: &str, low: &dyn Fn() -> bool) -> Option<String> {
-    let v: Value = serde_json::from_str(input).ok()?;
+    let v = parse_hook_json(input)?;
     let event = v
         .get("hook_event_name")
-        .and_then(Value::as_str)
+        .and_then(JsonVal::as_str)
         .unwrap_or("PostToolUse");
     let hit = if event == "PostToolUseFailure" {
-        let err = match v.get("error") {
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => other.to_string(),
-            None => String::new(),
-        };
+        let err = v.get("error").map(json_text_value).unwrap_or_default();
         mentions_full(&err)
     } else {
-        let stderr = match v.get("tool_response") {
-            Some(Value::Object(m)) => m
-                .get("stderr")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-            _ => String::new(),
-        };
-        mentions_full(&stderr) && low()
+        let stderr = v
+            .get("tool_response")
+            .and_then(|tr| tr.get("stderr"))
+            .and_then(JsonVal::as_str)
+            .unwrap_or("");
+        mentions_full(stderr) && low()
     };
     if !hit {
         return None;
     }
-    Some(
-        json!({
-            "hookSpecificOutput": {
-                "hookEventName": event,
-                "additionalContext": "The disk is full (ENOSPC). Run `dev agent plan` to list what can be deleted safely, then `dev agent clean <id>...` (or `dev agent clean --safe`), then retry. Do not delete files by hand."
-            }
-        })
-        .to_string(),
-    )
+    let payload = obj([(
+        "hookSpecificOutput",
+        obj([
+            ("hookEventName", JsonVal::from(event)),
+            (
+                "additionalContext",
+                JsonVal::from(
+                    "The disk is full (ENOSPC). Run `dev agent plan` to list what can be deleted safely, then `dev agent clean <id>...` (or `dev agent clean --safe`), then retry. Do not delete files by hand.",
+                ),
+            ),
+        ]),
+    )]);
+    Some(minify_hook_json(&payload))
 }
 
 #[cfg(test)]
@@ -120,13 +124,15 @@ mod tests {
             r#"{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","error":"cp: x: No space left on device"}"#,
         )
         .unwrap();
-        let v: Value = serde_json::from_str(&out).unwrap();
+        let v = parse_hook_json(&out).unwrap();
+        let hso = v.get("hookSpecificOutput").unwrap();
         assert_eq!(
-            v["hookSpecificOutput"]["hookEventName"],
-            "PostToolUseFailure"
+            hso.get("hookEventName").and_then(JsonVal::as_str),
+            Some("PostToolUseFailure")
         );
-        assert!(v["hookSpecificOutput"]["additionalContext"]
-            .as_str()
+        assert!(hso
+            .get("additionalContext")
+            .and_then(JsonVal::as_str)
             .unwrap()
             .contains("dev agent plan"));
     }

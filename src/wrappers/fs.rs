@@ -68,6 +68,30 @@ pub fn write_string(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<
     std::fs::write(path, contents)
 }
 
+pub fn create_empty_file(path: &Path) -> std::io::Result<()> {
+    File::create(path).map(|_| ())
+}
+
+pub fn read_head_line(path: &Path, max_bytes: usize) -> Option<String> {
+    use std::io::Read;
+    let mut f = File::open(path).ok()?;
+    let mut buf = vec![0u8; max_bytes];
+    let n = f.read(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf[..n]);
+    text.lines().next().map(str::to_string)
+}
+
+pub fn read_tail_lossy(path: &Path, max_bytes: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(max_bytes)))
+        .ok()?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
 pub fn atomic_write(path: &Path, ext: &str, contents: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)

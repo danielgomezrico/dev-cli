@@ -1,16 +1,12 @@
-//! What an AI agent may delete: every candidate becomes safe, global
-//! (shared caches, only at critical disk level) or blocked with a reason.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-
-use serde::{Deserialize, Serialize};
 
 use crate::engine::activity::Activity;
 use crate::engine::candidate::{display_path, Candidate, Category, Freed, Target, Tier};
 use crate::engine::disk::{Level, Volume};
+use crate::wrappers::{fs, sys};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Safe,
     Global,
@@ -43,19 +39,16 @@ impl Status {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub id: String,
     pub status: Status,
-    /// Device id of the volume this frees space on.
     pub device: Option<u64>,
     pub candidate: Candidate,
 }
 
-/// Letters only, so TOON never quotes an id as a number.
 const ID_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz";
 
-/// 8-letter FNV-1a of category + target: stable across scans, never from labels.
 pub fn id_of(c: &Candidate) -> String {
     let key = format!("{}|{}", c.category.slug(), target_key(&c.target));
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -73,8 +66,6 @@ pub fn id_of(c: &Candidate) -> String {
 
 fn target_key(t: &Target) -> String {
     match t {
-        // Worktree removals etc.: identity is the path, not the flags
-        // (`--force` changes with status).
         Target::Action {
             freed: Freed::Paths(ps),
             exe,
@@ -102,7 +93,6 @@ fn target_key(t: &Target) -> String {
     }
 }
 
-/// Paths the candidate frees (removed paths, or the paths an action affects).
 pub fn freed_paths(c: &Candidate) -> Vec<PathBuf> {
     c.target
         .sized_paths()
@@ -120,7 +110,6 @@ pub fn is_worktree_removal(c: &Candidate) -> bool {
         && matches!(&c.target, Target::Action { exe, args, .. } if exe == "git" && args.iter().any(|a| a == "worktree"))
 }
 
-/// Status from scanner holds, live activity and tier.
 pub fn classify(c: &Candidate, act: &Activity, projects: &[PathBuf]) -> Status {
     if let Some(h) = &c.hold {
         return Status::Blocked(h.clone());
@@ -150,7 +139,6 @@ pub fn classify(c: &Candidate, act: &Activity, projects: &[PathBuf]) -> Status {
     }
 }
 
-/// Longest project root containing `path`.
 fn project_of<'a>(path: &Path, projects: &'a [PathBuf]) -> Option<&'a Path> {
     projects
         .iter()
@@ -159,8 +147,6 @@ fn project_of<'a>(path: &Path, projects: &'a [PathBuf]) -> Option<&'a Path> {
         .map(PathBuf::as_path)
 }
 
-/// Global items need a critical disk on their volume (unless `--global` was
-/// passed) and no build anywhere.
 pub fn global_allowed(
     level: Level,
     allow_global: bool,
@@ -183,13 +169,17 @@ pub fn device_of(c: &Candidate, home: &Path) -> Option<u64> {
     let paths = freed_paths(c);
     let probe = paths
         .iter()
-        .find(|p| p.exists())
+        .find(|p| fs::symlink_metadata(p).is_ok())
         .cloned()
         .unwrap_or_else(|| home.to_path_buf());
-    crate::wrappers::sys::device_of(probe.ancestors().find(|p| p.exists()).unwrap_or(home))
+    sys::device_of(
+        probe
+            .ancestors()
+            .find(|p| fs::symlink_metadata(p).is_ok())
+            .unwrap_or(home),
+    )
 }
 
-/// What the agent sees in the `path` column.
 pub fn shown_path(c: &Candidate, home: &Path) -> String {
     match &c.target {
         Target::Path { path, .. } => display_path(path, home),
@@ -206,7 +196,6 @@ pub fn shown_path(c: &Candidate, home: &Path) -> String {
     }
 }
 
-/// Safe first, then global, then blocked; volumes under pressure first; big first.
 pub fn rank(items: &mut [Item], levels: &HashMap<u64, Level>) {
     items.sort_by_key(|i| {
         let lvl = i
@@ -230,16 +219,16 @@ mod tests {
     use super::*;
     use crate::engine::activity::Proc;
     use crate::engine::candidate::Size;
+    use crate::engine::mothers::candidate_mother;
 
     fn cand(cat: Category, path: &str, tier: Tier) -> Candidate {
-        Candidate::new(
-            cat,
-            "g",
-            path,
-            Target::dir(PathBuf::from(path)),
-            Size::Bytes(10),
-            tier,
-        )
+        candidate_mother()
+            .category(cat)
+            .label(path)
+            .target(Target::dir(PathBuf::from(path)))
+            .size(Size::Bytes(10))
+            .tier(tier)
+            .build()
     }
 
     fn idle() -> Activity {
@@ -263,14 +252,17 @@ mod tests {
                 args.push("--force");
             }
             args.push("/r/wt");
-            Candidate::new(
-                Category::Worktrees,
-                "g",
-                "w",
-                Target::action("git", &args, None, Freed::Paths(vec!["/r/wt".into()])),
-                Size::Skipped,
-                Tier::Local,
-            )
+            candidate_mother()
+                .category(Category::Worktrees)
+                .label("w")
+                .target(Target::action(
+                    "git",
+                    &args,
+                    None,
+                    Freed::Paths(vec!["/r/wt".into()]),
+                ))
+                .size(Size::Skipped)
+                .build()
         };
         assert_eq!(
             id_of(&wt(false)),
@@ -290,7 +282,7 @@ mod tests {
         assert_eq!(classify(&c, &idle(), &projects), Status::Safe);
         let g = cand(Category::PackageCaches, "/nowhere/.npm", Tier::Global);
         assert_eq!(classify(&g, &idle(), &projects), Status::Global);
-        let h = c.clone().with_hold("uncommitted changes");
+        let h = c.with_hold("uncommitted changes");
         assert_eq!(
             classify(&h, &idle(), &projects),
             Status::Blocked("uncommitted changes".into())
@@ -301,14 +293,12 @@ mod tests {
     fn multi_path_items_say_how_many_paths_they_remove() {
         let home = Path::new("/h");
         let mk = |ps: &[&str]| {
-            Candidate::new(
-                Category::AgentData,
-                "g",
-                "x",
-                Target::Paths(ps.iter().map(PathBuf::from).collect()),
-                Size::Unknown,
-                Tier::Local,
-            )
+            candidate_mother()
+                .category(Category::AgentData)
+                .label("x")
+                .target(Target::Paths(ps.iter().map(PathBuf::from).collect()))
+                .size(Size::Unknown)
+                .build()
         };
         assert_eq!(shown_path(&mk(&["/h/a"]), home), "~/a");
         assert_eq!(
@@ -320,14 +310,13 @@ mod tests {
     #[test]
     fn docker_only_build_cache_for_agents() {
         let mk = |args: &[&str]| {
-            Candidate::new(
-                Category::Docker,
-                "d",
-                "x",
-                Target::action("docker", args, None, Freed::Reported),
-                Size::Unknown,
-                Tier::Local,
-            )
+            candidate_mother()
+                .category(Category::Docker)
+                .group("d")
+                .label("x")
+                .target(Target::action("docker", args, None, Freed::Reported))
+                .size(Size::Unknown)
+                .build()
         };
         assert_eq!(
             classify(&mk(&["builder", "prune", "-f"]), &idle(), &[]),

@@ -132,3 +132,19 @@ pub fn emit_doc(doc: Doc) {
 pub fn new_test_process_runner() -> impl CmdRunner {
     crate::wrappers::process::ProcessRunner::new()
 }
+
+#[cfg(test)]
+pub use crate::wrappers::process::RunResult as TestRunResult;
+
+#[cfg(test)]
+pub use crate::wrappers::test_support::TempSandbox;
+
+#[cfg(test)]
+pub fn create_dir_all(path: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(path)
+}
+
+#[cfg(test)]
+pub fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    fs::write_string(path, text)
+}

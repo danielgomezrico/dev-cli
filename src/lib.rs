@@ -25,6 +25,7 @@ pub mod wrappers {
 
 pub mod engine {
     pub mod activity;
+    pub mod agent_clean;
     pub mod agent_service;
     pub mod app_detector;
     pub mod candidate;
@@ -57,6 +58,7 @@ pub mod engine {
     pub mod tree;
     pub mod tree_ui;
     pub mod worktree_inspect;
+    pub mod worktree_rules;
 }
 
 pub mod commands {
