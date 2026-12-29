@@ -12,7 +12,7 @@ from rust_scan import find_root, lex_rust, rs_files, split_prod_and_test  # noqa
 
 BUDGET_SECONDS = 5.0
 FORBIDDEN_UNIT_IO_RE = re.compile(
-    r"\bTcpListener\s*::\s*bind\b|\bCommand\s*::\s*new\s*\(\s*\"(?:google-chrome|chromium|emulator|xcrun)\""
+    r"\bTcpListener\s*::\s*bind\b|\bCommand\s*::\s*new\s*\(\s*\"(?:google-chrome|chromium|emulator|xcrun|git)\""
 )
 
 

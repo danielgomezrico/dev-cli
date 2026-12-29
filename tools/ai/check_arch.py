@@ -23,12 +23,21 @@ EXTERN_CRATE_RE = re.compile(r"\bextern\s+crate\s+([A-Za-z_][A-Za-z0-9_]*)")
 INLINE_PATH_RE = re.compile(r"(?:::|\b)(crate|super|self|[A-Za-z_][A-Za-z0-9_]*)\s*::\s*([A-Za-z_][A-Za-z0-9_]*(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*)*)")
 DERIVE_SERDE_CLAP_RE = re.compile(r"#\s*\[\s*(?:derive\s*\([^]]*\b(?:Parser|Subcommand|Args|ValueEnum|Serialize|Deserialize)\b|command\b|arg\b|serde\b)")
 STATIC_MUT_GLOBAL_RE = re.compile(r"\bstatic\s+(?:mut\s+)?[A-Za-z_][A-Za-z0-9_]*\s*:\s*(?:[^\n=;]*\b(?:Mutex|RwLock|OnceLock|LazyLock|AtomicBool|AtomicUsize|AtomicU64)\b)")
-SERVICE_NEW_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*(?:Service|Runner|Detector|Container|Injector))\s*::\s*new\s*\(")
+SERVICE_NEW_RE = re.compile(
+    r"\b([A-Z][A-Za-z0-9_]*(?:Service|Runner|Detector|Container|Injector))\s*::\s*new\s*\("
+    r"|\b(Config\s*::\s*load(?:_lenient)?|DeletionLog\s*::\s*open|Activity\s*::\s*capture)\s*\("
+)
 INJECTOR_RE = re.compile(r"\b(?:Injector|Container)\b")
 FREE_TEXT_TRACK_RE = re.compile(r"""\.\s*track(?:_event)?\s*\(\s*["']""")
-SILENT_ERR_RE = re.compile(r"\bif\s+let\s+Err\s*\(\s*_\s*\)\s*=|\bErr\s*\(\s*_\s*\)\s*=>\s*\{\s*\}")
-RAW_BOOL_CONFIRM_RE = re.compile(r"\bpub\s+confirming\s*:\s*bool\b")
-RAW_CLI_DISPATCH_RE = re.compile(r"\bstd\s*::\s*env\s*::\s*args\b|\bCommands\s*::\s*(?:Purge|Agent|Config|Install)\b")
+MOD_DECL_RE = re.compile(r"\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
+SILENT_ERR_RE = re.compile(
+    r"\bif\s+let\s+Err\s*\(\s*_\s*\)\s*=|\bErr\s*\(\s*_\s*\)\s*=>\s*\{\s*\}"
+    r"|\bOk\s*\([^)]*\)\s*\|\s*Err\s*\(\s*_\s*\)\s*=>"
+)
+RAW_BOOL_CONFIRM_RE = re.compile(r"\b(?:confirming|filter_mode)\s*:\s*bool\b")
+RAW_CLI_DISPATCH_RE = re.compile(
+    r"\bstd\s*::\s*env\s*::\s*args\b|\b(?:Commands|AgentCmd|ConfigCmd|HookKind)\s*::"
+)
 
 
 def matches(file: str, patterns: list[str] | tuple[str, ...]) -> bool:
@@ -181,6 +190,14 @@ def _collect_edges(root: Path, all_src: list[str]) -> list[tuple[str, str, int]]
             return max(1, lo)
 
         aliases: dict[str, list[str]] = {}
+        cur_mod = _module_path_of_file(rel)
+        for m in MOD_DECL_RE.finditer(stripped):
+            child = m[1]
+            ln = line_at(m.start())
+            target = mod_index.get(tuple(cur_mod + [child]))
+            if target and target != rel:
+                edges.append((rel, target, ln))
+                aliases[child] = ["self", child]
         for m in USE_STMT_RE.finditer(stripped):
             ln = line_at(m.start())
             raw_expr = m[1]
@@ -288,6 +305,7 @@ def check_wrappers(root: Path, files: list[str] | None) -> int:
     std_io_mods = {"fs", "env", "process"}
     findings: list[str] = []
 
+    crate_owners: dict[str, list[str]] = {}
     for rel in rs_files(root, files, ("src", "tests")):
         stripped, _ = lex_rust((root / rel).read_text("utf-8"))
         prod, test = split_prod_and_test(stripped)
@@ -296,7 +314,7 @@ def check_wrappers(root: Path, files: list[str] | None) -> int:
         is_test_support = rel.startswith(TEST_SUPPORT_PREFIXES)
 
         if not is_wrapper and not is_test_file:
-            for idx, line in enumerate(prod.splitlines(), 1):
+            for idx, line in enumerate(stripped.splitlines(), 1):
                 for crate_ident in sorted(ext_crates):
                     if re.search(rf"(?:::|\b){re.escape(crate_ident)}\s*::|\buse\s+{re.escape(crate_ident)}\b|\bextern\s+crate\s+{re.escape(crate_ident)}\b", line):
                         findings.append(
@@ -311,6 +329,15 @@ def check_wrappers(root: Path, files: list[str] | None) -> int:
                         findings.append(
                             f"{rel}:{idx}: direct `std::{mod_name}` / env macro outside `src/wrappers/` — use our wrapper in `src/wrappers/`"
                         )
+                if re.search(r"\bstd\s*::\s*io\s*::\s*stdin\b", line):
+                    findings.append(
+                        f"{rel}:{idx}: direct `std::io::stdin` outside `src/wrappers/` — use `wrappers::stdio`"
+                    )
+
+        if is_wrapper and not rel.startswith("src/wrappers/test_support"):
+            for crate_ident in sorted(ext_crates):
+                if re.search(rf"(?:::|\b){re.escape(crate_ident)}\s*::|\buse\s+{re.escape(crate_ident)}\b", prod):
+                    crate_owners.setdefault(crate_ident, []).append(rel)
 
         test_section = stripped if is_test_file else test
         if not is_test_support and not is_wrapper:
@@ -337,7 +364,11 @@ def check_wrappers(root: Path, files: list[str] | None) -> int:
                             findings.append(
                                 f"{rel}:{idx}: wrapper re-exports third-party crate `{segs[0]}` (`pub use`) — expose our own types only"
                             )
-                if re.search(r"\bpub(?:\s*\([^)]*\))?\s+(?:fn|struct|enum|type|trait|const|static)\b|\bpub(?:\s*\([^)]*\))?\s+[a-z_][a-z0-9_]*\s*:", line):
+                if re.search(r"\bpub(?!\s*\()\s+(?:fn|struct|enum|type|trait|const|static)\b|\bpub(?!\s*\()\s+[a-z_][a-z0-9_]*\s*:", line):
+                    if re.search(r"\bstd\s*::\s*fs\s*::\s*File\b|&\s*File\b", line) and rel != "src/wrappers/fs.rs":
+                        findings.append(
+                            f"{rel}:{idx}: public wrapper signature leaks raw `std::fs::File`"
+                        )
                     for crate_ident in sorted(ext_crates):
                         if re.search(rf"\b{re.escape(crate_ident)}\s*::", line):
                             findings.append(
@@ -348,6 +379,13 @@ def check_wrappers(root: Path, files: list[str] | None) -> int:
                             findings.append(
                                 f"{rel}:{idx}: public wrapper signature exposes imported third-party type `{ext_ty}`"
                             )
+
+    if not files:
+        for crate_ident, owners in sorted(crate_owners.items()):
+            if len(owners) > 1:
+                findings.append(
+                    f"{owners[1]}:1: third-party crate `{crate_ident}` is imported in multiple wrappers ({', '.join(owners)}) — keep one wrapper per crate"
+                )
 
     if findings:
         print("\n".join(dict.fromkeys(findings)))
@@ -366,10 +404,11 @@ def check_di(root: Path, files: list[str] | None) -> int:
                 findings.append(
                     f"{rel}:{idx}: global state outside `src/logger.rs` — manage shared instances via the DI container in `src/wiring/`"
                 )
-            if not is_wiring and not rel.startswith(WRAPPERS_PREFIX):
+            if not is_wiring and not rel.startswith(WRAPPERS_PREFIX) and not rel.startswith("src/engine/"):
                 if sm := SERVICE_NEW_RE.search(line):
+                    who = sm[1] or sm[2]
                     findings.append(
-                        f"{rel}:{idx}: constructs `{sm[1]}::new` outside `src/wiring/` — inject via the DI container"
+                        f"{rel}:{idx}: constructs `{who}` outside `src/wiring/` / `src/engine/` — inject via the DI container"
                     )
             if rel.startswith("src/engine/") and INJECTOR_RE.search(line):
                 findings.append(

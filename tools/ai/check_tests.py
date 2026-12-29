@@ -12,7 +12,7 @@ from rust_scan import find_root, lex_rust, rs_files, split_prod_and_test  # noqa
 
 MOTHER_EXEMPT = ("mothers.rs", "tests/support/", "src/wrappers/test_support")
 RAW_DOMAIN_BUILD_RE = re.compile(
-    r"\b(?:Candidate\s*::\s*new|Candidate\s*\{|Thresholds\s*\{|SafetyCtx\s*\{|Volume\s*\{|Proc\s*\{|Entry\s*\{)"
+    r"\b(?:Candidate\s*::\s*new|Candidate\s*\{|Thresholds\s*\{|SafetyCtx\s*\{|Volume\s*\{|Proc\s*\{|Entry\s*\{|Activity\s*\{|Session\s*\{|ExecOptions\s*\{|Outcome\s*\{)"
 )
 SLEEP_IN_TEST_RE = re.compile(r"\bthread\s*::\s*sleep\b|\bstd\s*::\s*thread\s*::\s*sleep\b")
 RAW_SLEEP_CMD_RE = re.compile(r"""["']sleep["']""")
@@ -43,29 +43,31 @@ PURE_RULE_FILES = (
     "src/engine/install_edit.rs",
     "src/engine/worktree_rules.rs",
     "src/engine/guide.rs",
+    "src/engine/output.rs",
+    "src/engine/config.rs",
+    "src/engine/tree_ui.rs",
+    "src/engine/activity.rs",
 )
 EFFECTFUL_ENGINE_FILES = {
     "src/engine/mod.rs",
     "src/engine/mothers.rs",
     "src/engine/models.rs",
-    "src/engine/output.rs",
     "src/engine/cli_error.rs",
     "src/engine/report.rs",
     "src/engine/text_ui.rs",
-    "src/engine/tree_ui.rs",
-    "src/engine/activity.rs",
     "src/engine/sessions.rs",
     "src/engine/worktree_inspect.rs",
     "src/engine/executor.rs",
     "src/engine/deletion_log.rs",
     "src/engine/trash.rs",
     "src/engine/fs_size.rs",
-    "src/engine/config.rs",
     "src/engine/plan_cache.rs",
     "src/engine/install_service.rs",
     "src/engine/app_detector.rs",
+    "src/engine/app_bundles.rs",
     "src/engine/purge_service.rs",
     "src/engine/agent_service.rs",
+    "src/engine/perf_tests.rs",
 }
 
 
@@ -145,7 +147,7 @@ def check_subject(root: Path, files: list[str] | None) -> int:
         prod_structs = set(re.findall(r"\bpub\s+struct\s+([A-Z][A-Za-z0-9_]*)\b", prod))
         for fn_name, ln, body in _test_fn_bodies(code):
             for st in sorted(prod_structs):
-                if re.search(rf"\b{re.escape(st)}\s*::\s*(?:new|load|load_from|open|capture)\s*\(", body):
+                if re.search(rf"\b{re.escape(st)}\s*::\s*(?:new|load|load_from|open|capture|build|default)\s*\(", body):
                     findings.append(
                         f"{rel}:{ln}: test `{fn_name}` constructs `{st}` directly — build the code under test via `subject(...)`"
                     )
@@ -204,6 +206,15 @@ def check_proptests(root: Path, files: list[str] | None) -> int:
             findings.append(f"{rel}:1: pure rule module has no `proptest!` property test")
         if not TEST_ATTR_RE.search(test_code):
             findings.append(f"{rel}:1: pure rule module has no concrete `#[test]` anchor example")
+    for rel in rs_files(root, files, ("src", "tests")):
+        if _is_mother_file(rel):
+            continue
+        stripped, _ = lex_rust((root / rel).read_text("utf-8"))
+        for idx, line in enumerate(stripped.splitlines(), 1):
+            if "prop_compose!" in line:
+                findings.append(
+                    f"{rel}:{idx}: `prop_compose!` generator defined outside `mothers.rs` — move generators to Object Mothers"
+                )
     if findings:
         print("\n".join(findings))
         return 1

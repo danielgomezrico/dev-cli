@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 from rust_scan import find_root, lex_rust, rs_files, split_prod_and_test  # noqa: E402
 
 MAX_FILE_LINES = 550
+MAX_RAW_FILE_LINES = 780
 MAX_FN_LINES = 80
 
 SUPPRESSION_RE = re.compile(r"#\s*!?\s*\[\s*(allow|expect)\s*\(")
@@ -20,7 +21,7 @@ TODO_WORD_RE = re.compile(r"\b(TODO|FIXME|XXX|HACK)\b")
 MD_CHECKBOX_RE = re.compile(r"^\s*[-*]\s+\[[ xX]\]\s+")
 PRINT_MACRO_RE = re.compile(r"\b(println|eprintln|print|eprint|dbg)\s*!")
 PRINT_IMPORT_RE = re.compile(r"\bstd\s*::\s*(println|eprintln|print|eprint|dbg)\b")
-LOGGER_OBJ_RE = re.compile(r"\bLogger\s*::|\blogger\s*\.\s*(info|warn|err|error|debug|detail|success)\s*\(")
+LOGGER_OBJ_RE = re.compile(r"\bLogger\b|\blogger\s*\.\s*(info|warn|err|error|debug|detail|success|progress|progress_bar|progress_group)\s*\(")
 FN_START_RE = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 
 
@@ -138,7 +139,7 @@ def check_logger(root: Path, files: list[str] | None) -> int:
         stripped, _ = lex_rust((root / rel).read_text("utf-8"))
         prod, test = split_prod_and_test(stripped)
         for idx, line in enumerate(stripped.splitlines(), 1):
-            if LOGGER_OBJ_RE.search(line):
+            if rel != "src/logger.rs" and LOGGER_OBJ_RE.search(line):
                 findings.append(f"{rel}:{idx}: qualified logger call — call bare `d(...)`, `w(...)`, or `e(...)` from `crate::logger`")
             if rel not in ALLOWED_PRINT_FILES:
                 if PRINT_MACRO_RE.search(line) or PRINT_IMPORT_RE.search(line):
@@ -208,6 +209,11 @@ def check_sizes(root: Path, files: list[str] | None) -> int:
     findings: list[str] = []
     for rel in rs_files(root, files):
         raw = (root / rel).read_text("utf-8")
+        total_raw = len(raw.splitlines())
+        if total_raw > MAX_RAW_FILE_LINES:
+            findings.append(
+                f"{rel}:1: file has {total_raw} total lines (read-window limit {MAX_RAW_FILE_LINES}) — split by reason to change"
+            )
         stripped, _ = lex_rust(raw)
         prod, _ = split_prod_and_test(stripped)
         prod_lines = sum(1 for ln in prod.splitlines() if ln.strip())

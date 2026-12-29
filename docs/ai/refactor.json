@@ -49,8 +49,6 @@
         "src/parallel.rs": "src/wrappers/parallel.rs",
         "src/runner.rs": "src/wrappers/process.rs",
         "src/output/toon.rs": "src/wrappers/toon.rs",
-        "src/cli_error.rs": "src/wrappers/cli_error.rs",
-        "src/tui/keys.rs": "src/wrappers/tui_keys.rs",
         "src/tui/prompt.rs": "src/wrappers/prompt.rs",
         "src/tui/mod.rs": "src/wrappers/tui.rs"
       },
@@ -61,7 +59,10 @@
         ]
       ],
       "links": [],
-      "deletes": [],
+      "deletes": [
+        "src/cli_error.rs",
+        "src/tui/keys.rs"
+      ],
       "breaks": [],
       "unaffected": {},
       "done": false

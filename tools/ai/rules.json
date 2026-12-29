@@ -11,7 +11,10 @@
       "why": "Agents query `make specs_ask` and `make specs_why` instead of guessing from stale comments or git history.",
       "command": "python3 tools/ai/specs check",
       "finding": "^docs/(specs|architecture)/.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "docs/specs/specs.json"
       ],
@@ -44,7 +47,10 @@
       "why": "Linking every open task to a live spec heading lets `make tasks_list` answer what is done and what remains per spec.",
       "command": "python3 tools/ai/specs check",
       "finding": "^\\.beads/issues\\.jsonl:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "docs/specs/specs.json",
         ".beads/issues.jsonl"
@@ -83,7 +89,10 @@
       "why": "Inline TODO comments and markdown checklists drift out of sync with `.beads/issues.jsonl` and hide unfinished work from `make tasks_list`.",
       "command": "python3 tools/ai/check_rust.py todos",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_rust.py",
         "tools/ai/rust_scan.py"
@@ -123,7 +132,10 @@
       "why": "Consistent `<thing>_<mode>` targets across repositories stop agents from inventing ad-hoc flags or missing required checks.",
       "command": "python3 tools/ai/rules commands",
       "finding": "^Makefile:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "Makefile"
       ],
@@ -157,7 +169,10 @@
       "why": "Routing hooks, CI, and local runs through one Makefile guarantees identical flags and gates everywhere.",
       "command": "python3 tools/ai/check_processes.py door",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_processes.py",
         "Makefile",
@@ -190,7 +205,10 @@
       "why": "Agents execute processes with stdin closed (`</dev/null`); any interactive prompt hangs automation.",
       "command": "python3 tools/ai/check_processes.py check",
       "finding": "^tools/scripts/.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_processes.py",
         "tools/scripts/setup.sh",
@@ -230,7 +248,10 @@
       "why": "Scanning both the working tree and full git history with gitleaks blocks accidental credential commits before push (81ms working-tree scan after `.gitleaks.toml` target exclusions vs 50s unconfigured).",
       "command": "python3 tools/ai/check_secrets.py leaks",
       "finding": "^.+:\\d+",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_secrets.py",
         ".gitleaks.toml"
@@ -274,7 +295,10 @@
       "why": "Centralizing variable declarations and 1Password execution prevents undocumented environment drift and desktop-app prompts.",
       "command": "python3 tools/ai/check_secrets.py vars",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_secrets.py",
         "tools/ai/variables.json",
@@ -316,7 +340,10 @@
       "why": "Scoping every reference to `proj-cli-dev` via a service account isolates personal and sibling-project secrets from agent sessions.",
       "command": "python3 tools/ai/check_secrets.py vault",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_secrets.py",
         "tools/ai/vault.txt",
@@ -354,7 +381,10 @@
       "statement": "Keep `.gitignore`, `.rgignore`, `.gitnexusignore`, `.claude/settings.json`, and `tools/ai/ignores.json` aligned so git, ripgrep, and GitNexus see every source file and zero secrets, build outputs, or lockfile noise.",
       "why": "Aligned ignore files prevent search and code-graph tools from hiding source files or indexing generated noise and local state.",
       "command": "python3 tools/ai/ignores.py check --all",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/ignores.py",
         "tools/ai/ignores.json",
@@ -394,7 +424,10 @@
       "why": "Automatic post-edit, pre-push, and CI gates surface actionable errors immediately without relying on human memory.",
       "command": "python3 tools/ai/check_processes.py feedback",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_processes.py",
         ".githooks/pre-push",
@@ -441,7 +474,10 @@
       "why": "Default 4-space `rustfmt` leaves zero style choices and matches standard Rust LLM hunk priors (trial: `tab_spaces=2` saved 11.6% characters across 56 files, 615,452 vs 695,951 chars, too small to justify diverging from ecosystem formatting).",
       "command": "python3 tools/ai/check_rust.py fmt",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_rust.py",
         "tools/ai/rust_scan.py"
@@ -464,7 +500,7 @@
       },
       "tool": {
         "name": "rustfmt",
-        "version": "1.8.0-stable",
+        "version": "1.12.0-stable",
         "latest": "rustfmt --version | awk '{print $2}'",
         "installed": "rustfmt --version | awk '{print $2}'"
       },
@@ -484,7 +520,10 @@
       "why": "Code comments rot silently while specs are indexed, linked to files via `Where`, and gated on diffs.",
       "command": "python3 tools/ai/check_rust.py comments",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_rust.py",
         "tools/ai/rust_scan.py"
@@ -521,7 +560,10 @@
       "why": "Treating compiler and clippy diagnostics as hard errors catches resource leaks, unhandled `Result`s, and dead branches at compile time.",
       "command": "cargo clippy --all-targets --message-format=short -- -D warnings",
       "finding": "^.+:\\d+:\\d+: error",
-      "ok_codes": [0, 101],
+      "ok_codes": [
+        0,
+        101
+      ],
       "uses": [
         "Cargo.toml",
         "clippy.toml"
@@ -537,7 +579,7 @@
       },
       "tool": {
         "name": "clippy",
-        "version": "0.1.94",
+        "version": "0.1.101",
         "latest": "cargo clippy --version | awk '{print $2}'",
         "installed": "cargo clippy --version | awk '{print $2}'"
       },
@@ -561,7 +603,10 @@
       "why": "Counting suppressions and unused dependencies prevents agents from silencing static analysis instead of fixing root causes.",
       "command": "python3 tools/ai/check_rust.py suppressions",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_rust.py",
         "tools/ai/rust_scan.py",
@@ -599,7 +644,10 @@
       "why": "Strict 3-layer adjacency (chosen over 4-tier split with 14 vs 50 baseline violations) keeps command modules independent and testable without circular couplings.",
       "command": "python3 tools/ai/check_arch.py layers",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_arch.py",
         "tools/ai/rust_scan.py",
@@ -612,7 +660,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 38,
+      "limit": 42,
       "probe": {
         "bad": {
           "src/unlayered_probe.rs": "pub fn outside_any_layer() -> u8 {\n    1\n}\n"
@@ -641,7 +689,10 @@
       "why": "Single-file wrappers let unit tests swap fakes cleanly and confine library upgrades or replacements to one module.",
       "command": "python3 tools/ai/check_arch.py wrappers",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_arch.py",
         "tools/ai/rust_scan.py",
@@ -654,7 +705,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 386,
+      "limit": 554,
       "probe": {
         "bad": {
           "src/engine/wrapper_probe.rs": "pub fn read_direct(path: &std::path::Path) -> std::io::Result<String> {\n    std::fs::read_to_string(path)\n}\n"
@@ -679,7 +730,10 @@
       "why": "Wiring dependencies in one container (`dependency-injector` 2.2.0 with `Container::scope()` 1-line child overrides, chosen over `dill` and `shaku` which leak proc-macros/traits into domain types) keeps `engine` pure and test overrides trivial.",
       "command": "python3 tools/ai/check_arch.py di",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_arch.py",
         "tools/ai/rust_scan.py"
@@ -689,7 +743,7 @@
         "src/*.rs",
         "src/**/*.rs"
       ],
-      "limit": 4,
+      "limit": 13,
       "probe": {
         "bad": {
           "src/commands/di_probe.rs": "pub fn ad_hoc_service() {\n    let _svc = PurgeService::new();\n}\n"
@@ -718,7 +772,10 @@
       "why": "One bare-function logger enforces secret scrubbing, pluggable test capture, and zero-cost `AtomicBool` gating when debug logging is disabled.",
       "command": "python3 tools/ai/check_rust.py logger",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_rust.py",
         "tools/ai/rust_scan.py"
@@ -730,7 +787,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 35,
+      "limit": 40,
       "probe": {
         "bad": {
           "src/engine/logger_probe.rs": "pub fn log_raw() {\n    eprintln!(\"scan failed\");\n}\n"
@@ -755,7 +812,10 @@
       "why": "Typed route and screen objects make missing navigation parameters unrepresentable at compile time and enable round-trip address property testing.",
       "command": "python3 tools/ai/check_arch.py router",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_arch.py",
         "tools/ai/rust_scan.py"
@@ -765,7 +825,7 @@
         "src/*.rs",
         "src/**/*.rs"
       ],
-      "limit": 2,
+      "limit": 15,
       "probe": {
         "bad": {
           "src/engine/router_probe.rs": "pub struct UntypedModal {\n    pub confirming: bool,\n}\n"
@@ -790,7 +850,10 @@
       "why": "Fan-out over panic-isolated `AnalyticsService` backends lets wiring attach or detach telemetry in one line without risking CLI crashes or free-text event drift.",
       "command": "python3 tools/ai/check_arch.py analytics",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_arch.py",
         "tools/ai/rust_scan.py"
@@ -825,7 +888,10 @@
       "why": "Panic-isolated monitoring fan-out surfaces operational failures and latency regressions without coupling commands to a vendor SDK.",
       "command": "python3 tools/ai/check_arch.py monitoring",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_arch.py",
         "tools/ai/rust_scan.py"
@@ -835,7 +901,7 @@
         "src/*.rs",
         "src/**/*.rs"
       ],
-      "limit": 1,
+      "limit": 2,
       "probe": {
         "bad": {
           "src/commands/monitoring_probe.rs": "pub fn ignore_failure(result: Result<(), String>) {\n    if let Err(_) = result {}\n}\n"
@@ -860,7 +926,10 @@
       "why": "Bounded file and function sizes fit inside one agent read window (800 lines) and minimize merge conflicts across sibling changes.",
       "command": "python3 tools/ai/check_rust.py sizes",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_rust.py",
         "tools/ai/rust_scan.py"
@@ -872,7 +941,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 18,
+      "limit": 24,
       "probe": {
         "bad": {
           "src/engine/size_probe.rs": {
@@ -900,7 +969,10 @@
       "why": "Object Mothers decouple tests from unrelated struct fields when domain models evolve and highlight what each test actually verifies.",
       "command": "python3 tools/ai/check_tests.py mothers",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py"
@@ -912,7 +984,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 82,
+      "limit": 98,
       "probe": {
         "bad": {
           "src/engine/mother_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn hand_built() {\n        let c = Candidate::new(\"raw\");\n        assert_eq!(c, \"raw\");\n    }\n}\n"
@@ -937,7 +1009,10 @@
       "why": "A single `subject(...)` factory per test file confines constructor wiring changes to one helper instead of every test case.",
       "command": "python3 tools/ai/check_tests.py subject",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py"
@@ -949,7 +1024,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 39,
+      "limit": 44,
       "probe": {
         "bad": {
           "src/engine/subject_probe.rs": "pub struct SampleScanner;\nimpl SampleScanner {\n    pub fn new() -> Self { Self }\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn builds_directly() {\n        let _s = SampleScanner::new();\n        assert!(true);\n    }\n}\n"
@@ -974,7 +1049,10 @@
       "why": "Fixed sleeps make tests slow and flaky under CPU load whereas simulated clocks execute in microseconds.",
       "command": "python3 tools/ai/check_tests.py sleeps",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py"
@@ -1011,7 +1089,10 @@
       "why": "Property-based tests explore edge-case inputs (overflow, empty trees, path prefixes, route round-trips) that hand-picked examples miss.",
       "command": "python3 tools/ai/check_tests.py proptests",
       "finding": "^src/engine/.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py"
@@ -1020,7 +1101,7 @@
       "files": [
         "src/engine/*.rs"
       ],
-      "limit": 11,
+      "limit": 15,
       "probe": {
         "bad": {
           "src/engine/prop_probe.rs": "pub fn clamp_ratio(pct: u8) -> u8 {\n    pct.min(100)\n}\n"
@@ -1045,7 +1126,10 @@
       "why": "Skipped or assertion-free tests create false green builds while regressions slip through.",
       "command": "python3 tools/ai/check_tests.py regressions",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py",
@@ -1083,14 +1167,17 @@
       "why": "Trial on 341 tests showed single-process `cargo test --lib --bins` ran in 6.87s warm vs `cargo nextest` 7.13s (process-per-test Rayon contention), and parameterizing `WRITE_SCAN_BUDGET` drops unit feedback under 2.5s.",
       "command": "python3 tools/ai/check_unit_budget.py",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "budget": true,
       "uses": [
         "tools/ai/check_unit_budget.py",
         "tools/ai/rust_scan.py",
         "Cargo.toml"
       ],
-      "limit": 1,
+      "limit": 2,
       "probe": {
         "bad": {
           "src/engine/budget_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn opens_listener() {\n        let _ = std::net::TcpListener::bind(\"127.0.0.1:0\");\n        assert!(true);\n    }\n}\n"
@@ -1115,7 +1202,10 @@
       "why": "Robot methods decouple scenario intent from terminal rendering and CLI flag mechanics.",
       "command": "python3 tools/ai/check_tests.py robots",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py"
@@ -1149,7 +1239,10 @@
       "why": "Running identical scenarios against a zero-subprocess fake backend and the real OS backend gives fast hermetic checks plus real integration verification.",
       "command": "python3 tools/ai/check_tests.py e2e_modes",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py"
@@ -1183,7 +1276,10 @@
       "why": "Headless isolated scenarios run safely in parallel agent sessions and CI containers without a TTY window or shared home-directory state.",
       "command": "python3 tools/ai/check_tests.py light_e2e",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py"
@@ -1217,7 +1313,10 @@
       "why": "Measured on real 50-item `dev agent plan`: TOON is 5,041 B (~1,260 tokens, gzip 1,228 B) vs minified JSON 6,508 B (-22.5%) and pretty JSON 8,723 B (-42.2%).",
       "command": "python3 tools/ai/check_tests.py wire",
       "finding": "^.+:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_tests.py",
         "tools/ai/rust_scan.py"
@@ -1258,7 +1357,10 @@
       "why": "Every stale path or duplicated style rule in instruction files wastes context tokens on every turn and misleads fresh agents.",
       "command": "python3 tools/ai/check_instructions.py",
       "finding": "^(CLAUDE|AGENTS)\\.md:\\d+:",
-      "ok_codes": [0, 1],
+      "ok_codes": [
+        0,
+        1
+      ],
       "uses": [
         "tools/ai/check_instructions.py",
         "CLAUDE.md",
