@@ -11,7 +11,7 @@ SPEC ?=
 SET ?= default
 CMD ?= cargo run -q -- agent status
 
-.PHONY: help setup clean run build build_release build_install build_uninstall build_skill \
+.PHONY: help setup clean run build build_release build_install build_uninstall build_skill build_site \
 	test test_unit test_e2e test_e2e_real test_mutation \
 	format lint lint_fmt lint_clippy lint_skill lint_rules lint_specs lint_ignores \
 	check check_quick check_change \
@@ -48,6 +48,9 @@ build_uninstall: ## uninstall local dev binary
 
 build_skill: ## regenerate skills/dev/SKILL.md from CLI
 	@cargo run -q -- agent skill > skills/dev/SKILL.md
+
+build_site: ## build static marketing site into site/dist
+	@bash site/build.sh site/dist
 
 test: ## run unit, checker, and mocked e2e tests
 	@$(MAKE) --no-print-directory test_unit
@@ -95,14 +98,14 @@ lint_specs: ## check decision specs, feature links, instruction paths, and tasks
 lint_ignores: ## verify git, search, and code graph visibility and secret ignores
 	@$(IGNORES) check --all
 
-check: ## run all lints and tests before a push
+check: ## run all lints, spec gate, and tests before a push
 	@$(MAKE) --no-print-directory lint
+	@$(MAKE) --no-print-directory check_change
 	@$(MAKE) --no-print-directory test
 
-check_quick: ## run fast rule checks and affected unit tests on FILES
+check_quick: ## run fast rule checks and unit tests on space-separated FILES
 	@if [ -n "$(FILES)" ]; then \
 		$(RULES) quick $(FILES); \
-		TESTS="$$( $(SPECS) tests $(FILES) 2>/dev/null || true )"; \
 		if [ -f src/lib.rs ]; then cargo test --lib --bins -q; else cargo test --bins -q; fi; \
 	else \
 		$(RULES) check; \

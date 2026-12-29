@@ -57,6 +57,12 @@ mod tests {
     use crate::wrappers::test_support::prop::*;
 
     #[test]
+    fn zero_bytes_formats_as_zero_b() {
+        assert_eq!(human_size(0), "0 B");
+        assert_eq!(compact_size(0), "0B");
+    }
+
+    #[test]
     fn compact_and_human_size_tables_and_parse_units() {
         assert_eq!(compact_size(0), "0B");
         assert_eq!(compact_size(512 << 20), "512MB");

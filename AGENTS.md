@@ -3,9 +3,9 @@
 ## Rules and commands
 
 - Rules with their reasons, wrong and right samples: `docs/ai/rules.md`, from `tools/ai/rules.json`. Change a rule only with the skill `ai-architecture:evolve-ai-rules`.
-- `make help` lists all commands. After an edit: `make check_quick FILES="…"`. Done means `make check` passes.
+- `make help` lists all commands. After an edit: `make check_quick FILES="src/lib.rs src/main.rs"` (space-separated paths). Done means `make check` passes (runs all lints, `make check_change`, and unit + mocked E2E tests).
 - Do not weaken a test, a rule or a limit. When a test contradicts the spec, stop and say so.
-- Variables and keys come from 1Password, through `tools/scripts/secrets_run.sh`, and only from the vault `proj-cli-dev`. Never open another vault, never print a value, never write a `.env` file. One is missing: say its name and stop.
+- Variables and keys come from 1Password via `make secrets_run SET=default CMD="…"` (backed by `tools/scripts/secrets_run.sh`), and only from the vault `proj-cli-dev`. Never open another vault, never print a value, never write a `.env` file. One is missing: say its name and stop.
 
 ## Why is the code like this?
 
@@ -21,5 +21,5 @@
 ## Surprises and prohibitions
 
 - Never print diagnostic logs to `stdout`: `dev agent` emits machine-parsed TOON on `stdout` (and JSON on `dev agent hook enospc`). Use bare `d(...)`, `w(...)`, `e(...)` from `crate::logger`.
-- Refresh GitNexus only in the main checkout (`gitnexus analyze --index-only`), never inside a git worktree.
-- Run impact analysis via GitNexus before editing symbols and `detect_changes` before committing.
+- Refresh GitNexus only in the main checkout (`npx gitnexus analyze --index-only`), never inside a git worktree.
+- Run impact analysis via GitNexus MCP (`impact`) before editing symbols and `detect_changes` before committing; when a new or moved worktree symbol reports `risk: UNKNOWN`, confirm callers with `rg` first.
