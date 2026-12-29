@@ -55,7 +55,7 @@ test: ## run unit, checker, and mocked e2e tests
 
 test_unit: ## run Rust unit tests and AI checker self-tests
 	@python3 tools/ai/test_checks.py
-	@cargo test --lib --bins
+	@if [ -f src/lib.rs ]; then cargo test --lib --bins; else cargo test --bins; fi
 
 test_e2e: ## run headless CLI and TUI e2e scenarios against mocked backend
 	@DEV_E2E_MODE=mock cargo test --tests
@@ -103,7 +103,7 @@ check_quick: ## run fast rule checks and affected unit tests on FILES
 	@if [ -n "$(FILES)" ]; then \
 		$(RULES) quick $(FILES); \
 		TESTS="$$( $(SPECS) tests $(FILES) 2>/dev/null || true )"; \
-		cargo test --lib --bins -q; \
+		if [ -f src/lib.rs ]; then cargo test --lib --bins -q; else cargo test --bins -q; fi; \
 	else \
 		$(RULES) check; \
 	fi

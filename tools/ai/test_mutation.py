@@ -37,8 +37,9 @@ def main() -> int:
             applied += 1
             try:
                 path.write_text(mutated, "utf-8")
+                targets = ["--lib", "--bins"] if (root / "src/lib.rs").is_file() else ["--bins"]
                 res = subprocess.run(
-                    ["cargo", "test", "--lib", "--bins", "-q"],
+                    ["cargo", "test", *targets, "-q"],
                     cwd=root,
                     capture_output=True,
                     text=True,

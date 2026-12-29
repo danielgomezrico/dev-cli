@@ -1090,7 +1090,7 @@
         "tools/ai/rust_scan.py",
         "Cargo.toml"
       ],
-      "limit": 0,
+      "limit": 1,
       "probe": {
         "bad": {
           "src/engine/budget_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn opens_listener() {\n        let _ = std::net::TcpListener::bind(\"127.0.0.1:0\");\n        assert!(true);\n    }\n}\n"

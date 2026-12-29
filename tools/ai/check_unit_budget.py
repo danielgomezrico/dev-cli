@@ -31,9 +31,10 @@ def main() -> int:
             if FORBIDDEN_UNIT_IO_RE.search(orig):
                 findings.append(f"{rel}:{idx}: unit test starts a server, browser, or emulator")
 
-    subprocess.run(["cargo", "test", "--lib", "--bins", "--no-run", "-q"], cwd=root, capture_output=True, check=False)
+    targets = ["--lib", "--bins"] if (root / "src/lib.rs").is_file() else ["--bins"]
+    subprocess.run(["cargo", "test", *targets, "--no-run", "-q"], cwd=root, capture_output=True, check=False)
     t0 = time.perf_counter()
-    res = subprocess.run(["cargo", "test", "--lib", "--bins", "-q"], cwd=root, capture_output=True, text=True, check=False)
+    res = subprocess.run(["cargo", "test", *targets, "-q"], cwd=root, capture_output=True, text=True, check=False)
     elapsed = time.perf_counter() - t0
     if res.returncode != 0:
         findings.append(f"Cargo.toml:1: unit test suite failed (exit {res.returncode})")
