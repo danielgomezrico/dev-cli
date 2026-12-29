@@ -1,6 +1,9 @@
 target/
 .agents/
 .worktree/
+site/dist/
+site/public/music/.traces/
+__pycache__/
 
 # Beads / Dolt files (added by bd init)
 .dolt/

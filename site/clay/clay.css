@@ -1,0 +1,10 @@
+/* The clay's box is a little larger than the frame, so shakes and cuts never show its edge. */
+.clay{position:absolute;inset:-3%;opacity:0;transform-origin:50% 100%}
+.clay canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* it is set down on the table when it is ready */
+.clay[data-ready]{opacity:1;animation:set-down calc(var(--beat)*.9) both}
+@keyframes set-down{0%{opacity:0;translate:0 -5%;animation-timing-function:ease-in}38%{opacity:1;translate:none;scale:1.02 .97}64%{scale:.995 1.01}100%{scale:1}}
+/* the words of a bubble. bubbles.ts fits the clay to this box and moves both on the same poses */
+.clay .bubble{position:absolute;left:0;top:0;width:max-content;opacity:0;animation:none;transform-origin:50% 50%;pointer-events:none}
+/* for browsers that cannot draw the clay */
+.story:not([data-flat]) .flat{display:none}

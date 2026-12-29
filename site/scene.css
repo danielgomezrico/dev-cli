@@ -1,0 +1,467 @@
+/* hallmark v2.0.0 · theme: hum (2/3, seed dev-purge-rust-cli-b382·96a0cbec·2026-12-29·r0) · genre: playful · shape: story-clay · signature: morphable clay SSD platter & four worktree critters */
+/* critique: rectangular clay studio bench, foreground reclaim dish, non-pill stamped timestamps, full-viewport #install without horizontal clip */
+
+:root {
+  --color-paper: oklch(96.8% 0.014 93);
+  --color-paper-2: oklch(93.8% 0.022 92);
+  --color-paper-3: oklch(89.5% 0.028 90);
+  --color-ink: oklch(18.5% 0.018 252);
+  --color-ink-soft: oklch(29% 0.02 252);
+  --color-paper-ink: oklch(97.2% 0.012 93);
+  --color-paper-muted: oklch(84% 0.022 86);
+  --color-rule: oklch(82% 0.026 88);
+  --color-accent: oklch(86.5% 0.17 94);
+  --color-accent-deep: oklch(68% 0.155 88);
+  --color-accent-ink: oklch(18.5% 0.018 252);
+  --color-card: oklch(98.5% 0.009 94);
+  --color-card-edge: oklch(76% 0.042 88);
+  --color-bubble-ink: oklch(24% 0.048 40);
+  --color-night-bg: oklch(17.5% 0.026 262);
+  --color-night-card: oklch(23% 0.028 260);
+  --color-night-rule: oklch(34% 0.03 258);
+
+  --sky-dawn-top: oklch(90.5% 0.058 78);
+  --sky-dawn-bot: oklch(96.5% 0.025 94);
+  --sky-studio-top: oklch(92% 0.046 102);
+  --sky-studio-bot: oklch(97% 0.018 95);
+  --sky-heat-top: oklch(69% 0.155 38);
+  --sky-heat-bot: oklch(86% 0.095 62);
+  --sky-outage-top: oklch(17% 0.03 254);
+  --sky-outage-bot: oklch(27.5% 0.036 246);
+  --sky-gold-top: oklch(82% 0.15 84);
+  --sky-gold-bot: oklch(94.5% 0.065 92);
+  --sky-mint-top: oklch(88% 0.078 154);
+  --sky-mint-bot: oklch(96.5% 0.024 120);
+  --sky-dusk-top: oklch(20% 0.042 278);
+  --sky-dusk-bot: oklch(35% 0.078 58);
+
+  --shadow-ink: oklch(18.5% 0.018 252 / 0.24);
+  --shadow-card: 0 12px 28px -14px oklch(10% 0.02 252 / 0.44);
+  --font-display: "Chillax", ui-rounded, system-ui, -apple-system, sans-serif;
+  --font-body: var(--font-display);
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --radius-card: 24px;
+  --radius-stock: 16px;
+  --radius-code: 14px;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  overflow-x: clip;
+  font-family: var(--font-body);
+  background: var(--color-night-bg);
+  color: var(--color-ink);
+}
+
+h1, h2, p, pre {
+  margin: 0;
+}
+
+.sr-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.story {
+  --ink: var(--color-ink);
+  --paper: var(--color-paper-ink);
+}
+
+/* Override story.css default 30% bar track for >= 3:1 non-text contrast across all skies */
+.bars i {
+  background: color-mix(in srgb, currentColor 48%, transparent);
+}
+
+/* Replace story.css `.on .line` opacity fade-up with a crisp spring settle so no banned fade-ups occur */
+.on .line {
+  animation: line-settle calc(var(--beat, 0.625s) * 0.36) var(--ease-spring) both;
+}
+
+@keyframes line-settle {
+  0% { transform: translateY(7px) scale(0.985); }
+  100% { transform: none; }
+}
+
+.dawn { background: linear-gradient(180deg, var(--sky-dawn-top), var(--sky-dawn-bot) 64%); }
+.studio { background: linear-gradient(180deg, var(--sky-studio-top), var(--sky-studio-bot) 64%); }
+.heat { background: linear-gradient(180deg, var(--sky-heat-top), var(--sky-heat-bot) 66%); }
+.outage { background: linear-gradient(180deg, var(--sky-outage-top), var(--sky-outage-bot) 68%); }
+.gold { background: linear-gradient(180deg, var(--sky-gold-top), var(--sky-gold-bot) 64%); }
+.mint { background: linear-gradient(180deg, var(--sky-mint-top), var(--sky-mint-bot) 64%); }
+.dusk { background: linear-gradient(180deg, var(--sky-dusk-top), var(--sky-dusk-bot) 72%); }
+
+.sky {
+  --iris-x: 66%;
+  --iris-y: 58%;
+}
+
+.flat {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.42;
+}
+
+.story[data-flat] .flat {
+  display: block;
+}
+
+/* Pressed directly into the sculpted 3D clay sheet so surface lumps & grain show through */
+.bubble {
+  padding: 0.52em 0.98em 0.58em;
+  color: var(--color-bubble-ink);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: clamp(15px, 1.32vw, 19px);
+  line-height: 1.05;
+  letter-spacing: -0.015em;
+  mix-blend-mode: multiply;
+  white-space: nowrap;
+}
+
+.caption {
+  position: absolute;
+  left: max(24px, 5vw);
+  top: 44px;
+  bottom: 84px;
+  width: min(39vw, 530px);
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 14px;
+  color: var(--color-ink);
+}
+
+.step[data-tone="dark"] .caption {
+  color: var(--color-paper-ink);
+}
+
+/* Plain stamped timestamp — no pill box so it never mimics or competes with 3D clay bubbles */
+.when {
+  display: inline-block;
+  color: var(--color-ink-soft);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: clamp(14px, 1.15vw, 17px);
+  line-height: 1.2;
+}
+
+.step[data-tone="dark"] .when {
+  color: var(--color-paper-muted);
+}
+
+.caption :is(h1, h2) {
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(33px, 4.6vw, 70px);
+  line-height: 1.01;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.caption p {
+  font-family: var(--font-body);
+  font-size: clamp(19px, 1.95vw, 27px);
+  font-weight: 600;
+  line-height: 1.32;
+  max-width: 24em;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: clamp(19px, 1.95vw, 27px);
+}
+
+.cta,
+.dock [data-dock],
+.copy-btn {
+  --edge: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--radius-stock);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.1;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 var(--edge) 0 0 var(--color-accent-deep), 0 8px 16px -6px var(--shadow-ink);
+  transition: translate calc(var(--beat, 0.625s) * 0.25) var(--ease-spring), box-shadow calc(var(--beat, 0.625s) * 0.25) var(--ease-spring);
+}
+
+.cta.secondary,
+.copy-btn.secondary {
+  background: var(--color-card);
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-rule), 0 var(--edge) 0 0 var(--color-card-edge);
+  transition-timing-function: var(--ease-snap);
+}
+
+.cta:hover,
+.dock [data-dock]:hover,
+.copy-btn:hover {
+  --edge: 7px;
+  translate: 0 -2px;
+}
+
+.cta:active,
+.dock [data-dock]:active,
+.copy-btn:active {
+  --edge: 1px;
+  translate: 0 4px;
+}
+
+.cta:focus-visible,
+.dock [data-dock]:focus-visible,
+.copy-btn:focus-visible,
+.colophon a:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+.dock [data-dock] {
+  min-height: var(--ctl);
+  padding: 0 18px;
+  font-size: 16px;
+}
+
+.after {
+  min-height: 100svh;
+  padding: clamp(56px, 10vh, 112px) max(24px, 5vw);
+  background: var(--color-night-bg);
+  color: var(--color-paper-ink);
+  display: grid;
+  align-items: center;
+}
+
+.after-inner {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  display: grid;
+  gap: 36px;
+}
+
+.install-head {
+  display: grid;
+  gap: 12px;
+  max-width: 680px;
+}
+
+.install-head h2 {
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(28px, 3.4vw, 46px);
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+}
+
+.install-head p {
+  font-size: clamp(17px, 1.4vw, 20px);
+  line-height: 1.45;
+  color: var(--color-paper-muted);
+}
+
+.command-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 24px;
+}
+
+.command-card {
+  min-width: 0;
+  padding: 24px;
+  border-radius: var(--radius-card);
+  background: var(--color-night-card);
+  border: 1px solid var(--color-night-rule);
+  box-shadow: var(--shadow-card);
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  gap: 16px;
+}
+
+.command-label {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-paper-muted);
+}
+
+.command-card pre {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--radius-code);
+  background: var(--color-night-bg);
+  border: 1px solid var(--color-night-rule);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-paper-ink);
+}
+
+.command-note {
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--color-paper-muted);
+}
+
+.command-note code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--color-paper-ink);
+}
+
+.colophon {
+  padding-top: 20px;
+  border-top: 1px solid var(--color-night-rule);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 16px;
+  color: var(--color-paper-muted);
+}
+
+.colophon nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.colophon a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .sky {
+    --iris-x: 50%;
+    --iris-y: 62%;
+  }
+  .caption {
+    left: 20px;
+    right: 20px;
+    width: auto;
+    top: 48px;
+    bottom: auto;
+    align-content: start;
+    gap: 8px;
+  }
+  .caption :is(h1, h2) {
+    font-size: clamp(27px, 8.2vw, 44px);
+  }
+  .caption p {
+    font-size: clamp(18px, 4.6vw, 22px);
+  }
+  .cta {
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 440px) {
+  .story {
+    --ctl: 44px;
+  }
+  .dock {
+    left: 10px;
+    right: 10px;
+    gap: 8px;
+  }
+  .dock [data-dock] {
+    padding: 0 13px;
+    font-size: 14px;
+  }
+}
+
+@media (max-height: 480px) {
+  .caption {
+    top: 38px;
+    bottom: 68px;
+    width: min(46vw, 420px);
+    gap: 6px;
+  }
+  .when {
+    font-size: 13px;
+  }
+  .caption :is(h1, h2) {
+    font-size: clamp(23px, 4vw, 34px);
+  }
+  .caption p {
+    font-size: 18px;
+    line-height: 1.22;
+  }
+  .cta {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 360px) {
+  .caption {
+    left: 12px;
+    right: 12px;
+    top: 44px;
+    gap: 6px;
+  }
+  .caption :is(h1, h2) {
+    font-size: 25px;
+  }
+  .actions {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .cta {
+    padding: 0 11px;
+    font-size: 13.5px;
+  }
+  .dock {
+    left: 6px;
+    right: 6px;
+    gap: 5px;
+  }
+  .sound b {
+    padding-right: 12px;
+    font-size: 13.5px;
+  }
+  .dock [data-dock] {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
