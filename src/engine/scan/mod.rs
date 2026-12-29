@@ -14,6 +14,7 @@ pub use super::scan_types::{
 };
 
 pub mod agents;
+pub mod agents_sources;
 pub mod android_sdk;
 pub mod apps;
 pub mod docker;
@@ -22,6 +23,7 @@ pub mod extras;
 pub mod jetbrains;
 pub mod logs;
 pub mod package_caches;
+pub mod package_runtimes;
 pub mod projects;
 pub mod temp;
 pub mod worktrees;

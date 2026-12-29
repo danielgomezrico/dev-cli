@@ -1,4 +1,3 @@
-/// Node.js package manager variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodePm {
     Npm,
@@ -7,7 +6,6 @@ pub enum NodePm {
     Bun,
 }
 
-/// Python framework variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PyFw {
     Django,
@@ -15,7 +13,6 @@ pub enum PyFw {
     Generic,
 }
 
-/// Project type detected from the working directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectType {
     Flutter,

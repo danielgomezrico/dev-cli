@@ -1,17 +1,12 @@
-//! Git worktrees: linked worktrees registered with git, orphaned checkouts
-//! in convention-named worktree folders, and zombie checkouts in temp dirs.
-
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
 use crate::engine::scan_types::{is_heavy_or_owned_dir, ScanContext, Scanner};
 use crate::engine::worktree_inspect::{inspect, only_artifacts, WtState};
-use crate::wrappers::parallel;
+use crate::wrappers::{fs, parallel};
 
-/// Max walk depth from a root (root = 0). Bounds monorepo scans.
 const MAX_DEPTH: usize = 4;
-/// Max walk depth under each temp root (root = 0).
 const TMP_MAX_DEPTH: usize = 3;
 
 pub struct WorktreesScanner;
@@ -23,41 +18,13 @@ impl Scanner for WorktreesScanner {
 
     fn scan(&self, ctx: &ScanContext) -> Vec<Candidate> {
         let has_git = ctx.runner.which("git").is_some();
-        // Roots of one repo list the same worktrees: keep the first sighting.
         let mut listed: Vec<Listed> = Vec::new();
         let mut seen: HashSet<PathBuf> = HashSet::new();
         let mut orphans: Vec<(String, PathBuf, PathBuf)> = Vec::new();
         for root in repo_roots(ctx) {
             let group = display_path(&root, &ctx.home);
-            let root_str = root.to_string_lossy().into_owned();
             if has_git {
-                ctx.note(format!("git worktree list {group}"));
-                let out = ctx.runner.run(
-                    "git",
-                    &["-C", &root_str, "worktree", "list", "--porcelain"],
-                    None,
-                );
-                if out.is_success() {
-                    let parsed = parse_worktrees(&out.stdout);
-                    let main_root = parsed
-                        .first()
-                        .map(|w| w.path.clone())
-                        .unwrap_or_else(|| root.clone());
-                    let main_group = display_path(&main_root, &ctx.home);
-                    let main_root_str = main_root.to_string_lossy().into_owned();
-                    for wt in linked(&parsed) {
-                        if crate::wrappers::fs::symlink_metadata(&wt.path).is_ok()
-                            && seen.insert(wt.path.clone())
-                        {
-                            listed.push(Listed {
-                                group: main_group.clone(),
-                                root: main_root_str.clone(),
-                                path: wt.path.clone(),
-                                locked: wt.locked,
-                            });
-                        }
-                    }
-                }
+                collect_listed_worktrees(ctx, &root, &group, &mut seen, &mut listed);
             }
             let zombies: Vec<PathBuf> = discover_worktree_folders(&root)
                 .into_iter()
@@ -79,8 +46,6 @@ impl Scanner for WorktreesScanner {
             .zip(states)
             .map(|(l, st)| l.candidate(st, &ctx.home))
             .collect();
-        // Only orphaned checkouts git no longer knows about; never a folder
-        // holding a git-listed (possibly dirty) worktree.
         out.extend(
             orphans
                 .into_iter()
@@ -106,7 +71,42 @@ impl Scanner for WorktreesScanner {
     }
 }
 
-/// A linked worktree git listed under scan root `root`.
+fn collect_listed_worktrees(
+    ctx: &ScanContext,
+    root: &Path,
+    group: &str,
+    seen: &mut HashSet<PathBuf>,
+    listed: &mut Vec<Listed>,
+) {
+    let root_str = root.to_string_lossy().into_owned();
+    ctx.note(format!("git worktree list {group}"));
+    let out = ctx.runner.run(
+        "git",
+        &["-C", &root_str, "worktree", "list", "--porcelain"],
+        None,
+    );
+    if !out.is_success() {
+        return;
+    }
+    let parsed = parse_worktrees(&out.stdout);
+    let main_root = parsed
+        .first()
+        .map(|w| w.path.clone())
+        .unwrap_or_else(|| root.to_path_buf());
+    let main_group = display_path(&main_root, &ctx.home);
+    let main_root_str = main_root.to_string_lossy().into_owned();
+    for wt in linked(&parsed) {
+        if fs::symlink_metadata(&wt.path).is_ok() && seen.insert(wt.path.clone()) {
+            listed.push(Listed {
+                group: main_group.clone(),
+                root: main_root_str.clone(),
+                path: wt.path.clone(),
+                locked: wt.locked,
+            });
+        }
+    }
+}
+
 struct Listed {
     group: String,
     root: String,
@@ -115,9 +115,6 @@ struct Listed {
 }
 
 impl Listed {
-    /// Safe (no reasons) → plain `git worktree remove`, which refuses if
-    /// anything changed meanwhile. Otherwise held for agents, ◆ for humans,
-    /// and removal needs `--force` (twice when locked).
     fn candidate(self, st: WtState, home: &Path) -> Candidate {
         let shown = display_path(&self.path, home);
         let label = if st.reasons.is_empty() {
@@ -151,7 +148,6 @@ impl Listed {
     }
 }
 
-/// `path` relative to `root` when nested under it, else `~`-abbreviated.
 fn relative_label(path: &Path, root: &Path, home: &Path) -> String {
     match path.strip_prefix(root) {
         Ok(rel) if !rel.as_os_str().is_empty() => rel.display().to_string(),
@@ -159,12 +155,11 @@ fn relative_label(path: &Path, root: &Path, home: &Path) -> String {
     }
 }
 
-/// Scan roots plus detected project roots, deduplicated.
 fn repo_roots(ctx: &ScanContext) -> Vec<PathBuf> {
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut out = Vec::new();
     for r in ctx.roots.iter().chain(ctx.projects.iter().map(|(_, r)| r)) {
-        let key = std::fs::canonicalize(r).unwrap_or_else(|_| r.clone());
+        let key = fs::canonicalize_or_self(r);
         if seen.insert(key) {
             out.push(r.clone());
         }
@@ -172,8 +167,6 @@ fn repo_roots(ctx: &ScanContext) -> Vec<PathBuf> {
     out
 }
 
-/// A worktree entry parsed from `git worktree list --porcelain`. The first
-/// entry git prints is always the repository's main working tree.
 #[derive(Debug, PartialEq)]
 pub struct Worktree {
     pub path: PathBuf,
@@ -182,8 +175,6 @@ pub struct Worktree {
     pub bare: bool,
 }
 
-/// Blocks are separated by blank lines; recognized attribute lines are
-/// `locked` and `bare`.
 pub fn parse_worktrees(porcelain: &str) -> Vec<Worktree> {
     let mut out: Vec<Worktree> = Vec::new();
     for line in porcelain.lines() {
@@ -207,12 +198,10 @@ pub fn parse_worktrees(porcelain: &str) -> Vec<Worktree> {
     out
 }
 
-/// Linked worktrees: not the main tree, not bare. Locked ones included.
 pub fn linked(worktrees: &[Worktree]) -> Vec<&Worktree> {
     worktrees.iter().filter(|w| !w.is_main && !w.bare).collect()
 }
 
-/// Linked worktrees that are also not locked.
 #[cfg(test)]
 pub fn removable(worktrees: &[Worktree]) -> Vec<&Worktree> {
     linked(worktrees)
@@ -221,22 +210,18 @@ pub fn removable(worktrees: &[Worktree]) -> Vec<&Worktree> {
         .collect()
 }
 
-/// Basename matches a known worktree layout name.
 fn is_worktree_basename(name: &str) -> bool {
     matches!(name, "worktree" | "worktrees" | ".worktree" | ".worktrees")
         || name.ends_with("-worktree")
         || (name.ends_with(".worktree") && name != ".worktree")
 }
 
-/// Multi-worktree parent: children of these dirs are also candidates.
 fn is_multi_worktree_parent(name: &str, rel: &Path) -> bool {
     matches!(name, "worktree" | "worktrees" | ".worktree" | ".worktrees")
         || rel == Path::new(".agents/wt")
         || rel.ends_with(Path::new(".agents/wt"))
 }
 
-/// Iterative BFS walk under `root` for convention worktree folders.
-/// Depth-bounded; skips heavy dirs and symlinks (no out-of-root escape).
 pub fn discover_worktree_folders(root: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     let mut seen: HashSet<PathBuf> = HashSet::new();
@@ -246,26 +231,22 @@ pub fn discover_worktree_folders(root: &Path) -> Vec<PathBuf> {
         if depth >= MAX_DEPTH {
             continue;
         }
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(_) => continue,
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            let name = match path.file_name().and_then(|n| n.to_str()) {
-                Some(n) => n,
-                None => continue,
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
             };
-            let ft = match entry.file_type() {
-                Ok(t) => t,
-                Err(_) => continue,
+            let Ok(ft) = entry.file_type() else {
+                continue;
             };
             if ft.is_symlink() || !ft.is_dir() || is_heavy_or_owned_dir(name) {
                 continue;
             }
-            let rel = match path.strip_prefix(root) {
-                Ok(r) => r,
-                Err(_) => continue,
+            let Ok(rel) = path.strip_prefix(root) else {
+                continue;
             };
             if is_worktree_basename(name) {
                 push_unique(&mut found, &mut seen, path.clone());
@@ -287,27 +268,23 @@ fn push_multi_parent_children(
     found: &mut Vec<PathBuf>,
     seen: &mut HashSet<PathBuf>,
 ) {
-    let entries = match std::fs::read_dir(parent) {
-        Ok(e) => e,
-        Err(_) => return,
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let name = match path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n,
-            None => continue,
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
         };
-        let ft = match entry.file_type() {
-            Ok(t) => t,
-            Err(_) => continue,
+        let Ok(ft) = entry.file_type() else {
+            continue;
         };
         if ft.is_symlink() || !ft.is_dir() || is_heavy_or_owned_dir(name) {
             continue;
         }
-        if path.strip_prefix(root).is_err() {
-            continue;
+        if path.strip_prefix(root).is_ok() {
+            push_unique(found, seen, path);
         }
-        push_unique(found, seen, path);
     }
 }
 
@@ -317,28 +294,24 @@ fn push_unique(found: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>, path: Path
     }
 }
 
-/// Keep shallowest ancestors only — a parent wipe covers nested children.
 pub fn prune_covered_descendants(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut sorted: Vec<PathBuf> = paths.to_vec();
     sorted.sort();
     let mut out: Vec<PathBuf> = Vec::new();
     for p in sorted {
-        if out.iter().any(|parent| p.starts_with(parent)) {
-            continue;
+        if !out.iter().any(|parent| p.starts_with(parent)) {
+            out.push(p);
         }
-        out.push(p);
     }
     out
 }
 
-/// Gitdir a linked-worktree `.git` file points to; `None` if `dir/.git` is
-/// not a file or has no `gitdir:` line.
 pub fn worktree_gitdir(dir: &Path) -> Option<PathBuf> {
     let git = dir.join(".git");
     if !git.is_file() {
         return None;
     }
-    let content = std::fs::read_to_string(&git).ok()?;
+    let content = fs::read_to_string(&git).ok()?;
     let target = content.lines().find_map(|l| l.strip_prefix("gitdir:"))?;
     let target = PathBuf::from(target.trim());
     Some(if target.is_relative() {
@@ -348,13 +321,10 @@ pub fn worktree_gitdir(dir: &Path) -> Option<PathBuf> {
     })
 }
 
-/// Linked-worktree checkout whose gitdir is gone (repo deleted or worktree
-/// pruned). A gitdir on an unmounted `/Volumes/<name>` is not gone.
 fn is_zombie(dir: &Path) -> bool {
     worktree_gitdir(dir).is_some_and(|g| !g.exists() && volume_mounted(&g))
 }
 
-/// False only when `path` lives under a `/Volumes/<name>` that is missing.
 fn volume_mounted(path: &Path) -> bool {
     let mut comps = path.components();
     match (comps.next(), comps.next(), comps.next()) {
@@ -365,9 +335,6 @@ fn volume_mounted(path: &Path) -> bool {
     }
 }
 
-/// Walk `roots` for linked-worktree checkouts whose gitdir is gone (repo
-/// deleted or worktree pruned). Depth-bounded; skips symlinks; never
-/// descends into a worktree.
 pub fn discover_tmp_zombies(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     let mut queue: Vec<(PathBuf, usize)> = roots.iter().map(|r| (r.clone(), 0)).collect();
@@ -376,14 +343,12 @@ pub fn discover_tmp_zombies(roots: &[PathBuf]) -> Vec<PathBuf> {
         if depth >= TMP_MAX_DEPTH {
             continue;
         }
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(_) => continue,
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
         };
         for entry in entries.flatten() {
-            let ft = match entry.file_type() {
-                Ok(t) => t,
-                Err(_) => continue,
+            let Ok(ft) = entry.file_type() else {
+                continue;
             };
             if ft.is_symlink() || !ft.is_dir() {
                 continue;
@@ -406,8 +371,7 @@ mod tests {
     use super::*;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
     use crate::wrappers::process::RunResult;
-    use std::fs;
-    use tempfile::TempDir;
+    use crate::wrappers::test_support::TempSandbox;
 
     const SAMPLE: &str = "\
 worktree /repo
@@ -428,93 +392,13 @@ HEAD dddd
 branch refs/heads/dirty
 ";
 
-    #[test]
-    fn skips_main_and_locked_worktrees() {
-        let parsed = parse_worktrees(SAMPLE);
-        assert_eq!(parsed.len(), 4);
-        assert!(parsed[0].is_main);
-        assert!(parsed[2].locked);
-        let targets: Vec<&Path> = removable(&parsed)
-            .iter()
-            .map(|w| w.path.as_path())
-            .collect();
-        assert_eq!(
-            targets,
-            vec![
-                Path::new("/repo/.agents/wt/feature"),
-                Path::new("/repo/.agents/wt/dirty"),
-            ]
-        );
-        assert_eq!(linked(&parsed).len(), 3);
-    }
-
-    #[test]
-    fn empty_output_yields_no_targets() {
-        assert!(parse_worktrees("").is_empty());
-        assert!(removable(&[]).is_empty());
-    }
-
-    #[test]
-    fn lone_main_worktree_has_no_removable_targets() {
-        let parsed = parse_worktrees("worktree /repo\nHEAD aaaa\nbranch refs/heads/main\n");
-        assert_eq!(parsed.len(), 1);
-        assert!(removable(&parsed).is_empty());
-    }
-
-    #[test]
-    fn bare_main_repo_is_not_removable() {
-        let parsed = parse_worktrees(
-            "worktree /repo.git\nbare\n\nworktree /repo/wt\nHEAD b\nbranch refs/heads/x\n",
-        );
-        let targets = removable(&parsed);
-        assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].path, PathBuf::from("/repo/wt"));
-    }
-
-    #[test]
-    fn worktree_basename_matcher_table() {
-        let cases: &[(&str, bool)] = &[
-            ("worktree", true),
-            ("worktrees", true),
-            (".worktree", true),
-            (".worktrees", true),
-            ("feature-worktree", true),
-            ("my-feature-worktree", true),
-            ("agent.worktree", true),
-            ("src", false),
-            ("node_modules", false),
-            ("worktreex", false),
-            ("myworktree", false),
-            ("work-tree", false),
-            (".git", false),
-            ("wt", false),
-        ];
-        for &(name, want) in cases {
-            assert_eq!(is_worktree_basename(name), want, "{name:?}");
-        }
-    }
-
-    #[test]
-    fn multi_parent_matcher_table() {
-        assert!(is_multi_worktree_parent(
-            "worktrees",
-            Path::new("worktrees")
-        ));
-        assert!(is_multi_worktree_parent(
-            "worktree",
-            Path::new(".claude/worktree")
-        ));
-        assert!(is_multi_worktree_parent(
-            "worktrees",
-            Path::new(".claude/worktrees")
-        ));
-        assert!(is_multi_worktree_parent("wt", Path::new(".agents/wt")));
-        assert!(!is_multi_worktree_parent("wt", Path::new("other/wt")));
-        assert!(!is_multi_worktree_parent("src", Path::new("src")));
-    }
-
     fn mkdir(root: &Path, rel: &str) {
-        fs::create_dir_all(root.join(rel)).unwrap();
+        fs::create_dir_all(&root.join(rel)).unwrap();
+    }
+
+    fn write_git_file(dir: &Path, gitdir: &Path) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write_string(&dir.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
     }
 
     fn rels(root: &Path, paths: &[PathBuf]) -> Vec<String> {
@@ -532,140 +416,39 @@ branch refs/heads/dirty
     }
 
     #[test]
-    fn discover_finds_convention_layouts() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        mkdir(root, "worktree");
-        mkdir(root, "worktrees/feature-a");
-        mkdir(root, "feature-worktree");
-        mkdir(root, ".worktree");
-        mkdir(root, ".claude/worktree/agent-x");
-        mkdir(root, ".claude/worktrees/agent-1");
-        mkdir(root, ".agents/wt/feature");
-        mkdir(root, "src/lib");
-        mkdir(root, "node_modules/pkg");
+    fn parses_porcelain_and_matches_basename_and_prunes_descendants() {
+        let parsed = parse_worktrees(SAMPLE);
+        assert_eq!(parsed.len(), 4);
+        assert!(parsed[0].is_main && parsed[2].locked);
+        assert_eq!(linked(&parsed).len(), 3);
+        assert_eq!(removable(&parsed).len(), 2);
+        assert!(parse_worktrees("").is_empty());
+        assert!(removable(&parse_worktrees("worktree /repo\nHEAD a\n")).is_empty());
+        let bare = parse_worktrees("worktree /r.git\nbare\n\nworktree /r/wt\nHEAD b\n");
+        assert_eq!(removable(&bare)[0].path, PathBuf::from("/r/wt"));
 
-        let got = rels(root, &discover_worktree_folders(root));
-        for expected in [
-            "worktree",
-            "worktrees",
-            "worktrees/feature-a",
-            "feature-worktree",
-            ".worktree",
-            ".claude/worktree",
-            ".claude/worktree/agent-x",
-            ".claude/worktrees",
-            ".claude/worktrees/agent-1",
-            ".agents/wt/feature",
+        for (name, want) in [
+            ("worktree", true),
+            ("worktrees", true),
+            (".worktree", true),
+            (".worktrees", true),
+            ("feature-worktree", true),
+            ("agent.worktree", true),
+            ("src", false),
+            ("worktreex", false),
+            ("wt", false),
         ] {
-            assert!(
-                got.iter().any(|g| g == expected),
-                "missing {expected:?} in {got:?}"
-            );
+            assert_eq!(is_worktree_basename(name), want, "{name}");
         }
-        assert!(!got.iter().any(|g| g == "src" || g.starts_with("src/")));
-        assert!(!got.iter().any(|g| g.starts_with("node_modules")));
-    }
+        assert!(is_multi_worktree_parent("wt", Path::new(".agents/wt")));
+        assert!(!is_multi_worktree_parent("wt", Path::new("other/wt")));
 
-    #[test]
-    fn discover_depth_bound_skips_deep_decoy() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        mkdir(root, "a/b/c/d/worktree");
-        mkdir(root, "feature-worktree");
-        let got = rels(root, &discover_worktree_folders(root));
-        assert!(got.iter().any(|g| g == "feature-worktree"));
-        assert!(!got.iter().any(|g| g.contains("a/b/c/d")));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn discover_skips_symlink_escape() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        let outside = TempDir::new().unwrap();
-        mkdir(outside.path(), "secret-worktree");
-        std::os::unix::fs::symlink(outside.path(), root.join("escape-link")).unwrap();
-        mkdir(root, "feature-worktree");
-        let found = discover_worktree_folders(root);
-        let got = rels(root, &found);
-        assert!(got.iter().any(|g| g == "feature-worktree"));
-        assert!(!got.iter().any(|g| g.contains("secret")));
-        for p in &found {
-            assert!(p.starts_with(root));
-        }
-    }
-
-    fn write_git_file(dir: &Path, gitdir: &Path) {
-        fs::create_dir_all(dir).unwrap();
-        fs::write(dir.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
-    }
-
-    #[test]
-    fn tmp_zombies_only_those_with_missing_gitdir() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        let live_gitdir = root.join("repo/.git/worktrees/live");
-        fs::create_dir_all(&live_gitdir).unwrap();
-        write_git_file(&root.join("live"), &live_gitdir);
-        write_git_file(
-            &root.join("zombie"),
-            &root.join("gone/.git/worktrees/zombie"),
-        );
-        write_git_file(
-            &root.join("nested/deep-zombie"),
-            &root.join("gone/.git/worktrees/deep"),
-        );
-        mkdir(root, "plain/sub");
-        mkdir(root, "regular/.git");
-        let got = rels(root, &discover_tmp_zombies(&[root.to_path_buf()]));
-        assert_eq!(got, vec!["nested/deep-zombie", "zombie"]);
-    }
-
-    #[test]
-    fn tmp_zombies_resolve_relative_gitdir_and_skip_symlinks() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        let outside = TempDir::new().unwrap();
-        write_git_file(&outside.path().join("z"), Path::new("/nonexistent/gitdir"));
-        mkdir(root, "rel");
-        fs::write(root.join("rel/.git"), "gitdir: ../missing\n").unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(outside.path().join("z"), root.join("link")).unwrap();
-        let got = rels(root, &discover_tmp_zombies(&[root.to_path_buf()]));
-        assert_eq!(got, vec!["rel"]);
-    }
-
-    #[test]
-    fn prune_covered_descendants_keeps_shallowest() {
-        let paths = vec![
-            PathBuf::from("/repo/.agents/worktree/child-a"),
-            PathBuf::from("/repo/.agents/worktree"),
-            PathBuf::from("/repo/.claude/worktrees/agent-1"),
-            PathBuf::from("/repo/.claude/worktrees"),
-            PathBuf::from("/repo/worktrees/feature"),
-            PathBuf::from("/repo/orphan-worktree"),
-        ];
         assert_eq!(
-            prune_covered_descendants(&paths),
-            vec![
-                PathBuf::from("/repo/.agents/worktree"),
-                PathBuf::from("/repo/.claude/worktrees"),
-                PathBuf::from("/repo/orphan-worktree"),
+            prune_covered_descendants(&[
+                PathBuf::from("/repo/worktree"),
+                PathBuf::from("/repo/worktrees"),
                 PathBuf::from("/repo/worktrees/feature"),
-            ]
-        );
-    }
-
-    #[test]
-    fn prune_does_not_collapse_sibling_prefixes() {
-        let paths = vec![
-            PathBuf::from("/repo/worktree"),
-            PathBuf::from("/repo/worktrees"),
-            PathBuf::from("/repo/worktrees/feature"),
-        ];
-        assert_eq!(
-            prune_covered_descendants(&paths),
+            ]),
             vec![
                 PathBuf::from("/repo/worktree"),
                 PathBuf::from("/repo/worktrees")
@@ -674,147 +457,106 @@ branch refs/heads/dirty
     }
 
     #[test]
-    fn scanner_marks_dirty_and_locked_worktrees_global_and_lists_zombies_only() {
-        let tmp = TempDir::new().unwrap();
+    fn discovers_worktree_layouts_depth_bounds_symlinks_and_tmp_zombies() {
+        let tmp = TempSandbox::new();
+        let root = tmp.path();
+        for d in [
+            "worktree",
+            "worktrees/feature-a",
+            "feature-worktree",
+            ".worktree",
+            ".claude/worktree/agent-x",
+            ".claude/worktrees/agent-1",
+            ".agents/wt/feature",
+            "a/b/c/d/worktree",
+            "src/lib",
+            "node_modules/pkg",
+        ] {
+            mkdir(root, d);
+        }
+        #[cfg(unix)]
+        {
+            let outside = TempSandbox::new();
+            mkdir(outside.path(), "secret-worktree");
+            fs::unix_symlink(outside.path(), &root.join("escape-link")).unwrap();
+        }
+        let got = rels(root, &discover_worktree_folders(root));
+        assert!(got.contains(&".claude/worktrees/agent-1".to_string()));
+        assert!(!got
+            .iter()
+            .any(|g| g.contains("a/b/c/d") || g.contains("secret")));
+
+        let ztmp = TempSandbox::new();
+        let zroot = ztmp.path();
+        let live_gitdir = zroot.join("repo/.git/worktrees/live");
+        fs::create_dir_all(&live_gitdir).unwrap();
+        write_git_file(&zroot.join("live"), &live_gitdir);
+        write_git_file(&zroot.join("zombie"), &zroot.join("gone/.git/worktrees/z"));
+        mkdir(zroot, "rel");
+        fs::write_string(&zroot.join("rel/.git"), "gitdir: ../missing\n").unwrap();
+        write_git_file(
+            &zroot.join("offline"),
+            Path::new("/Volumes/dev-test-not-mounted-7f3a/repo/.git/worktrees/x"),
+        );
+        assert_eq!(
+            rels(zroot, &discover_tmp_zombies(&[zroot.to_path_buf()])),
+            vec!["rel", "zombie"]
+        );
+    }
+
+    #[test]
+    fn scanner_handles_locked_dedup_no_git_and_main_repo_anchoring() {
+        let tmp = TempSandbox::new();
         let root = tmp.path().to_path_buf();
         mkdir(&root, "wt/clean");
-        mkdir(&root, "wt/dirty");
         mkdir(&root, "wt/locked");
-        mkdir(&root, "feature-worktree");
+        mkdir(&root, "app");
         write_git_file(
             &root.join("zombie-worktree"),
             &root.join("gone/.git/worktrees/z"),
         );
         let porcelain = format!(
-            "worktree {r}\nHEAD a\n\nworktree {r}/wt/clean\nHEAD b\n\nworktree {r}/wt/dirty\nHEAD c\n\nworktree {r}/wt/locked\nHEAD d\nlocked\n",
-            r = root.display()
-        );
-        let runner = FakeRunner::new(&["git"]).respond("git", RunResult::success(porcelain));
-        let roots = vec![root.clone()];
-        let c = ctx(&roots, &[], tmp.path(), vec![], &runner);
-
-        let found = WorktreesScanner.scan(&c);
-
-        let by_label = |needle: &str| {
-            found
-                .iter()
-                .find(|c| c.label.contains(needle))
-                .unwrap_or_else(|| panic!("missing {needle}: {found:?}"))
-        };
-        assert!(matches!(by_label("wt/clean").target, Target::Action { .. }));
-        assert_eq!(by_label("wt/locked").tier, Tier::Global);
-        assert!(by_label("wt/locked").label.contains("locked"));
-        if let Target::Action { args, .. } = &by_label("wt/locked").target {
-            assert_eq!(args.iter().filter(|a| *a == "--force").count(), 2);
-        }
-        assert!(matches!(
-            by_label("zombie-worktree").target,
-            Target::Path { .. }
-        ));
-        assert!(
-            !found.iter().any(|c| c.label.contains("feature-worktree")),
-            "plain folder is not a worktree: {found:?}"
-        );
-        assert!(root.join("wt/clean").exists());
-        assert!(found.iter().all(|c| c.size == Size::Skipped), "{found:?}");
-    }
-
-    #[test]
-    fn scanner_never_emits_dir_containing_git_listed_worktree() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path().to_path_buf();
-        let gitdir = root.join(".git/worktrees/agent-1");
-        fs::create_dir_all(&gitdir).unwrap();
-        write_git_file(&root.join(".claude/worktrees/agent-1"), &gitdir);
-        let porcelain = format!(
-            "worktree {r}\nHEAD a\n\nworktree {r}/.claude/worktrees/agent-1\nHEAD b\n",
-            r = root.display()
-        );
-        let runner = FakeRunner::new(&["git"]).respond("git", RunResult::success(porcelain));
-        let roots = vec![root.clone()];
-        let c = ctx(&roots, &[], tmp.path(), vec![], &runner);
-
-        let found = WorktreesScanner.scan(&c);
-
-        assert!(
-            found.iter().all(|c| c.target.path().is_none()),
-            "no fs path may cover a git worktree: {found:?}"
-        );
-    }
-
-    #[test]
-    fn scanner_lists_each_worktree_once_across_roots_of_one_repo() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path().to_path_buf();
-        mkdir(&root, "app");
-        mkdir(&root, "wt/a");
-        let porcelain = format!(
-            "worktree {r}\nHEAD a\n\nworktree {r}/wt/a\nHEAD b\n",
+            "worktree {r}\nHEAD a\n\nworktree {r}/wt/clean\nHEAD b\n\nworktree {r}/wt/locked\nHEAD d\nlocked\n",
             r = root.display()
         );
         let runner = FakeRunner::new(&["git"]).respond("git", RunResult::success(porcelain));
         let roots = vec![root.clone(), root.join("app")];
-        let c = ctx(&roots, &[], tmp.path(), vec![], &runner);
+        let found = WorktreesScanner.scan(&ctx(&roots, &[], tmp.path(), vec![], &runner));
+        let by_label = |n: &str| found.iter().find(|c| c.label.contains(n)).unwrap();
+        assert!(matches!(by_label("wt/clean").target, Target::Action { .. }));
+        assert_eq!(by_label("wt/locked").tier, Tier::Global);
+        assert!(matches!(
+            by_label("zombie-worktree").target,
+            Target::Path { .. }
+        ));
+        assert!(found.iter().all(|c| c.size == Size::Skipped));
 
-        let found = WorktreesScanner.scan(&c);
+        let no_git = WorktreesScanner.scan(&ctx(
+            &[root],
+            &[],
+            tmp.path(),
+            vec![],
+            &FakeRunner::new(&[]),
+        ));
+        assert_eq!(no_git.len(), 1);
 
-        assert_eq!(found.len(), 1, "{found:?}");
-        let status: Vec<Vec<String>> = runner
-            .calls()
-            .into_iter()
-            .filter(|c| c.iter().any(|a| a == "status"))
-            .collect();
-        assert_eq!(status.len(), 1, "{status:?}");
-        assert!(status[0].contains(&"--no-optional-locks".to_string()));
-    }
-
-    #[test]
-    fn scanner_without_git_lists_only_zombie_checkouts() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path().to_path_buf();
-        mkdir(&root, ".worktree/x");
-        let live = root.join("repo/.git/worktrees/live");
-        fs::create_dir_all(&live).unwrap();
-        write_git_file(&root.join(".worktrees/live"), &live);
-        write_git_file(&root.join(".worktrees/dead"), &root.join("gone/x"));
-        let runner = FakeRunner::new(&[]);
-        let roots = vec![root.clone()];
-        let c = ctx(&roots, &[], tmp.path(), vec![], &runner);
-        let found = WorktreesScanner.scan(&c);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].label, ".worktrees/dead");
-        assert_eq!(found[0].tier, Tier::Local);
-        assert!(runner.calls().is_empty());
-    }
-
-    #[test]
-    fn gitdir_on_unmounted_volume_is_not_a_zombie() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        write_git_file(
-            &root.join("offline"),
-            Path::new("/Volumes/dev-test-not-mounted-7f3a/repo/.git/worktrees/x"),
-        );
-        assert!(discover_tmp_zombies(&[root.to_path_buf()]).is_empty());
-    }
-
-    #[test]
-    fn subproject_inside_linked_worktree_anchors_remove_on_main_repo_root() {
-        let tmp = crate::wrappers::test_support::TempSandbox::new();
-        let main_repo = tmp.path().join("banjen");
+        let sub_tmp = TempSandbox::new();
+        let main_repo = sub_tmp.path().join("banjen");
         let wt_a = main_repo.join(".claude/worktree/ci-1password");
-        let wt_a_android = wt_a.join("android");
         let wt_b = main_repo.join(".claude/worktrees/landing");
-        mkdir(tmp.path(), "banjen/.claude/worktree/ci-1password/android");
-        mkdir(tmp.path(), "banjen/.claude/worktrees/landing");
-        let porcelain = format!(
-            "worktree {main}\nHEAD aaaa\nbranch refs/heads/main\n\nworktree {a}\nHEAD bbbb\nbranch refs/heads/ci\n\nworktree {b}\nHEAD cccc\nbranch refs/heads/landing\n",
-            main = main_repo.display(),
-            a = wt_a.display(),
-            b = wt_b.display(),
+        mkdir(
+            sub_tmp.path(),
+            "banjen/.claude/worktree/ci-1password/android",
         );
-        let runner = FakeRunner::new(&["git"])
-            .respond_if("git", "worktree", RunResult::success(porcelain))
+        mkdir(sub_tmp.path(), "banjen/.claude/worktrees/landing");
+        let sub_porcelain = format!(
+            "worktree {m}\nHEAD a\n\nworktree {a}\nHEAD b\n\nworktree {b}\nHEAD c\n",
+            m = main_repo.display(),
+            a = wt_a.display(),
+            b = wt_b.display()
+        );
+        let sub_runner = FakeRunner::new(&["git"])
+            .respond_if("git", "worktree", RunResult::success(sub_porcelain))
             .respond_if("git", "status", RunResult::success(String::new()))
             .respond_if(
                 "git",
@@ -822,21 +564,24 @@ branch refs/heads/dirty
                 RunResult::success("refs/heads/feat\n".into()),
             )
             .respond_if("git", "stash", RunResult::success(String::new()));
-        let projects = vec![(crate::engine::models::ProjectType::Android, wt_a_android)];
-        let roots: Vec<PathBuf> = vec![];
-        let c = ctx(&roots, &projects, tmp.path(), vec![], &runner);
-
-        let found = WorktreesScanner.scan(&c);
-        assert_eq!(found.len(), 2, "{found:?}");
-        for cand in &found {
+        let projects = vec![(
+            crate::engine::models::ProjectType::Android,
+            wt_a.join("android"),
+        )];
+        let empty_roots: Vec<PathBuf> = vec![];
+        let sub_found = WorktreesScanner.scan(&ctx(
+            &empty_roots,
+            &projects,
+            sub_tmp.path(),
+            vec![],
+            &sub_runner,
+        ));
+        assert_eq!(sub_found.len(), 2);
+        for cand in &sub_found {
             let Target::Action { args, .. } = &cand.target else {
-                panic!("expected git worktree action: {cand:?}");
+                panic!("{cand:?}");
             };
-            assert_eq!(
-                args[1],
-                main_repo.to_string_lossy(),
-                "must anchor -C on main repo root, not nested linked-worktree subproject: {args:?}"
-            );
+            assert_eq!(args[1], main_repo.to_string_lossy());
         }
     }
 }

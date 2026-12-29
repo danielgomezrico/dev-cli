@@ -27,6 +27,7 @@ pub mod engine {
     pub mod activity;
     pub mod agent_clean;
     pub mod agent_service;
+    pub mod app_classify;
     pub mod app_detector;
     pub mod candidate;
     pub mod classify;
@@ -34,6 +35,7 @@ pub mod engine {
     pub mod deletion_log;
     pub mod disk;
     pub mod executor;
+    pub mod executor_actions;
     pub mod fs_size;
     pub mod guide;
     pub mod install_edit;
@@ -53,10 +55,12 @@ pub mod engine {
     pub mod scan;
     pub mod scan_types;
     pub mod sessions;
+    pub mod size_fmt;
     pub mod text_ui;
     pub mod trash;
     pub mod tree;
     pub mod tree_ui;
+    pub mod tree_ui_confirm;
     pub mod worktree_inspect;
     pub mod worktree_rules;
 }

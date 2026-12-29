@@ -38,4 +38,5 @@ unused_must_use = "deny"
 [lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
+too_many_lines = "deny"
 unimplemented = "deny"

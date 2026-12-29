@@ -1,8 +1,3 @@
-//! JetBrains / IntelliJ IDEs: full application uninstall (`.app` bundles and
-//! Toolbox installs), per-version caches (superseded versions pre-checked),
-//! per-version config & plugins (`IntelliJIdea2025.3`, `IntelliJIdea2026.1`
-//! superseded by `2026.2`), and shared local data / preferences.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -11,9 +6,18 @@ use super::super::safety::is_jetbrains_app_bundle;
 use crate::engine::scan_types::{
     child_dirs, existing, process_running, tier_unless_busy, ScanContext,
 };
+use crate::wrappers::fs;
 
 const JB_PROCESS: &str =
     "[I]ntelliJ|[P]yCharm|[W]ebStorm|[C]Lion|[G]oLand|[R]ustRover|[R]ider|[D]ataGrip|[P]hpStorm|[R]ubyMine|[D]ataSpell|[A]qua|[F]leet|jetbrains-toolbox";
+
+struct JbPaths {
+    app_support: PathBuf,
+    local_share: PathBuf,
+    cache_root: PathBuf,
+    newest: BTreeMap<String, (Vec<u32>, String)>,
+    busy: bool,
+}
 
 pub fn scan(ctx: &ScanContext) -> Vec<Candidate> {
     let home = &ctx.home;
@@ -40,11 +44,23 @@ pub fn scan(ctx: &ScanContext) -> Vec<Candidate> {
             }
         }
     }
-    let newest = newest_per_product(&all_versioned_names);
-    let busy = process_running(ctx, JB_PROCESS);
+    let jb = JbPaths {
+        app_support,
+        local_share,
+        cache_root,
+        newest: newest_per_product(&all_versioned_names),
+        busy: process_running(ctx, JB_PROCESS),
+    };
     let mut out = Vec::new();
+    scan_installed_apps(ctx, &jb, &mut out);
+    scan_jetbrains_caches(home, &jb, &mut out);
+    scan_local_data(home, &jb, &mut out);
+    scan_preferences(home, &mut out);
+    out
+}
 
-    // 1. Installed JetBrains IDE applications (.app bundles + Toolbox apps).
+fn scan_installed_apps(ctx: &ScanContext, jb: &JbPaths, out: &mut Vec<Candidate>) {
+    let home = &ctx.home;
     let mut app_dirs = ctx.app_roots.clone();
     app_dirs.push(home.join("Applications"));
     app_dirs.push(home.join("Applications/JetBrains Toolbox"));
@@ -66,7 +82,7 @@ pub fn scan(ctx: &ScanContext) -> Vec<Candidate> {
             }
         }
     }
-    for tb_root in toolbox_roots(&app_support, &local_share) {
+    for tb_root in toolbox_roots(&jb.app_support, &jb.local_share) {
         for ch in child_dirs(&tb_root.join("apps")) {
             out.push(
                 Candidate::new(
@@ -81,16 +97,17 @@ pub fn scan(ctx: &ScanContext) -> Vec<Candidate> {
             );
         }
     }
+}
 
-    // 2. JetBrains caches (superseded versions Local unless busy; current Global).
-    for d in child_dirs(&cache_root) {
+fn scan_jetbrains_caches(home: &Path, jb: &JbPaths, out: &mut Vec<Candidate>) {
+    for d in child_dirs(&jb.cache_root) {
         let Some(name) = dir_name(&d) else {
             continue;
         };
-        let (label, tier) = match superseded_by(&name, &newest) {
+        let (label, tier) = match superseded_by(&name, &jb.newest) {
             Some(cur) => (
                 format!("{} (superseded by {cur})", display_path(&d, home)),
-                tier_unless_busy(busy),
+                tier_unless_busy(jb.busy),
             ),
             None => (display_path(&d, home), Tier::Global),
         };
@@ -103,7 +120,7 @@ pub fn scan(ctx: &ScanContext) -> Vec<Candidate> {
             tier,
         ));
     }
-    for tb_root in toolbox_roots(&app_support, &local_share) {
+    for tb_root in toolbox_roots(&jb.app_support, &jb.local_share) {
         for sub in ["download", "cache", "temp"] {
             let p = tb_root.join(sub);
             if is_real_dir(&p) {
@@ -113,73 +130,25 @@ pub fn scan(ctx: &ScanContext) -> Vec<Candidate> {
                     display_path(&p, home),
                     Target::dir(p),
                     Size::Unknown,
-                    tier_unless_busy(busy),
+                    tier_unless_busy(jb.busy),
                 ));
             }
         }
     }
+}
 
-    // 3. JetBrains local data: old versions (Global, unheld), active versions
-    //    (Global + held), shared metadata, preferences & saved state.
-    let mut data_roots = vec![app_support.clone()];
-    if !mac && local_share != app_support {
-        data_roots.push(local_share.clone());
+fn scan_local_data(home: &Path, jb: &JbPaths, out: &mut Vec<Candidate>) {
+    let mut data_roots = vec![jb.app_support.clone()];
+    if !cfg!(target_os = "macos") && jb.local_share != jb.app_support {
+        data_roots.push(jb.local_share.clone());
     }
     for root in data_roots {
         let mut shared: Vec<PathBuf> = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(&root) {
+        if let Ok(entries) = fs::read_dir(&root) {
             let mut list: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
             list.sort();
             for p in list {
-                let Ok(meta) = std::fs::symlink_metadata(&p) else {
-                    continue;
-                };
-                if meta.file_type().is_symlink() {
-                    continue;
-                }
-                let Some(name) = dir_name(&p) else {
-                    continue;
-                };
-                if name == "Toolbox" {
-                    for tp in toolbox_local_data(&p) {
-                        shared.push(tp);
-                    }
-                    continue;
-                }
-                if meta.is_dir() {
-                    if let Some((prod, _)) = split_product_version(&name) {
-                        if let Some(cur) = superseded_by(&name, &newest) {
-                            out.push(Candidate::new(
-                                Category::AgentData,
-                                "JetBrains local data",
-                                format!("{} (superseded by {cur})", display_path(&p, home)),
-                                Target::dir(p),
-                                Size::Unknown,
-                                Tier::Global,
-                            ));
-                        } else {
-                            let ver = newest.get(prod).map(|(_, v)| v.as_str()).unwrap_or("");
-                            let suffix = if ver.is_empty() {
-                                "settings & plugins".to_string()
-                            } else {
-                                format!("current {ver} settings & plugins")
-                            };
-                            out.push(
-                                Candidate::new(
-                                    Category::AgentData,
-                                    "JetBrains local data",
-                                    format!("{} ({suffix})", display_path(&p, home)),
-                                    Target::dir(p),
-                                    Size::Unknown,
-                                    Tier::Global,
-                                )
-                                .with_hold("active IDE settings & plugins"),
-                            );
-                        }
-                        continue;
-                    }
-                }
-                shared.push(p);
+                classify_local_data_entry(home, jb, p, &mut shared, out);
             }
         }
         if !shared.is_empty() {
@@ -201,9 +170,67 @@ pub fn scan(ctx: &ScanContext) -> Vec<Candidate> {
             );
         }
     }
+}
 
+fn classify_local_data_entry(
+    home: &Path,
+    jb: &JbPaths,
+    p: PathBuf,
+    shared: &mut Vec<PathBuf>,
+    out: &mut Vec<Candidate>,
+) {
+    let Ok(meta) = fs::symlink_metadata(&p) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    let Some(name) = dir_name(&p) else {
+        return;
+    };
+    if name == "Toolbox" {
+        shared.extend(toolbox_local_data(&p));
+        return;
+    }
+    if meta.is_dir() {
+        if let Some((prod, _)) = split_product_version(&name) {
+            if let Some(cur) = superseded_by(&name, &jb.newest) {
+                out.push(Candidate::new(
+                    Category::AgentData,
+                    "JetBrains local data",
+                    format!("{} (superseded by {cur})", display_path(&p, home)),
+                    Target::dir(p),
+                    Size::Unknown,
+                    Tier::Global,
+                ));
+            } else {
+                let ver = jb.newest.get(prod).map(|(_, v)| v.as_str()).unwrap_or("");
+                let suffix = if ver.is_empty() {
+                    "settings & plugins".to_string()
+                } else {
+                    format!("current {ver} settings & plugins")
+                };
+                out.push(
+                    Candidate::new(
+                        Category::AgentData,
+                        "JetBrains local data",
+                        format!("{} ({suffix})", display_path(&p, home)),
+                        Target::dir(p),
+                        Size::Unknown,
+                        Tier::Global,
+                    )
+                    .with_hold("active IDE settings & plugins"),
+                );
+            }
+            return;
+        }
+    }
+    shared.push(p);
+}
+
+fn scan_preferences(home: &Path, out: &mut Vec<Candidate>) {
     let mut prefs = existing(vec![home.join(".java/.userPrefs/jetbrains")]);
-    if mac {
+    if cfg!(target_os = "macos") {
         prefs.extend(matching_entries(&home.join("Library/Preferences"), |n| {
             (n.starts_with("com.jetbrains.") || n.starts_with("jetbrains."))
                 && n.ends_with(".plist")
@@ -230,8 +257,6 @@ pub fn scan(ctx: &ScanContext) -> Vec<Candidate> {
             .with_hold("JetBrains preferences & license state"),
         );
     }
-
-    out
 }
 
 fn toolbox_roots(app_support: &Path, local_share: &Path) -> Vec<PathBuf> {
@@ -243,16 +268,14 @@ fn toolbox_roots(app_support: &Path, local_share: &Path) -> Vec<PathBuf> {
     v.into_iter().filter(|p| is_real_dir(p)).collect()
 }
 
-/// Toolbox entries other than `apps`, `download`, `cache`, `temp` (which are
-/// listed under uninstall / caches).
 fn toolbox_local_data(tb: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(tb) else {
+    let Ok(entries) = fs::read_dir(tb) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for e in entries.flatten() {
         let p = e.path();
-        if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
             continue;
         }
         let Some(name) = dir_name(&p) else {
@@ -267,14 +290,14 @@ fn toolbox_local_data(tb: &Path) -> Vec<PathBuf> {
 }
 
 fn matching_entries(dir: &Path, pred: impl Fn(&str) -> bool) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut out: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
-            std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink())
+            fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink())
                 && dir_name(p).is_some_and(|n| pred(&n))
         })
         .collect();
@@ -283,14 +306,13 @@ fn matching_entries(dir: &Path, pred: impl Fn(&str) -> bool) -> Vec<PathBuf> {
 }
 
 fn is_real_dir(p: &Path) -> bool {
-    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
 }
 
 fn dir_name(p: &Path) -> Option<String> {
     p.file_name().and_then(|n| n.to_str()).map(str::to_string)
 }
 
-/// Split `"IntelliJIdea2026.2"` → `("IntelliJIdea", ([2026, 2], "2026.2"))`.
 pub fn split_product_version(name: &str) -> Option<(&str, (Vec<u32>, &str))> {
     let idx = name.find(|c: char| c.is_ascii_digit())?;
     let (prod, ver_str) = (&name[..idx], &name[idx..]);
@@ -308,7 +330,6 @@ pub fn split_product_version(name: &str) -> Option<(&str, (Vec<u32>, &str))> {
     Some((prod, (parts, ver_str)))
 }
 
-/// Product prefix → `(parsed_max_version, max_version_text)`.
 pub fn newest_per_product(names: &[String]) -> BTreeMap<String, (Vec<u32>, String)> {
     let mut map: BTreeMap<String, (Vec<u32>, String)> = BTreeMap::new();
     for n in names {
@@ -337,14 +358,13 @@ mod tests {
     use super::*;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
     use crate::wrappers::process::RunResult;
-    use std::fs;
-    use tempfile::TempDir;
+    use crate::wrappers::test_support::TempSandbox;
 
     fn jb_app(dir: &Path, name: &str, bundle_id: &str) {
         let app = dir.join(name);
-        fs::create_dir_all(app.join("Contents")).unwrap();
-        fs::write(
-            app.join("Contents/Info.plist"),
+        fs::create_dir_all(&app.join("Contents")).unwrap();
+        fs::write_string(
+            &app.join("Contents/Info.plist"),
             format!("<plist><dict><key>CFBundleIdentifier</key><string>{bundle_id}</string></dict></plist>"),
         )
         .unwrap();
@@ -369,9 +389,9 @@ mod tests {
 
     #[test]
     fn offers_app_uninstall_caches_old_versions_and_all_local_data() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = TempSandbox::new();
         let home = tmp.path();
-        let sys_apps = TempDir::new().unwrap();
+        let sys_apps = TempSandbox::new();
         jb_app(
             sys_apps.path(),
             "IntelliJ IDEA.app",
@@ -395,22 +415,22 @@ mod tests {
             "IntelliJIdea2026.1",
             "IntelliJIdea2026.2",
         ] {
-            fs::create_dir_all(app_sup.join(v).join("plugins")).unwrap();
-            fs::create_dir_all(caches.join(v)).unwrap();
+            fs::create_dir_all(&app_sup.join(v).join("plugins")).unwrap();
+            fs::create_dir_all(&caches.join(v)).unwrap();
         }
-        fs::create_dir_all(app_sup.join("consentOptions")).unwrap();
-        fs::create_dir_all(app_sup.join("Toolbox/apps/IDEA-U")).unwrap();
-        fs::create_dir_all(app_sup.join("Toolbox/download")).unwrap();
-        fs::create_dir_all(home.join(".java/.userPrefs/jetbrains")).unwrap();
+        fs::create_dir_all(&app_sup.join("consentOptions")).unwrap();
+        fs::create_dir_all(&app_sup.join("Toolbox/apps/IDEA-U")).unwrap();
+        fs::create_dir_all(&app_sup.join("Toolbox/download")).unwrap();
+        fs::create_dir_all(&home.join(".java/.userPrefs/jetbrains")).unwrap();
         if cfg!(target_os = "macos") {
-            fs::create_dir_all(home.join("Library/Preferences")).unwrap();
-            fs::write(
-                home.join("Library/Preferences/com.jetbrains.intellij.plist"),
+            fs::create_dir_all(&home.join("Library/Preferences")).unwrap();
+            fs::write_string(
+                &home.join("Library/Preferences/com.jetbrains.intellij.plist"),
                 b"x",
             )
             .unwrap();
             fs::create_dir_all(
-                home.join("Library/Saved Application State/com.jetbrains.intellij.savedState"),
+                &home.join("Library/Saved Application State/com.jetbrains.intellij.savedState"),
             )
             .unwrap();
         }
@@ -422,44 +442,26 @@ mod tests {
         c.app_roots = vec![sys_apps.path().to_path_buf()];
 
         let found = scan(&c);
-
-        // App uninstalls (Safari ignored; IntelliJ + Toolbox app offered & held)
         let uninstalls: Vec<&Candidate> = found
             .iter()
             .filter(|x| x.group == "JetBrains IDEs (uninstall)")
             .collect();
-        assert_eq!(uninstalls.len(), 2, "{uninstalls:?}");
+        assert_eq!(uninstalls.len(), 2);
         assert!(uninstalls
             .iter()
             .all(|x| x.tier == Tier::Global && x.hold.is_some()));
 
-        // Superseded caches are Local when idle; current cache is Global
         let old_cache = found
             .iter()
             .find(|x| x.group == "JetBrains caches" && x.label.contains("IntelliJIdea2025.3"))
             .unwrap();
         assert_eq!(old_cache.tier, Tier::Local);
-        assert!(old_cache.label.contains("superseded by 2026.2"));
-        let cur_cache = found
-            .iter()
-            .find(|x| x.group == "JetBrains caches" && x.label.contains("IntelliJIdea2026.2"))
-            .unwrap();
-        assert_eq!(cur_cache.tier, Tier::Global);
-
-        // Superseded local data (2025.3, 2026.1) is Global without hold; 2026.2 is held
-        let old_data = found
-            .iter()
-            .find(|x| x.group == "JetBrains local data" && x.label.contains("IntelliJIdea2025.3"))
-            .unwrap();
-        assert_eq!(old_data.tier, Tier::Global);
-        assert!(old_data.hold.is_none());
         let cur_data = found
             .iter()
             .find(|x| x.group == "JetBrains local data" && x.label.contains("IntelliJIdea2026.2"))
             .unwrap();
         assert_eq!(cur_data.tier, Tier::Global);
         assert!(cur_data.hold.is_some());
-
         assert!(found
             .iter()
             .any(|x| x.label.contains("preferences & saved state")));

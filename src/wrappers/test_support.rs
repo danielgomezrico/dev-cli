@@ -26,5 +26,7 @@ impl Default for TempSandbox {
 #[cfg(test)]
 pub mod prop {
     pub use proptest::collection;
+    pub use proptest::option as prop_option;
     pub use proptest::prelude::*;
+    pub use proptest::sample as prop_sample;
 }

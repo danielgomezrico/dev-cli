@@ -1,9 +1,8 @@
-//! Application log folders that only grow.
-
 use std::path::PathBuf;
 
 use super::super::candidate::{display_path, Candidate, Category, Size, Target, Tier};
 use crate::engine::scan_types::{existing, ScanContext, Scanner};
+use crate::wrappers::fs;
 
 pub struct LogsScanner;
 
@@ -17,7 +16,7 @@ impl Scanner for LogsScanner {
         let mut out = Vec::new();
 
         let lib_logs = home.join("Library").join("Logs");
-        if let Ok(entries) = std::fs::read_dir(&lib_logs) {
+        if let Ok(entries) = fs::read_dir(&lib_logs) {
             let group = display_path(&lib_logs, home);
             let mut paths: Vec<PathBuf> = entries
                 .flatten()
@@ -64,17 +63,16 @@ impl Scanner for LogsScanner {
 mod tests {
     use super::*;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
-    use std::fs;
-    use tempfile::TempDir;
+    use crate::wrappers::test_support::TempSandbox;
 
     #[test]
     fn lists_each_log_folder_and_npm_logs() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = TempSandbox::new();
         let home = tmp.path();
-        fs::create_dir_all(home.join("Library/Logs/CoreSimulator")).unwrap();
-        fs::create_dir_all(home.join("Library/Logs/Homebrew")).unwrap();
-        fs::write(home.join("Library/Logs/app.log"), b"x").unwrap();
-        fs::create_dir_all(home.join(".npm/_logs")).unwrap();
+        fs::create_dir_all(&home.join("Library/Logs/CoreSimulator")).unwrap();
+        fs::create_dir_all(&home.join("Library/Logs/Homebrew")).unwrap();
+        fs::write_string(&home.join("Library/Logs/app.log"), b"x").unwrap();
+        fs::create_dir_all(&home.join(".npm/_logs")).unwrap();
         let runner = FakeRunner::new(&[]);
         let roots: Vec<PathBuf> = vec![];
         let c = ctx(&roots, &[], home, vec![], &runner);

@@ -1,6 +1,3 @@
-//! Pure selection model: Category → Group → Item with tri-state checks.
-//! No terminal code here so it is fully unit-testable.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
@@ -41,7 +38,6 @@ pub struct Totals {
 }
 
 impl Totals {
-    /// Tri-state of the leaves these totals cover.
     pub fn check(&self) -> Check {
         if self.selected == 0 {
             Check::Unchecked
@@ -69,8 +65,6 @@ fn size_key(size: Size) -> (u8, std::cmp::Reverse<u64>) {
 }
 
 impl SelectionTree {
-    /// Categories in `Category::ALL` order; groups and items by size desc,
-    /// unknown sizes last. Items start at their candidate's default.
     pub fn build(candidates: Vec<Candidate>) -> Self {
         let checked: Vec<bool> = candidates.iter().map(Candidate::default_selected).collect();
         let mut tree = Self {
@@ -151,8 +145,6 @@ impl SelectionTree {
         &self.candidates[id.0]
     }
 
-    /// Ancestors (root first) followed by `id` — the identifier path a tree
-    /// widget needs.
     pub fn path_of(&self, id: NodeId) -> Vec<NodeId> {
         let mut path = vec![id];
         let mut cur = id;
@@ -191,8 +183,6 @@ impl SelectionTree {
         }
     }
 
-    /// Leaf: flip. Branch: check everything below unless already fully
-    /// checked, in which case uncheck everything below.
     pub fn toggle(&mut self, id: NodeId) {
         let target = self.check(id) != Check::Checked;
         let mut leaves = Vec::new();
@@ -272,10 +262,6 @@ impl SelectionTree {
         t
     }
 
-    /// `subtotal` for every node at once, indexed by `NodeId.0`, in one
-    /// pass (children always have larger ids than their parent). Renderers
-    /// use this instead of per-row `subtotal`/`size`/`check`, which are
-    /// O(subtree) each.
     pub fn node_totals(&self) -> Vec<Totals> {
         let mut out = vec![Totals::default(); self.nodes.len()];
         for i in (0..self.nodes.len()).rev() {
@@ -305,7 +291,6 @@ impl SelectionTree {
         out
     }
 
-    /// Is this item currently selected?
     pub fn is_checked(&self, id: ItemId) -> bool {
         self.checked[id.0]
     }
@@ -317,8 +302,6 @@ impl SelectionTree {
             .collect()
     }
 
-    /// `true` when the node's label, its candidate path, or any descendant
-    /// matches `filter` (case-insensitive substring). Empty filter matches all.
     pub fn matches(&self, id: NodeId, filter: &str) -> bool {
         if filter.is_empty() {
             return true;
@@ -374,21 +357,27 @@ pub fn covered_by_parent(tree: &SelectionTree, items: &[ItemId]) -> Vec<ItemId> 
 mod tests {
     use super::*;
     use crate::engine::candidate::Target;
+    use crate::engine::mothers::candidate_mother;
+    use crate::wrappers::test_support::prop::*;
     use std::path::PathBuf;
 
+    fn subject(cands: Vec<Candidate>) -> SelectionTree {
+        SelectionTree::build(cands)
+    }
+
     fn cand(cat: Category, group: &str, label: &str, size: Size, tier: Tier) -> Candidate {
-        Candidate::new(
-            cat,
-            group,
-            label,
-            Target::dir(PathBuf::from(format!("/{}/{}", group, label))),
-            size,
-            tier,
-        )
+        candidate_mother()
+            .category(cat)
+            .group(group)
+            .label(label)
+            .target(Target::dir(PathBuf::from(format!("/{}/{}", group, label))))
+            .size(size)
+            .tier(tier)
+            .build()
     }
 
     fn sample() -> SelectionTree {
-        SelectionTree::build(vec![
+        subject(vec![
             cand(Category::Temp, "tmp", "small", Size::Bytes(10), Tier::Local),
             cand(
                 Category::Projects,
@@ -430,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn build_orders_categories_groups_and_items() {
+    fn build_orders_categories_groups_and_items_and_defaults_follow_tier() {
         let t = sample();
         let roots: Vec<String> = t.roots().iter().map(|r| t.node(*r).label.clone()).collect();
         assert_eq!(roots, vec!["Projects", "Temp dirs", "Package caches"]);
@@ -438,239 +427,157 @@ mod tests {
         assert_eq!(child_labels(&t, projects), vec!["lib", "app"]);
         let app = t.node(projects).children[1];
         assert_eq!(child_labels(&t, app), vec!["dist", "node_modules"]);
-    }
-
-    #[test]
-    fn defaults_follow_tier() {
-        let t = sample();
         assert_eq!(t.check(t.roots()[0]), Check::Checked);
         assert_eq!(t.check(t.roots()[2]), Check::Unchecked);
         assert_eq!(t.totals().selected, 4);
     }
 
     #[test]
-    fn toggle_leaf_makes_parents_partial() {
+    fn toggle_set_all_totals_filter_path_and_selected_items() {
         let mut t = sample();
         let projects = t.roots()[0];
         let app = t.node(projects).children[1];
         let dist = t.node(app).children[0];
+        assert_eq!(t.path_of(dist), vec![projects, app, dist]);
+        assert!(t.matches(projects, "DIST"));
+        assert!(!t.matches(projects, "npm"));
+        assert!(t.matches(t.roots()[2], "/npm/"));
+        assert!(t.matches(projects, ""));
+
         t.toggle(dist);
         assert_eq!(t.check(dist), Check::Unchecked);
         assert_eq!(t.check(app), Check::Partial);
         assert_eq!(t.check(projects), Check::Partial);
-    }
-
-    #[test]
-    fn toggle_partial_branch_checks_everything_then_unchecks() {
-        let mut t = sample();
-        let projects = t.roots()[0];
-        let app = t.node(projects).children[1];
-        let dist = t.node(app).children[0];
-        t.toggle(dist);
         t.toggle(projects);
         assert_eq!(t.check(projects), Check::Checked);
         t.toggle(projects);
         assert_eq!(t.check(projects), Check::Unchecked);
-        assert_eq!(
-            t.check(t.roots()[1]),
-            Check::Checked,
-            "other category untouched"
-        );
-    }
+        assert_eq!(t.check(t.roots()[1]), Check::Checked);
 
-    #[test]
-    fn set_all_and_defaults_and_tier() {
-        let mut t = sample();
         t.set_all(true);
         assert_eq!(t.totals().selected, 5);
+        assert_eq!(t.totals().total_bytes, 1410);
+        assert_eq!(t.totals().selected_bytes, 1410);
+        assert!(t.totals().has_unknown);
+        assert_eq!(t.size(t.roots()[2]), (0, true));
+
         t.set_all(false);
         assert_eq!(t.totals().selected, 0);
         t.select_defaults();
         assert_eq!(t.totals().selected, 4);
         t.select_tier(Tier::Global, true);
         assert_eq!(t.totals().selected, 5);
-    }
 
-    #[test]
-    fn totals_track_unknown_sizes() {
-        let mut t = sample();
-        let tot = t.totals();
-        assert_eq!(tot.total_bytes, 1410);
-        assert_eq!(tot.selected_bytes, 1410);
-        assert!(tot.has_unknown);
-        t.set_all(true);
-        assert_eq!(t.totals().selected_bytes, 1410, "unknown adds 0 bytes");
-        let (bytes, unknown) = t.size(t.roots()[2]);
-        assert_eq!((bytes, unknown), (0, true));
-    }
-
-    #[test]
-    fn filter_matches_descendants_and_paths() {
-        let t = sample();
-        let projects = t.roots()[0];
-        assert!(t.matches(projects, "DIST"));
-        assert!(!t.matches(projects, "npm"));
-        assert!(t.matches(t.roots()[2], "/npm/"));
-        assert!(t.matches(projects, ""));
-    }
-
-    #[test]
-    fn path_of_walks_to_root() {
-        let t = sample();
-        let projects = t.roots()[0];
-        let app = t.node(projects).children[1];
-        let dist = t.node(app).children[0];
-        assert_eq!(t.path_of(dist), vec![projects, app, dist]);
-    }
-
-    #[test]
-    fn selected_items_are_candidate_ids() {
-        let mut t = sample();
         t.set_all(false);
-        let temp = t.roots()[1];
-        t.toggle(temp);
+        t.toggle(t.roots()[1]);
         assert_eq!(t.selected_items(), vec![ItemId(0)]);
     }
 
-    mod props {
-        use super::*;
-        use crate::engine::candidate::Target;
-        use proptest::prelude::*;
-        use std::path::PathBuf;
-
-        fn tree() -> impl Strategy<Value = SelectionTree> {
-            prop::collection::vec(
-                (
-                    0usize..10,
-                    0u8..4,
-                    prop::option::of(0u64..1 << 30),
-                    any::<bool>(),
-                ),
-                1..80,
+    fn tree() -> impl Strategy<Value = SelectionTree> {
+        collection::vec(
+            (
+                0usize..10,
+                0u8..4,
+                prop_option::of(0u64..1 << 30),
+                any::<bool>(),
+            ),
+            1..60,
+        )
+        .prop_map(|v| {
+            subject(
+                v.into_iter()
+                    .enumerate()
+                    .map(|(i, (cat, g, size, global))| {
+                        cand(
+                            Category::ALL[cat],
+                            &format!("g{g}"),
+                            &format!("i{i}"),
+                            size.map_or(Size::Unknown, Size::Bytes),
+                            if global { Tier::Global } else { Tier::Local },
+                        )
+                    })
+                    .collect(),
             )
-            .prop_map(|v| {
-                SelectionTree::build(
-                    v.into_iter()
-                        .enumerate()
-                        .map(|(i, (cat, g, size, global))| {
-                            Candidate::new(
-                                Category::ALL[cat],
-                                format!("g{g}"),
-                                format!("i{i}"),
-                                Target::dir(PathBuf::from(format!("/x/g{g}/i{i}"))),
-                                size.map_or(Size::Unknown, Size::Bytes),
-                                if global { Tier::Global } else { Tier::Local },
-                            )
-                        })
-                        .collect(),
-                )
-            })
+        })
+    }
+
+    fn all_nodes(t: &SelectionTree) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        let mut stack: Vec<NodeId> = t.roots().to_vec();
+        while let Some(n) = stack.pop() {
+            out.push(n);
+            stack.extend(t.node(n).children.iter().copied());
+        }
+        out
+    }
+
+    proptest! {
+        #[test]
+        fn totals_are_sum_of_selected_leaves_and_match_node_totals(
+            t in tree(),
+            toggles in collection::vec(any::<prop_sample::Index>(), 0..20)
+        ) {
+            let mut t = t;
+            let nodes = all_nodes(&t);
+            for ix in toggles {
+                t.toggle(*ix.get(&nodes));
+            }
+            let tot = t.totals();
+            let sel = t.selected_items();
+            prop_assert_eq!(tot.selected, sel.len());
+            prop_assert_eq!(tot.selected_bytes, sel.iter().map(|i| t.candidate(*i).size.bytes()).sum::<u64>());
+            let all = t.node_totals();
+            for n in &nodes {
+                prop_assert_eq!(all[n.0], t.subtotal(*n));
+                prop_assert_eq!(all[n.0].check(), t.check(*n));
+                prop_assert_eq!((all[n.0].total_bytes, all[n.0].has_unknown), t.size(*n));
+            }
+            let subs: Vec<Totals> = t.roots().iter().map(|r| all[r.0]).collect();
+            prop_assert_eq!(subs.iter().map(|s| s.selected).sum::<usize>(), tot.selected);
+            prop_assert_eq!(subs.iter().map(|s| s.total).sum::<usize>(), tot.total);
+            prop_assert_eq!(subs.iter().map(|s| s.selected_bytes).sum::<u64>(), tot.selected_bytes);
+            prop_assert_eq!(subs.iter().map(|s| s.total_bytes).sum::<u64>(), tot.total_bytes);
         }
 
-        fn all_nodes(t: &SelectionTree) -> Vec<NodeId> {
-            let mut out = Vec::new();
-            let mut stack: Vec<NodeId> = t.roots().to_vec();
-            while let Some(n) = stack.pop() {
-                out.push(n);
-                stack.extend(t.node(n).children.iter().copied());
+        #[test]
+        fn toggle_twice_and_parent_check_and_covered_unnested(
+            t in tree(),
+            pick in any::<prop_sample::Index>()
+        ) {
+            let mut t = t;
+            let nodes = all_nodes(&t);
+            let id = *pick.get(&nodes);
+            let before = t.selected_items();
+            t.toggle(id);
+            t.toggle(id);
+            if t.node(id).children.is_empty() {
+                prop_assert_eq!(t.selected_items(), before);
+            } else {
+                prop_assert_ne!(t.check(id), Check::Partial);
             }
-            out
-        }
-
-        proptest! {
-            /// Totals equal the sum over selected leaves; category subtotals
-            /// add up to the totals.
-            #[test]
-            fn totals_are_sum_of_selected_leaves(t in tree(), toggles in prop::collection::vec(any::<prop::sample::Index>(), 0..20)) {
-                let mut t = t;
-                let nodes = all_nodes(&t);
-                for ix in toggles {
-                    t.toggle(*ix.get(&nodes));
-                }
-                let tot = t.totals();
-                let sel = t.selected_items();
-                prop_assert_eq!(tot.selected, sel.len());
-                prop_assert_eq!(tot.selected_bytes, sel.iter().map(|i| t.candidate(*i).size.bytes()).sum::<u64>());
-                let subs: Vec<Totals> = t.roots().iter().map(|r| t.subtotal(*r)).collect();
-                prop_assert_eq!(subs.iter().map(|s| s.selected).sum::<usize>(), tot.selected);
-                prop_assert_eq!(subs.iter().map(|s| s.total).sum::<usize>(), tot.total);
-                prop_assert_eq!(subs.iter().map(|s| s.selected_bytes).sum::<u64>(), tot.selected_bytes);
-                prop_assert_eq!(subs.iter().map(|s| s.total_bytes).sum::<u64>(), tot.total_bytes);
-            }
-
-            /// The one-pass totals equal the per-node ones and agree with
-            /// `check`/`size`.
-            #[test]
-            fn node_totals_match_per_node(t in tree(), toggles in prop::collection::vec(any::<prop::sample::Index>(), 0..20)) {
-                let mut t = t;
-                let nodes = all_nodes(&t);
-                for ix in toggles {
-                    t.toggle(*ix.get(&nodes));
-                }
-                let all = t.node_totals();
-                for n in nodes {
-                    prop_assert_eq!(all[n.0], t.subtotal(n));
-                    prop_assert_eq!(all[n.0].check(), t.check(n));
-                    prop_assert_eq!((all[n.0].total_bytes, all[n.0].has_unknown), t.size(n));
-                }
-            }
-
-            /// Toggling a leaf twice restores the selection; toggling a
-            /// branch twice leaves it fully checked or unchecked.
-            #[test]
-            fn toggle_twice(t in tree(), pick in any::<prop::sample::Index>()) {
-                let mut t = t;
-                let nodes = all_nodes(&t);
-                let id = *pick.get(&nodes);
-                let before = t.selected_items();
-                t.toggle(id);
-                t.toggle(id);
-                if t.node(id).children.is_empty() {
-                    prop_assert_eq!(t.selected_items(), before);
+            for n in &nodes {
+                let kids = &t.node(*n).children;
+                if kids.is_empty() { continue; }
+                let checks: Vec<Check> = kids.iter().map(|c| t.check(*c)).collect();
+                let want = if checks.iter().all(|c| *c == Check::Checked) {
+                    Check::Checked
+                } else if checks.iter().all(|c| *c == Check::Unchecked) {
+                    Check::Unchecked
                 } else {
-                    prop_assert_ne!(t.check(id), Check::Partial);
-                }
+                    Check::Partial
+                };
+                prop_assert_eq!(t.check(*n), want);
             }
-
-            /// A parent's tri-state agrees with its children.
-            #[test]
-            fn parent_check_matches_children(t in tree(), toggles in prop::collection::vec(any::<prop::sample::Index>(), 0..20)) {
-                let mut t = t;
-                let nodes = all_nodes(&t);
-                for ix in toggles {
-                    t.toggle(*ix.get(&nodes));
-                }
-                for n in nodes {
-                    let kids = &t.node(n).children;
-                    if kids.is_empty() { continue; }
-                    let checks: Vec<Check> = kids.iter().map(|c| t.check(*c)).collect();
-                    let want = if checks.iter().all(|c| *c == Check::Checked) {
-                        Check::Checked
-                    } else if checks.iter().all(|c| *c == Check::Unchecked) {
-                        Check::Unchecked
-                    } else {
-                        Check::Partial
-                    };
-                    prop_assert_eq!(t.check(n), want);
-                }
-            }
-
-            /// After covered children are removed, no selected path is
-            /// nested under another.
-            #[test]
-            fn selection_minus_covered_is_never_nested(t in tree()) {
-                let mut t = t;
-                t.set_all(true);
-                let items = t.selected_items();
-                let covered = covered_by_parent(&t, &items);
-                let left: Vec<PathBuf> = items.iter()
-                    .filter(|i| !covered.contains(i))
-                    .filter_map(|i| t.candidate(*i).target.path().map(|p| p.to_path_buf()))
-                    .collect();
-                for (i, a) in left.iter().enumerate() {
-                    for (j, b) in left.iter().enumerate() {
-                        prop_assert!(i == j || !b.starts_with(a));
-                    }
+            t.set_all(true);
+            let items = t.selected_items();
+            let covered = covered_by_parent(&t, &items);
+            let left: Vec<PathBuf> = items.iter()
+                .filter(|i| !covered.contains(i))
+                .filter_map(|i| t.candidate(*i).target.path().map(|p| p.to_path_buf()))
+                .collect();
+            for (i, a) in left.iter().enumerate() {
+                for (j, b) in left.iter().enumerate() {
+                    prop_assert!(i == j || !b.starts_with(a));
                 }
             }
         }

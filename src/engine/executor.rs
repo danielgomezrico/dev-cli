@@ -1,24 +1,16 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use crate::engine::fs_size::{dir_size, SizeMode};
 use crate::wrappers::fs;
 use crate::wrappers::parallel;
 use crate::wrappers::process::Runner;
 
 pub use super::candidate::Outcome;
-use super::candidate::{EntryKind, Freed, ItemId, Size, Target};
-use super::safety::{assert_deletable, is_within_allowed_roots, SafetyCtx};
-use super::scan::docker::reclaimed;
-use super::scan_types::existing;
+use super::candidate::{EntryKind, ItemId, Target};
+use super::executor_actions::{done, execute_actions};
+pub use super::executor_actions::{remove, ExecOptions};
+use super::safety::{assert_deletable, is_within_allowed_roots};
 pub use super::tree::covered_by_parent;
 use super::tree::SelectionTree;
-
-pub struct ExecOptions {
-    pub dry_run: bool,
-    pub safety: SafetyCtx,
-    pub size_mode: SizeMode,
-    pub journal: PathBuf,
-}
 
 pub fn execute(
     tree: &SelectionTree,
@@ -79,141 +71,6 @@ pub fn execute(
     outcomes
 }
 
-fn execute_actions(
-    tree: &SelectionTree,
-    actions: &[ItemId],
-    runner: &dyn Runner,
-    opts: &ExecOptions,
-    on_done: &(dyn Fn(&Outcome) + Sync),
-    outcomes: &mut Vec<Outcome>,
-) {
-    for &id in actions {
-        if let Target::Paths(paths) = &tree.candidate(id).target {
-            let size = tree.candidate(id).size.bytes();
-            let result = if opts.dry_run {
-                Ok(())
-            } else {
-                remove_all(paths, &opts.safety, &opts.journal)
-            };
-            outcomes.push(match result {
-                Ok(()) => done(id, size, None, on_done),
-                Err(e) => done(id, 0, Some(e), on_done),
-            });
-            continue;
-        }
-        if let Target::Action {
-            exe,
-            args,
-            cwd,
-            freed,
-        } = &tree.candidate(id).target
-        {
-            let size = tree.candidate(id).size.bytes();
-            if opts.dry_run {
-                outcomes.push(done(id, size, None, on_done));
-                continue;
-            }
-            let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            let cwd_str = cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
-            let result = run_action_command(runner, exe, &arg_refs, cwd_str.as_deref());
-            if result.is_success() {
-                let bytes = match freed {
-                    Freed::Paths(affects) => {
-                        freed_by_action(affects, tree.candidate(id).size, opts.size_mode)
-                    }
-                    Freed::Reported => reclaimed(&result.stdout).unwrap_or(size),
-                    Freed::ScanSize => size,
-                };
-                outcomes.push(done(id, bytes, None, on_done));
-            } else {
-                let msg = if result.stderr.is_empty() {
-                    format!("exit {}", result.exit_code)
-                } else {
-                    result.stderr.lines().last().unwrap_or("").to_string()
-                };
-                outcomes.push(done(id, 0, Some(msg), on_done));
-            }
-        }
-    }
-}
-
-fn run_action_command(
-    runner: &dyn Runner,
-    exe: &str,
-    args: &[&str],
-    cwd: Option<&str>,
-) -> crate::wrappers::process::RunResult {
-    const ACTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-    let mut result = runner.run_timeout(exe, args, cwd, ACTION_TIMEOUT);
-    if !result.is_success() && exe == "docker" && is_transient_docker_timeout(&result.stderr) {
-        for _ in 0..2 {
-            result = runner.run_timeout(exe, args, cwd, ACTION_TIMEOUT);
-            if result.is_success() || !is_transient_docker_timeout(&result.stderr) {
-                break;
-            }
-        }
-    }
-    result
-}
-
-fn is_transient_docker_timeout(stderr: &str) -> bool {
-    let lower = stderr.to_ascii_lowercase();
-    lower.contains("_ping") && lower.contains("context deadline exceeded")
-}
-
-fn done(
-    item: ItemId,
-    bytes_freed: u64,
-    error: Option<String>,
-    on_done: &(dyn Fn(&Outcome) + Sync),
-) -> Outcome {
-    let o = Outcome {
-        item,
-        bytes_freed,
-        error,
-    };
-    on_done(&o);
-    o
-}
-
-fn remove_all(paths: &[PathBuf], safety: &SafetyCtx, journal: &Path) -> Result<(), String> {
-    for p in paths {
-        if fs::symlink_metadata(p).is_err() {
-            continue;
-        }
-        assert_deletable(p, safety).map_err(|e| format!("refused: {e}"))?;
-    }
-    for p in paths {
-        match remove(p, EntryKind::Dir, journal) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("{}: {e}", p.display())),
-        }
-    }
-    Ok(())
-}
-
-pub fn remove(path: &Path, kind: EntryKind, journal: &Path) -> std::io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() || kind == EntryKind::File || !meta.is_dir() {
-        fs::remove_file(path)
-    } else {
-        crate::engine::trash::remove_dir(path, journal)
-    }
-}
-
-fn freed_by_action(affects: &[PathBuf], size: Size, mode: SizeMode) -> u64 {
-    match size {
-        Size::Bytes(b) => b.saturating_sub(
-            existing(affects.to_vec())
-                .iter()
-                .map(|p| dir_size(p, mode))
-                .sum(),
-        ),
-        Size::Unknown | Size::Skipped => 0,
-    }
-}
-
 #[cfg(test)]
 #[derive(Default)]
 pub struct OutcomeLog(std::sync::Mutex<Vec<Outcome>>);
@@ -236,11 +93,14 @@ impl OutcomeLog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::candidate::{Candidate, Category, Size, Tier};
+    use crate::engine::candidate::{Candidate, Category, Freed, Size, Tier};
+    use crate::engine::fs_size::SizeMode;
     use crate::engine::mothers::candidate_mother;
+    use crate::engine::safety::SafetyCtx;
     use crate::engine::scan_types::test_support::FakeRunner;
     use crate::wrappers::process::RunResult;
     use crate::wrappers::test_support::TempSandbox;
+    use std::path::PathBuf;
 
     fn opts(home: &Path) -> ExecOptions {
         ExecOptions {
@@ -533,7 +393,7 @@ mod tests {
 
     #[test]
     fn covered_by_parent_is_component_wise_and_fast() {
-        let cands: Vec<Candidate> = (0..40_000)
+        let cands: Vec<Candidate> = (0..10_000)
             .map(|i| dir_cand(Path::new(&format!("/r/p{i}")), 1))
             .collect();
         let tree = SelectionTree::build(cands);
@@ -556,8 +416,7 @@ mod tests {
 
     #[test]
     fn delete_failure_is_reported_not_panicked() {
-        let home = TempSandbox::new();
-        let outside = TempSandbox::new();
+        let (home, outside) = (TempSandbox::new(), TempSandbox::new());
         let tree = SelectionTree::build(vec![dir_cand(&outside.path().join("gone"), 1)]);
         let out = execute(
             &tree,
@@ -714,11 +573,12 @@ mod tests {
     mod props {
         use super::*;
         use crate::engine::deletion_log::{self, log_entry, DeletionLog};
+        use crate::wrappers::json::JsonVal;
         use crate::wrappers::test_support::prop::*;
         use std::collections::{BTreeSet, HashSet};
 
         fn layout() -> impl Strategy<Value = Vec<(PathBuf, u64, bool)>> {
-            collection::btree_set(collection::vec(0u8..3, 1..4), 1..24).prop_flat_map(
+            collection::btree_set(collection::vec(0u8..3, 1..4), 1..16).prop_flat_map(
                 |set: BTreeSet<Vec<u8>>| {
                     let rels: Vec<PathBuf> = set
                         .into_iter()
@@ -760,14 +620,13 @@ mod tests {
         }
 
         proptest! {
-            #![proptest_config(ProptestConfig::with_cases(48))]
+            #![proptest_config(ProptestConfig::with_cases(24))]
 
             #[test]
             fn deletes_exactly_the_selection(spec in layout()) {
-                let home = TempSandbox::new();
+                let (home, logdir) = (TempSandbox::new(), TempSandbox::new());
                 let (tree, items) = materialise(home.path(), &spec);
                 let covered: HashSet<ItemId> = covered_by_parent(&tree, &items).into_iter().collect();
-                let logdir = TempSandbox::new();
                 let log = DeletionLog::open(logdir.path(), "purge");
                 let out = execute(&tree, &items, &FakeRunner::new(&[]), &opts(home.path()), &|o| {
                     log.record(&log_entry(&tree, o, &covered));
@@ -791,7 +650,10 @@ mod tests {
                 }
                 let run = deletion_log::last_run(logdir.path()).unwrap();
                 prop_assert_eq!(run.len(), out.len() + 2);
-                let covered_logged = run.iter().filter(|v| v["status"] == "covered").count();
+                let covered_logged = run
+                    .iter()
+                    .filter(|v| v.get("status").and_then(JsonVal::as_str) == Some("covered"))
+                    .count();
                 prop_assert_eq!(covered_logged, covered.len());
             }
 

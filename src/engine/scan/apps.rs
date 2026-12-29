@@ -1,26 +1,17 @@
-//! Desktop apps, browser caches, auto-updater payloads (`*-updater`,
-//! `*.ShipIt`), and macOS sandboxed dev-app containers (`~/Library/Containers/<id>`
-//! matching a discovered project's `PRODUCT_BUNDLE_IDENTIFIER`).
-//!
-//! Never walks `~/Library/Containers` broadly (avoids macOS TCC prompts and
-//! never touches personal messaging apps like WhatsApp). For Electron apps
-//! (Discord, Slack), only regenerable Chromium cache/log subdirectories are
-//! targeted so login tokens, cookies and settings stay intact.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::engine::fs_size::{dir_size, human_size};
-
-use super::super::candidate::{display_path, Candidate, Category, Size, Target, Tier};
+use crate::engine::models::ProjectType;
 use crate::engine::scan_types::{
     child_dirs, existing, process_running, tier_unless_busy, ScanContext, Scanner,
 };
+use crate::wrappers::fs;
+
+use super::super::candidate::{display_path, Candidate, Category, Size, Target, Tier};
 
 pub struct AppsScanner;
 
-/// Electron/Chromium cache & crash subdirectories safe to remove without
-/// touching `Cookies`, `Local Storage`, `Session Storage` or `settings.json`.
 const ELECTRON_CACHE_SUBDIRS: &[&str] = &[
     "Cache",
     "Cache.noindex",
@@ -35,7 +26,6 @@ const ELECTRON_CACHE_SUBDIRS: &[&str] = &[
     "logs",
 ];
 
-/// `(label, folder under Application Support / ~/.config, pgrep pattern)`.
 const DESKTOP_ELECTRON_APPS: &[(&str, &str, &str)] = &[
     ("Discord", "discord", "[D]iscord"),
     ("Slack", "Slack", "[S]lack"),
@@ -47,159 +37,164 @@ impl Scanner for AppsScanner {
     }
 
     fn scan(&self, ctx: &ScanContext) -> Vec<Candidate> {
-        let home = &ctx.home;
-        let mac = cfg!(target_os = "macos");
         let mut out = Vec::new();
-
-        // 1. Auto-updater payload caches (`*-updater`, `*.ShipIt`) -> Local.
-        let mut cache_roots = vec![home.join(".cache")];
-        if mac {
-            cache_roots.insert(0, home.join("Library/Caches"));
+        scan_updater_caches(&ctx.home, &mut out);
+        scan_desktop_apps(ctx, &mut out);
+        scan_browser_caches(&ctx.home, &mut out);
+        if cfg!(target_os = "macos") {
+            scan_macos_containers_and_updates(ctx, &mut out);
         }
-        for root in cache_roots {
-            for dir in child_dirs(&root) {
-                let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
-                    continue;
-                };
-                if is_updater_cache_name(name) {
-                    out.push(Candidate::new(
-                        Category::Apps,
-                        "App updaters",
-                        display_path(&dir, home),
-                        Target::dir(dir),
-                        Size::Unknown,
-                        Tier::Local,
-                    ));
-                }
-            }
-        }
+        out
+    }
+}
 
-        // 2. Desktop apps (Discord, Slack, Spotify): caches only, never auth.
-        let app_support = if mac {
-            home.join("Library/Application Support")
-        } else {
-            home.join(".config")
-        };
-        for (_label, folder, proc_pat) in DESKTOP_ELECTRON_APPS {
-            let app_dir = app_support.join(folder);
-            if !is_real_dir(&app_dir) {
+fn scan_updater_caches(home: &Path, out: &mut Vec<Candidate>) {
+    let mut cache_roots = vec![home.join(".cache")];
+    if cfg!(target_os = "macos") {
+        cache_roots.insert(0, home.join("Library/Caches"));
+    }
+    for root in cache_roots {
+        for dir in child_dirs(&root) {
+            let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
                 continue;
+            };
+            if is_updater_cache_name(name) {
+                out.push(Candidate::new(
+                    Category::Apps,
+                    "App updaters",
+                    display_path(&dir, home),
+                    Target::dir(dir),
+                    Size::Unknown,
+                    Tier::Local,
+                ));
             }
-            let subdirs: Vec<PathBuf> = ELECTRON_CACHE_SUBDIRS
-                .iter()
-                .map(|rel| app_dir.join(rel))
-                .filter(|p| is_real_dir(p))
-                .collect();
-            if subdirs.is_empty() {
-                continue;
-            }
-            let tier = tier_unless_busy(process_running(ctx, proc_pat));
-            let n = subdirs.len();
-            out.push(Candidate::new(
-                Category::Apps,
-                "Desktop apps",
-                format!(
-                    "{} (caches, {n} dir{})",
-                    display_path(&app_dir, home),
-                    if n == 1 { "" } else { "s" }
-                ),
-                Target::Paths(subdirs),
-                Size::Unknown,
-                tier,
-            ));
         }
-        let spotify_cache = if mac {
-            home.join("Library/Caches/com.spotify.client")
-        } else {
-            home.join(".cache/spotify")
-        };
-        if is_real_dir(&spotify_cache) {
-            let tier = tier_unless_busy(process_running(ctx, "[S]potify"));
-            out.push(Candidate::new(
-                Category::Apps,
-                "Desktop apps",
-                display_path(&spotify_cache, home),
-                Target::dir(spotify_cache),
-                Size::Unknown,
-                tier,
-            ));
-        }
+    }
+}
 
-        // 3. Browser caches (strictly Caches / ~/.cache — never profiles/cookies).
-        let browser_caches = if mac {
-            let c = home.join("Library/Caches");
-            vec![
-                c.join("BraveSoftware"),
-                c.join("Google"),
-                c.join("Firefox"),
-                c.join("Microsoft Edge"),
-                c.join("company.thebrowser.Browser"),
-                c.join("Chromium"),
-            ]
-        } else {
-            let c = home.join(".cache");
-            vec![
-                c.join("BraveSoftware"),
-                c.join("google-chrome"),
-                c.join("chromium"),
-                c.join("mozilla/firefox"),
-                c.join("microsoft-edge"),
-            ]
-        };
-        for p in existing(browser_caches)
-            .into_iter()
+fn scan_desktop_apps(ctx: &ScanContext, out: &mut Vec<Candidate>) {
+    let home = &ctx.home;
+    let mac = cfg!(target_os = "macos");
+    let app_support = if mac {
+        home.join("Library/Application Support")
+    } else {
+        home.join(".config")
+    };
+    for (_label, folder, proc_pat) in DESKTOP_ELECTRON_APPS {
+        let app_dir = app_support.join(folder);
+        if !is_real_dir(&app_dir) {
+            continue;
+        }
+        let subdirs: Vec<PathBuf> = ELECTRON_CACHE_SUBDIRS
+            .iter()
+            .map(|rel| app_dir.join(rel))
             .filter(|p| is_real_dir(p))
-        {
-            out.push(Candidate::new(
+            .collect();
+        if subdirs.is_empty() {
+            continue;
+        }
+        let tier = tier_unless_busy(process_running(ctx, proc_pat));
+        let n = subdirs.len();
+        out.push(Candidate::new(
+            Category::Apps,
+            "Desktop apps",
+            format!(
+                "{} (caches, {n} dir{})",
+                display_path(&app_dir, home),
+                if n == 1 { "" } else { "s" }
+            ),
+            Target::Paths(subdirs),
+            Size::Unknown,
+            tier,
+        ));
+    }
+    let spotify_cache = if mac {
+        home.join("Library/Caches/com.spotify.client")
+    } else {
+        home.join(".cache/spotify")
+    };
+    if is_real_dir(&spotify_cache) {
+        let tier = tier_unless_busy(process_running(ctx, "[S]potify"));
+        out.push(Candidate::new(
+            Category::Apps,
+            "Desktop apps",
+            display_path(&spotify_cache, home),
+            Target::dir(spotify_cache),
+            Size::Unknown,
+            tier,
+        ));
+    }
+}
+
+fn scan_browser_caches(home: &Path, out: &mut Vec<Candidate>) {
+    let browser_caches = if cfg!(target_os = "macos") {
+        let c = home.join("Library/Caches");
+        vec![
+            c.join("BraveSoftware"),
+            c.join("Google"),
+            c.join("Firefox"),
+            c.join("Microsoft Edge"),
+            c.join("company.thebrowser.Browser"),
+            c.join("Chromium"),
+        ]
+    } else {
+        let c = home.join(".cache");
+        vec![
+            c.join("BraveSoftware"),
+            c.join("google-chrome"),
+            c.join("chromium"),
+            c.join("mozilla/firefox"),
+            c.join("microsoft-edge"),
+        ]
+    };
+    for p in existing(browser_caches)
+        .into_iter()
+        .filter(|p| is_real_dir(p))
+    {
+        out.push(Candidate::new(
+            Category::Apps,
+            "Browsers",
+            display_path(&p, home),
+            Target::dir(p),
+            Size::Unknown,
+            Tier::Global,
+        ));
+    }
+}
+
+fn scan_macos_containers_and_updates(ctx: &ScanContext, out: &mut Vec<Candidate>) {
+    let home = &ctx.home;
+    let containers = home.join("Library/Containers");
+    for (bundle_id, project_root) in project_bundle_ids(ctx.projects) {
+        let container = containers.join(&bundle_id);
+        if !is_real_dir(&container) {
+            continue;
+        }
+        let proj_label = display_path(&project_root, home);
+        out.push(
+            Candidate::new(
                 Category::Apps,
-                "Browsers",
-                display_path(&p, home),
-                Target::dir(p),
+                "Sandboxed dev apps",
+                format!("{} (from {proj_label})", display_path(&container, home)),
+                Target::dir(container),
                 Size::Unknown,
                 Tier::Global,
-            ));
-        }
+            )
+            .with_hold("sandboxed app container data (local DB & files)"),
+        );
+    }
 
-        // 4. Sandboxed macOS dev-app containers matching discovered projects'
-        //    PRODUCT_BUNDLE_IDENTIFIER (direct stat only — never lists
-        //    ~/Library/Containers, so zero TCC prompts and zero third-party apps).
-        if mac {
-            let containers = home.join("Library/Containers");
-            for (bundle_id, project_root) in project_bundle_ids(ctx.projects) {
-                let container = containers.join(&bundle_id);
-                if !is_real_dir(&container) {
-                    continue;
-                }
-                let proj_label = display_path(&project_root, home);
-                out.push(
-                    Candidate::new(
-                        Category::Apps,
-                        "Sandboxed dev apps",
-                        format!("{} (from {proj_label})", display_path(&container, home)),
-                        Target::dir(container),
-                        Size::Unknown,
-                        Tier::Global,
-                    )
-                    .with_hold("sandboxed app container data (local DB & files)"),
-                );
-            }
-
-            // Warn about large root-owned /Library/Updates payloads on real macOS runs.
-            if home.starts_with("/Users/") {
-                let updates = Path::new("/Library/Updates");
-                if !child_dirs(updates).is_empty() {
-                    let bytes = dir_size(updates, ctx.size_mode);
-                    if bytes >= 10 * 1024 * 1024 {
-                        ctx.warn(format!(
-                            "/Library/Updates holds {} (system-owned macOS update files; install pending updates or clear with sudo)",
-                            human_size(bytes)
-                        ));
-                    }
-                }
+    if home.starts_with("/Users/") {
+        let updates = Path::new("/Library/Updates");
+        if !child_dirs(updates).is_empty() {
+            let bytes = dir_size(updates, ctx.size_mode);
+            if bytes >= 10 * 1024 * 1024 {
+                ctx.warn(format!(
+                    "/Library/Updates holds {} (system-owned macOS update files; install pending updates or clear with sudo)",
+                    human_size(bytes)
+                ));
             }
         }
-
-        out
     }
 }
 
@@ -208,8 +203,6 @@ pub fn is_updater_cache_name(name: &str) -> bool {
         || (name.ends_with(".ShipIt") && name.len() > ".ShipIt".len())
 }
 
-/// Linux `~/.cache/<name>` entries owned by `AppsScanner`, so
-/// `PackageCachesScanner`'s catch-all `~/.cache` sweep does not double-list them.
 pub fn owns_xdg_cache_name(name: &str) -> bool {
     is_updater_cache_name(name)
         || matches!(
@@ -224,14 +217,10 @@ pub fn owns_xdg_cache_name(name: &str) -> bool {
 }
 
 fn is_real_dir(p: &Path) -> bool {
-    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
 }
 
-/// Extract non-Apple, non-test `PRODUCT_BUNDLE_IDENTIFIER` values from
-/// discovered Flutter/Xcode projects: `(bundle_id, first_project_root)`.
-pub fn project_bundle_ids(
-    projects: &[(crate::engine::models::ProjectType, PathBuf)],
-) -> Vec<(String, PathBuf)> {
+pub fn project_bundle_ids(projects: &[(ProjectType, PathBuf)]) -> Vec<(String, PathBuf)> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut out: Vec<(String, PathBuf)> = Vec::new();
     for (_, root) in projects {
@@ -240,7 +229,7 @@ pub fn project_bundle_ids(
             root.join("macos/Runner.xcodeproj/project.pbxproj"),
             root.join("ios/Runner.xcodeproj/project.pbxproj"),
         ];
-        if let Ok(entries) = std::fs::read_dir(root) {
+        if let Ok(entries) = fs::read_dir(root) {
             for e in entries.flatten() {
                 let p = e.path();
                 if p.extension().and_then(|s| s.to_str()) == Some("xcodeproj") {
@@ -249,7 +238,7 @@ pub fn project_bundle_ids(
             }
         }
         for file in config_files {
-            let Ok(text) = std::fs::read_to_string(&file) else {
+            let Ok(text) = fs::read_to_string(&file) else {
                 continue;
             };
             for id in parse_bundle_ids(&text) {
@@ -304,27 +293,25 @@ fn is_valid_dev_bundle_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::models::ProjectType;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
     use crate::wrappers::process::RunResult;
-    use std::fs;
-    use tempfile::TempDir;
+    use crate::wrappers::test_support::TempSandbox;
 
     #[test]
     fn parses_bundle_ids_skipping_variables_apple_and_tests() {
-        let sample = r#"
+        let sample = "
             // PRODUCT_BUNDLE_IDENTIFIER = com.ignored.comment
             PRODUCT_BUNDLE_IDENTIFIER = com.medpill.app;
-            PRODUCT_BUNDLE_IDENTIFIER = "com.medpill.app.RunnerTests";
+            PRODUCT_BUNDLE_IDENTIFIER = \"com.medpill.app.RunnerTests\";
             PRODUCT_BUNDLE_IDENTIFIER = $(BUNDLE_ID);
             PRODUCT_BUNDLE_IDENTIFIER = com.apple.Safari;
-        "#;
+        ";
         assert_eq!(parse_bundle_ids(sample), vec!["com.medpill.app"]);
     }
 
     #[test]
     fn scans_updaters_discord_caches_browsers_and_dev_containers_preserving_auth() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = TempSandbox::new();
         let home = tmp.path();
         let cache_dir = if cfg!(target_os = "macos") {
             home.join("Library/Caches")
@@ -337,13 +324,13 @@ mod tests {
             "gitify-updater",
             "com.anthropic.claudefordesktop.ShipIt",
         ] {
-            fs::create_dir_all(cache_dir.join(u)).unwrap();
+            fs::create_dir_all(&cache_dir.join(u)).unwrap();
         }
-        fs::create_dir_all(cache_dir.join("BraveSoftware/Brave-Browser")).unwrap();
+        fs::create_dir_all(&cache_dir.join("BraveSoftware/Brave-Browser")).unwrap();
         if cfg!(target_os = "macos") {
-            fs::create_dir_all(cache_dir.join("Google/Chrome")).unwrap();
+            fs::create_dir_all(&cache_dir.join("Google/Chrome")).unwrap();
         } else {
-            fs::create_dir_all(cache_dir.join("google-chrome")).unwrap();
+            fs::create_dir_all(&cache_dir.join("google-chrome")).unwrap();
         }
 
         let discord = if cfg!(target_os = "macos") {
@@ -351,21 +338,22 @@ mod tests {
         } else {
             home.join(".config/discord")
         };
-        fs::create_dir_all(discord.join("Cache/Cache_Data")).unwrap();
-        fs::create_dir_all(discord.join("Code Cache")).unwrap();
-        fs::create_dir_all(discord.join("Local Storage/leveldb")).unwrap();
-        fs::write(discord.join("settings.json"), b"{}").unwrap();
+        fs::create_dir_all(&discord.join("Cache/Cache_Data")).unwrap();
+        fs::create_dir_all(&discord.join("Code Cache")).unwrap();
+        fs::create_dir_all(&discord.join("Local Storage/leveldb")).unwrap();
+        fs::write_string(&discord.join("settings.json"), b"{}").unwrap();
 
         let proj = home.join("projects/med");
-        fs::create_dir_all(proj.join("macos/Runner/Configs")).unwrap();
-        fs::write(
-            proj.join("macos/Runner/Configs/AppInfo.xcconfig"),
+        fs::create_dir_all(&proj.join("macos/Runner/Configs")).unwrap();
+        fs::write_string(
+            &proj.join("macos/Runner/Configs/AppInfo.xcconfig"),
             "PRODUCT_BUNDLE_IDENTIFIER = com.medpill.app\n",
         )
         .unwrap();
         if cfg!(target_os = "macos") {
-            fs::create_dir_all(home.join("Library/Containers/com.medpill.app/Data")).unwrap();
-            fs::create_dir_all(home.join("Library/Containers/net.whatsapp.WhatsApp/Data")).unwrap();
+            fs::create_dir_all(&home.join("Library/Containers/com.medpill.app/Data")).unwrap();
+            fs::create_dir_all(&home.join("Library/Containers/net.whatsapp.WhatsApp/Data"))
+                .unwrap();
         }
 
         let idle =

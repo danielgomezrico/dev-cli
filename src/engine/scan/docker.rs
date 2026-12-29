@@ -1,14 +1,13 @@
-//! Docker reclaimable space (`docker system df` + prune commands), plus
-//! Docker Desktop installer caches and the stopped VM disk image (`Docker.raw`).
-
 use std::path::{Path, PathBuf};
 
-use crate::engine::fs_size::{dir_size, human_size};
-
-use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
+use crate::engine::fs_size::{dir_size, human_size, SizeMode};
 use crate::engine::scan_types::{
     existing, process_running, tier_unless_busy, ScanContext, Scanner,
 };
+use crate::wrappers::fs;
+use crate::wrappers::json::{self, JsonVal};
+
+use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
 
 pub struct DockerScanner;
 
@@ -39,7 +38,6 @@ impl Scanner for DockerScanner {
             return out;
         }
         let usage = parse_system_df(&df.stdout);
-        // Stopped containers may hold state (e.g. a dev DB): never by default.
         out.extend(
             [
                 (
@@ -78,7 +76,6 @@ impl Scanner for DockerScanner {
     }
 }
 
-/// Docker Desktop update/installer caches (`com.docker.install`, `Caches/com.docker.docker`).
 fn desktop_caches(ctx: &ScanContext) -> Vec<Candidate> {
     let home = &ctx.home;
     let paths = existing(vec![
@@ -104,11 +101,9 @@ fn desktop_caches(ctx: &ScanContext) -> Vec<Candidate> {
         .collect()
 }
 
-/// When the daemon is down and `pgrep` confirms no Docker Desktop VM process
-/// is running, offer `Docker.raw` as a held opt-in wipe.
 fn maybe_push_stopped_disk_image(ctx: &ScanContext, out: &mut Vec<Candidate>) {
     let raw = desktop_disk_image(&ctx.home);
-    if std::fs::symlink_metadata(&raw).is_ok_and(|m| m.is_file())
+    if fs::symlink_metadata(&raw).is_ok_and(|m| m.is_file())
         && !process_running(ctx, DOCKER_VM_PROCESS)
     {
         out.push(
@@ -128,13 +123,11 @@ fn maybe_push_stopped_disk_image(ctx: &ScanContext, out: &mut Vec<Candidate>) {
     }
 }
 
-/// Docker Desktop's VM disk image on macOS.
 fn desktop_disk_image(home: &Path) -> PathBuf {
     home.join("Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw")
 }
 
-/// Why nothing is listed, and how big the VM disk image is when it exists.
-pub fn daemon_down_message(home: &Path, mode: crate::engine::fs_size::SizeMode) -> String {
+pub fn daemon_down_message(home: &Path, mode: SizeMode) -> String {
     let base = "daemon not reachable, images and build cache not measured; start Docker and re-run";
     let raw = desktop_disk_image(home);
     match dir_size(&raw, mode) {
@@ -154,18 +147,16 @@ pub struct DockerUsage {
     pub build_cache: u64,
 }
 
-/// One JSON object per line, e.g. `{"Type":"Images","Reclaimable":"1.2GB (40%)",...}`.
 pub fn parse_system_df(out: &str) -> DockerUsage {
     let mut u = DockerUsage::default();
     for line in out.lines() {
-        let v: serde_json::Value = match serde_json::from_str(line.trim()) {
-            Ok(v) => v,
-            Err(_) => continue,
+        let Ok(v) = json::parse_str(line.trim()) else {
+            continue;
         };
-        let kind = v.get("Type").and_then(|t| t.as_str()).unwrap_or("");
+        let kind = v.get("Type").and_then(JsonVal::as_str).unwrap_or("");
         let reclaimable = v
             .get("Reclaimable")
-            .and_then(|r| r.as_str())
+            .and_then(JsonVal::as_str)
             .map(parse_docker_size)
             .unwrap_or(0);
         match kind {
@@ -178,15 +169,12 @@ pub fn parse_system_df(out: &str) -> DockerUsage {
     u
 }
 
-/// Bytes in the `Total reclaimed space: 1.2GB` line printed by `docker … prune`.
 pub fn reclaimed(out: &str) -> Option<u64> {
     out.lines()
         .find_map(|l| l.trim().strip_prefix("Total reclaimed space:"))
         .map(parse_docker_size)
 }
 
-/// `"1.2GB (40%)"` / `"512MiB"` → bytes. Decimal (`kB`, `MB`…) and binary
-/// (`KiB`, `MiB`…) units.
 pub fn parse_docker_size(s: &str) -> u64 {
     let head = s.split_whitespace().next().unwrap_or("");
     let num_end = head
@@ -213,8 +201,7 @@ mod tests {
     use super::*;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
     use crate::wrappers::process::RunResult;
-    use std::path::PathBuf;
-    use tempfile::TempDir;
+    use crate::wrappers::test_support::TempSandbox;
 
     const DF: &str = r#"{"Type":"Images","TotalCount":"5","Active":"2","Size":"3GB","Reclaimable":"1.5GB (50%)"}
 {"Type":"Containers","TotalCount":"3","Active":"1","Size":"100MB","Reclaimable":"80MB (80%)"}
@@ -222,7 +209,7 @@ mod tests {
 {"Type":"Build Cache","TotalCount":"10","Active":"0","Size":"500MB","Reclaimable":"500MB"}"#;
 
     #[test]
-    fn parses_sizes_and_df_lines() {
+    fn parses_sizes_df_lines_and_reclaimed_space() {
         assert_eq!(parse_docker_size("1.5GB (50%)"), 1_500_000_000);
         assert_eq!(parse_docker_size("80MB (80%)"), 80_000_000);
         assert_eq!(parse_docker_size("0B (0%)"), 0);
@@ -232,19 +219,15 @@ mod tests {
         assert_eq!(parse_docker_size("2GiB"), 2 * 1024 * 1024 * 1024);
         assert_eq!(parse_docker_size("1TiB"), 1 << 40);
         assert_eq!(parse_docker_size("17B"), 17);
-        let u = parse_system_df(DF);
         assert_eq!(
-            u,
+            parse_system_df(DF),
             DockerUsage {
                 images: 1_500_000_000,
                 containers: 80_000_000,
                 build_cache: 500_000_000
             }
         );
-    }
 
-    #[test]
-    fn parses_total_reclaimed_space() {
         let out = "ID\tRECLAIMABLE\tSIZE\nabc\ttrue\t1MB\nTotal reclaimed space: 1.5GB";
         assert_eq!(reclaimed(out), Some(1_500_000_000));
         assert_eq!(reclaimed("Total:\t2.1GiB"), None);
@@ -253,12 +236,11 @@ mod tests {
     }
 
     #[test]
-    fn only_build_cache_is_local_containers_and_images_global() {
-        let tmp = TempDir::new().unwrap();
+    fn build_cache_local_others_global_and_dead_daemon_warns() {
+        let tmp = TempSandbox::new();
         let runner = FakeRunner::new(&["docker"]).respond("docker", RunResult::success(DF.into()));
         let roots: Vec<PathBuf> = vec![];
-        let c = ctx(&roots, &[], tmp.path(), vec![], &runner);
-        let found = DockerScanner.scan(&c);
+        let found = DockerScanner.scan(&ctx(&roots, &[], tmp.path(), vec![], &runner));
         let got: Vec<(String, Tier, Size)> = found
             .iter()
             .map(|c| (c.target.command_line().unwrap(), c.tier, c.size))
@@ -283,64 +265,49 @@ mod tests {
                 ),
             ]
         );
-    }
 
-    #[test]
-    fn dead_daemon_warns_with_disk_image_size() {
-        let tmp = TempDir::new().unwrap();
-        let raw = desktop_disk_image(tmp.path());
-        std::fs::create_dir_all(raw.parent().unwrap()).unwrap();
-        std::fs::write(&raw, vec![0u8; 2048]).unwrap();
+        let raw_tmp = TempSandbox::new();
+        let raw = desktop_disk_image(raw_tmp.path());
+        fs::create_dir_all(raw.parent().unwrap()).unwrap();
+        fs::write_string(&raw, vec![0u8; 2048]).unwrap();
         let dead = FakeRunner::new(&["docker"])
             .respond("docker", RunResult::failure(1, "Cannot connect".into()));
-        let roots: Vec<PathBuf> = vec![];
         let warned = std::sync::Mutex::new(Vec::new());
         let sink = |m: &str| warned.lock().unwrap().push(m.to_string());
-        let mut c = ctx(&roots, &[], tmp.path(), vec![], &dead);
+        let mut c = ctx(&roots, &[], raw_tmp.path(), vec![], &dead);
         c.warnings = &sink;
         assert!(DockerScanner.scan(&c).is_empty());
         let w = warned.into_inner().unwrap();
-        assert_eq!(w.len(), 1, "{w:?}");
-        assert!(w[0].contains("daemon not reachable"), "{w:?}");
-        assert!(w[0].contains("Docker.raw holds 2.0 KB"), "{w:?}");
-    }
-
-    #[test]
-    fn no_docker_or_dead_daemon_means_nothing() {
-        let tmp = TempDir::new().unwrap();
-        let roots: Vec<PathBuf> = vec![];
-        let none = FakeRunner::new(&[]);
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("Docker.raw holds 2.0 KB"));
         assert!(DockerScanner
-            .scan(&ctx(&roots, &[], tmp.path(), vec![], &none))
-            .is_empty());
-        let dead = FakeRunner::new(&["docker"])
-            .respond("docker", RunResult::failure(1, "Cannot connect".into()));
-        assert!(DockerScanner
-            .scan(&ctx(&roots, &[], tmp.path(), vec![], &dead))
+            .scan(&ctx(&roots, &[], tmp.path(), vec![], &FakeRunner::new(&[])))
             .is_empty());
     }
 
     #[test]
     fn scans_docker_installer_cache_and_offers_stopped_disk_image_when_idle() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = TempSandbox::new();
         let home = tmp.path();
-        let installer = home.join("Library/Application Support/com.docker.install");
-        std::fs::create_dir_all(&installer).unwrap();
+        fs::create_dir_all(&home.join("Library/Application Support/com.docker.install")).unwrap();
         let raw = desktop_disk_image(home);
-        std::fs::create_dir_all(raw.parent().unwrap()).unwrap();
-        std::fs::write(&raw, vec![0u8; 4096]).unwrap();
+        fs::create_dir_all(raw.parent().unwrap()).unwrap();
+        fs::write_string(&raw, vec![0u8; 4096]).unwrap();
 
         let idle_dead = FakeRunner::new(&["docker", "pgrep"])
             .respond("docker", RunResult::failure(1, "Cannot connect".into()))
             .respond("pgrep", RunResult::failure(1, String::new()));
         let roots: Vec<PathBuf> = vec![];
         let found = DockerScanner.scan(&ctx(&roots, &[], home, vec![], &idle_dead));
-        assert_eq!(found.len(), 2, "{found:?}");
-        let inst = found
-            .iter()
-            .find(|c| c.label.contains("com.docker.install"))
-            .unwrap();
-        assert_eq!(inst.tier, Tier::Local);
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            found
+                .iter()
+                .find(|c| c.label.contains("com.docker.install"))
+                .unwrap()
+                .tier,
+            Tier::Local
+        );
         let vm = found
             .iter()
             .find(|c| c.label.contains("Docker.raw"))

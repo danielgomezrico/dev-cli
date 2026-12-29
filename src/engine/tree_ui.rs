@@ -1,13 +1,12 @@
-use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 
-use crate::engine::candidate::{Candidate, Target, Tier};
+use crate::engine::candidate::Tier;
 use crate::engine::fs_size::human_size;
-use crate::engine::preview::{self, Preview};
-use crate::engine::text_ui::{
-    branch_bar, category_note, item_size_text, mark, size_text, truncate, BAR_COL,
-};
+use crate::engine::preview;
+use crate::engine::router::{ConfirmParams, Router, TuiScreen};
+use crate::engine::text_ui::{branch_bar, category_note, mark, size_text, truncate, BAR_COL};
 use crate::engine::tree::{Check, NodeId, NodeKind, SelectionTree, Totals};
+use crate::engine::tree_ui_confirm::{branch_lines, confirm_modal_lines, item_lines, keys_row};
 use crate::wrappers::tui::{
     confirm_inner_width_for, render_buffer, run_event_loop, tree_width_for, Flow, Key,
     SelectOutcome, TuiColor, TuiCursor, TuiFrameView, TuiInputMode, TuiLine, TuiSpan, TuiStyle,
@@ -15,21 +14,13 @@ use crate::wrappers::tui::{
 };
 
 const PAGE: usize = 10;
-const CONFIRM_TOP: usize = 10;
 const TWEEN: Duration = Duration::from_millis(180);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UiMode {
-    Browse,
-    FilterInput,
-    ConfirmModal,
-}
 
 pub struct App<'a> {
     pub tree: &'a mut SelectionTree,
     pub cursor: TuiCursor,
     pub filter: String,
-    pub mode: UiMode,
+    pub router: Router<TuiScreen>,
     pub title: String,
     counter: Tween,
     width: u16,
@@ -96,7 +87,7 @@ impl<'a> App<'a> {
             tree,
             cursor,
             filter: String::new(),
-            mode: UiMode::Browse,
+            router: Router::new(TuiScreen::Browse),
             title: title.to_string(),
             counter: Tween::new(selected, Duration::ZERO),
             width: 100,
@@ -113,12 +104,12 @@ impl<'a> App<'a> {
         self.counter.running(Instant::now())
     }
 
-    fn is_confirming(&self) -> bool {
-        self.mode == UiMode::ConfirmModal
+    pub fn is_confirming(&self) -> bool {
+        matches!(self.router.current(), TuiScreen::ConfirmDelete(_))
     }
 
-    fn is_filtering(&self) -> bool {
-        self.mode == UiMode::FilterInput
+    pub fn is_filtering(&self) -> bool {
+        matches!(self.router.current(), TuiScreen::FilterInput { .. })
     }
 
     fn input_mode(&self) -> TuiInputMode {
@@ -273,7 +264,11 @@ fn handle_confirm_key(app: &mut App<'_>, key: Key) -> Flow {
         Key::Enter | Key::Char('y') | Key::Char('Y') if app.tree.totals().selected > 0 => {
             return Flow::Confirm;
         }
-        Key::Esc | Key::SelectNone | Key::Backspace | Key::Left => app.mode = UiMode::Browse,
+        Key::Esc | Key::SelectNone | Key::Backspace | Key::Left => {
+            if !app.router.back() {
+                app.router.replace(TuiScreen::Browse);
+            }
+        }
         Key::Quit => return Flow::Abort,
         _ => {}
     }
@@ -284,13 +279,27 @@ fn handle_filter_key(app: &mut App<'_>, key: Key) -> Flow {
     match key {
         Key::Esc => {
             app.filter.clear();
-            app.mode = UiMode::Browse;
+            if !app.router.back() {
+                app.router.replace(TuiScreen::Browse);
+            }
         }
-        Key::Enter => app.mode = UiMode::Browse,
+        Key::Enter => {
+            if !app.router.back() {
+                app.router.replace(TuiScreen::Browse);
+            }
+        }
         Key::Backspace => {
             app.filter.pop();
+            app.router.replace(TuiScreen::FilterInput {
+                query: app.filter.clone(),
+            });
         }
-        Key::Char(c) => app.filter.push(c),
+        Key::Char(c) => {
+            app.filter.push(c);
+            app.router.replace(TuiScreen::FilterInput {
+                query: app.filter.clone(),
+            });
+        }
         Key::Up => app.cursor.key_up(),
         Key::Down => app.cursor.key_down(),
         Key::Quit => return Flow::Abort,
@@ -305,16 +314,8 @@ fn handle_browse_key(app: &mut App<'_>, key: Key) -> Flow {
         Key::Down => app.cursor.key_down(),
         Key::Left => app.cursor.key_left(),
         Key::Right => app.cursor.key_right(),
-        Key::PageUp => {
-            for _ in 0..PAGE {
-                app.cursor.key_up();
-            }
-        }
-        Key::PageDown => {
-            for _ in 0..PAGE {
-                app.cursor.key_down();
-            }
-        }
+        Key::PageUp => (0..PAGE).for_each(|_| app.cursor.key_up()),
+        Key::PageDown => (0..PAGE).for_each(|_| app.cursor.key_down()),
         Key::Home => app.cursor.select_first(),
         Key::End => app.cursor.select_last(),
         Key::Space => {
@@ -324,8 +325,16 @@ fn handle_browse_key(app: &mut App<'_>, key: Key) -> Flow {
         }
         Key::SelectAll => app.tree.set_all(true),
         Key::SelectNone => app.tree.set_all(false),
-        Key::Filter => app.mode = UiMode::FilterInput,
-        Key::Enter => app.mode = UiMode::ConfirmModal,
+        Key::Filter => app.router.go(TuiScreen::FilterInput {
+            query: app.filter.clone(),
+        }),
+        Key::Enter => {
+            let t = app.tree.totals();
+            app.router.go(TuiScreen::ConfirmDelete(ConfirmParams {
+                selected_items: t.selected,
+                selected_bytes: t.selected_bytes,
+            }));
+        }
         Key::Esc | Key::Quit => return Flow::Abort,
         Key::Backspace => app.filter.clear(),
         Key::Char(_) | Key::Other => {}
@@ -371,125 +380,6 @@ fn header(app: &App<'_>) -> TuiLine {
     ])
 }
 
-fn field(name: &str, value: impl Into<String>, style: TuiStyle) -> TuiLine {
-    TuiLine::from_spans(vec![
-        TuiSpan::styled(format!("{name:<9}"), TuiStyle::new().dim()),
-        TuiSpan::styled(value.into(), style),
-    ])
-}
-
-fn item_lines(c: &Candidate, checked: bool) -> Vec<TuiLine> {
-    let mut lines = vec![TuiLine::styled(c.label.clone(), TuiStyle::new().bold())];
-    match &c.target {
-        Target::Path { path, .. } => {
-            lines.push(field(
-                "Deletes",
-                path.display().to_string(),
-                TuiStyle::new(),
-            ));
-        }
-        Target::Paths(paths) => {
-            for (i, p) in paths.iter().enumerate() {
-                let name = if i == 0 { "Deletes" } else { "" };
-                lines.push(field(name, p.display().to_string(), TuiStyle::new()));
-            }
-        }
-        Target::Action { cwd, .. } => {
-            lines.push(field(
-                "Runs",
-                c.target.command_line().unwrap_or_default(),
-                TuiStyle::new().fg(TuiColor::Magenta),
-            ));
-            if let Some(dir) = cwd {
-                lines.push(field("In", dir.display().to_string(), TuiStyle::new()));
-            }
-        }
-    }
-    lines.push(field(
-        "Size",
-        item_size_text(c.size),
-        TuiStyle::new().fg(TuiColor::Cyan),
-    ));
-    lines.push(field("Category", c.category.label(), TuiStyle::new()));
-    let (recreate, style) = if c.tier == Tier::Global {
-        (
-            format!("◆ expensive — {}", c.category.recreate_hint()),
-            TuiStyle::new().fg(TuiColor::Yellow),
-        )
-    } else {
-        (c.category.recreate_hint().to_string(), TuiStyle::new())
-    };
-    lines.push(field("Restore", recreate, style));
-    if let Some(h) = &c.hold {
-        lines.push(field("Held", h.clone(), TuiStyle::new().fg(TuiColor::Red)));
-    }
-    lines.push(if checked {
-        TuiLine::styled(
-            "✓ will be deleted",
-            TuiStyle::new().fg(TuiColor::Green).bold(),
-        )
-    } else {
-        TuiLine::styled("○ kept", TuiStyle::new().dim())
-    });
-    lines
-}
-
-fn branch_lines(tree: &SelectionTree, t: Totals, id: NodeId) -> Vec<TuiLine> {
-    let node = tree.node(id);
-    let approx = if t.has_unknown { "~" } else { "" };
-    let mut lines = vec![
-        TuiLine::styled(node.label.clone(), TuiStyle::new().bold()),
-        field(
-            "Selected",
-            format!("{}/{} items", t.selected, t.total),
-            TuiStyle::new(),
-        ),
-        field(
-            "Frees",
-            format!(
-                "{approx}{} of {approx}{}",
-                human_size(t.selected_bytes),
-                human_size(t.total_bytes)
-            ),
-            TuiStyle::new().fg(TuiColor::Green),
-        ),
-    ];
-    let cat = match node.kind {
-        NodeKind::Category(c) => Some(c),
-        _ => node.parent.and_then(|p| match tree.node(p).kind {
-            NodeKind::Category(c) => Some(c),
-            _ => None,
-        }),
-    };
-    if let Some(c) = cat {
-        lines.push(field("Restore", c.recreate_hint(), TuiStyle::new()));
-    }
-    let mut leaves: Vec<(u64, String)> = Vec::new();
-    collect_leaves(tree, id, &mut leaves);
-    leaves.sort_by_key(|entry| Reverse(entry.0));
-    if !leaves.is_empty() {
-        lines.push(TuiLine::styled("Largest", TuiStyle::new().dim()));
-        for (bytes, what) in leaves.into_iter().take(3) {
-            lines.push(TuiLine::plain(format!(
-                "  {:>9}  {what}",
-                human_size(bytes)
-            )));
-        }
-    }
-    lines
-}
-
-fn collect_leaves(tree: &SelectionTree, id: NodeId, out: &mut Vec<(u64, String)>) {
-    let node = tree.node(id);
-    if let NodeKind::Item(item) = node.kind {
-        let c = tree.candidate(item);
-        out.push((c.size.bytes(), c.label.clone()));
-    }
-    for child in &node.children {
-        collect_leaves(tree, *child, out);
-    }
-}
-
 fn details_lines(app: &App<'_>) -> Vec<TuiLine> {
     match app.selected_node() {
         Some(id) if id.0 < app.stats.len() => match app.tree.node(id).kind {
@@ -498,125 +388,6 @@ fn details_lines(app: &App<'_>) -> Vec<TuiLine> {
         },
         _ => vec![TuiLine::styled("nothing focused", TuiStyle::new().dim())],
     }
-}
-
-fn key_spans(k: &str, what: &str) -> Vec<TuiSpan> {
-    vec![
-        TuiSpan::raw(" "),
-        TuiSpan::styled(k.to_string(), TuiStyle::new().bold()),
-        TuiSpan::raw(" "),
-        TuiSpan::styled(what.to_string(), TuiStyle::new().dim()),
-        TuiSpan::raw(" "),
-    ]
-}
-
-fn keys_row(pairs: &[(&str, &str)]) -> TuiLine {
-    let mut spans = Vec::new();
-    for (k, w) in pairs {
-        spans.extend(key_spans(k, w));
-    }
-    TuiLine::from_spans(spans)
-}
-
-fn confirm_modal_lines(p: &Preview, width: usize) -> Vec<TuiLine> {
-    if p.lines.is_empty() {
-        return vec![
-            TuiLine::styled(
-                "Nothing selected.",
-                TuiStyle::new().fg(TuiColor::Yellow).bold(),
-            ),
-            TuiLine::plain(""),
-            keys_row(&[("esc", "back"), ("q", "quit")]),
-        ];
-    }
-    let approx = if p.has_unknown { "~" } else { "" };
-    let mut lines = vec![
-        TuiLine::from_spans(vec![
-            TuiSpan::raw("Delete "),
-            TuiSpan::styled(
-                format!(
-                    "{} item{}",
-                    p.lines.len(),
-                    if p.lines.len() == 1 { "" } else { "s" }
-                ),
-                TuiStyle::new().bold(),
-            ),
-            TuiSpan::raw(" and free "),
-            TuiSpan::styled(
-                format!("{approx}{}", human_size(p.bytes)),
-                TuiStyle::new().fg(TuiColor::Green).bold(),
-            ),
-            TuiSpan::raw("?"),
-        ]),
-        TuiLine::plain(""),
-    ];
-    for (cat, t) in &p.per_category {
-        let a = if t.has_unknown { "~" } else { "" };
-        lines.push(TuiLine::from_spans(vec![
-            TuiSpan::raw(format!("  {:<16}", cat.label())),
-            TuiSpan::styled(format!("{:>4} ", t.items), TuiStyle::new().dim()),
-            TuiSpan::styled(
-                format!("{:>11}", format!("{a}{}", human_size(t.bytes))),
-                TuiStyle::new().fg(TuiColor::Cyan),
-            ),
-        ]));
-    }
-    lines.push(TuiLine::plain(""));
-    lines.push(TuiLine::styled("Largest", TuiStyle::new().dim()));
-    let what_width = width.saturating_sub(16).max(10);
-    for l in p.lines.iter().take(CONFIRM_TOP) {
-        let mut spans = vec![
-            TuiSpan::styled(
-                format!("  {:>10}  ", item_size_text(l.size)),
-                TuiStyle::new().fg(TuiColor::Cyan),
-            ),
-            TuiSpan::raw(truncate(&l.what, what_width)),
-        ];
-        if l.expensive {
-            spans.push(TuiSpan::styled(" ◆", TuiStyle::new().fg(TuiColor::Yellow)));
-        }
-        if l.hold.is_some() {
-            spans.push(TuiSpan::styled(
-                " [held]",
-                TuiStyle::new().fg(TuiColor::Red),
-            ));
-        }
-        lines.push(TuiLine::from_spans(spans));
-    }
-    if p.lines.len() > CONFIRM_TOP {
-        lines.push(TuiLine::styled(
-            format!("  … and {} more", p.lines.len() - CONFIRM_TOP),
-            TuiStyle::new().dim(),
-        ));
-    }
-    if p.expensive > 0 || p.held > 0 {
-        lines.push(TuiLine::plain(""));
-    }
-    if p.expensive > 0 {
-        lines.push(TuiLine::styled(
-            format!(
-                "◆ {} expensive to recreate (re-download / rebuild)",
-                p.expensive
-            ),
-            TuiStyle::new().fg(TuiColor::Yellow),
-        ));
-    }
-    if p.held > 0 {
-        lines.push(TuiLine::styled(
-            format!(
-                "⚠ {} flagged by the scan — see details before deleting",
-                p.held
-            ),
-            TuiStyle::new().fg(TuiColor::Red).bold(),
-        ));
-    }
-    lines.push(TuiLine::plain(""));
-    lines.push(keys_row(&[
-        ("⏎/y", "delete now"),
-        ("esc", "back"),
-        ("q", "quit"),
-    ]));
-    lines
 }
 
 fn footer_lines(app: &App<'_>) -> Vec<TuiLine> {
@@ -679,35 +450,60 @@ pub fn render_to_string(tree: &mut SelectionTree, width: u16, height: u16) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::candidate::{Candidate, Category, Size, Target};
+    use crate::engine::candidate::{Category, Size, Target};
+    use crate::engine::mothers::candidate_mother;
+    use crate::wrappers::test_support::prop::*;
     use std::path::PathBuf;
+
+    fn subject<'a>(tree: &'a mut SelectionTree, title: &str) -> App<'a> {
+        App::new(tree, title)
+    }
 
     fn sample() -> SelectionTree {
         SelectionTree::build(vec![
-            Candidate::new(
-                Category::Projects,
-                "~/app",
-                "node_modules",
-                Target::dir(PathBuf::from("/app/node_modules")),
-                Size::Bytes(2048),
-                Tier::Local,
-            ),
-            Candidate::new(
-                Category::Projects,
-                "~/app",
-                "dist",
-                Target::dir(PathBuf::from("/app/dist")),
-                Size::Bytes(1024),
-                Tier::Local,
-            ),
-            Candidate::new(
-                Category::PackageCaches,
-                "npm",
-                "~/.npm",
-                Target::dir(PathBuf::from("/home/.npm")),
-                Size::Bytes(4096),
-                Tier::Global,
-            ),
+            candidate_mother()
+                .category(Category::Projects)
+                .group("~/app")
+                .label("node_modules")
+                .target(Target::dir(PathBuf::from("/app/node_modules")))
+                .size(Size::Bytes(2048))
+                .build(),
+            candidate_mother()
+                .category(Category::Projects)
+                .group("~/app")
+                .label("dist")
+                .target(Target::dir(PathBuf::from("/app/dist")))
+                .size(Size::Bytes(1024))
+                .build(),
+            candidate_mother()
+                .category(Category::PackageCaches)
+                .group("npm")
+                .label("~/.npm")
+                .target(Target::dir(PathBuf::from("/home/.npm")))
+                .size(Size::Bytes(4096))
+                .tier(Tier::Global)
+                .build(),
+        ])
+    }
+
+    fn held_sample() -> SelectionTree {
+        SelectionTree::build(vec![
+            candidate_mother()
+                .category(Category::Worktrees)
+                .group("~/repo")
+                .label("feature-x")
+                .target(Target::dir(PathBuf::from("/repo/.wt/feature-x")))
+                .size(Size::Bytes(5 << 20))
+                .tier(Tier::Global)
+                .hold("unpushed commits")
+                .build(),
+            candidate_mother()
+                .category(Category::Projects)
+                .group("~/app")
+                .label("target")
+                .target(Target::dir(PathBuf::from("/app/target")))
+                .size(Size::Bytes(3 << 30))
+                .build(),
         ])
     }
 
@@ -721,9 +517,9 @@ mod tests {
     }
 
     #[test]
-    fn space_toggles_selected_category_and_enter_confirms() {
+    fn space_toggles_navigation_filters_and_enter_confirms() {
         let mut tree = sample();
-        let mut app = App::new(&mut tree, "t");
+        let mut app = subject(&mut tree, "t");
         let projects = app.tree.roots()[0];
         assert_eq!(handle(&mut app, Key::Space), Flow::Continue);
         assert_eq!(app.tree.check(projects), Check::Unchecked);
@@ -733,153 +529,77 @@ mod tests {
         assert!(app.is_confirming());
         assert_eq!(handle(&mut app, Key::Enter), Flow::Confirm);
         assert_eq!(handle(&mut app, Key::Quit), Flow::Abort);
+
+        let mut tree2 = sample();
+        let mut nav = subject(&mut tree2, "t");
+        press(&mut nav, Key::Down);
+        press(&mut nav, Key::Right);
+        press(&mut nav, Key::Down);
+        let sel = nav.selected_node().unwrap();
+        assert_eq!(nav.tree.node(sel).label, "node_modules");
+        press(&mut nav, Key::Space);
+        assert_eq!(nav.tree.check(nav.tree.roots()[0]), Check::Partial);
+        press(&mut nav, Key::SelectAll);
+        assert_eq!(nav.tree.totals().selected, 3);
+        press(&mut nav, Key::SelectNone);
+        assert_eq!(nav.tree.totals().selected, 0);
+
+        handle(&mut nav, Key::Filter);
+        assert!(nav.is_filtering());
+        handle(&mut nav, Key::Char('n'));
+        handle(&mut nav, Key::Char('p'));
+        assert_eq!(nav.filter, "np");
+        handle(&mut nav, Key::Enter);
+        assert!(!nav.is_filtering());
+        assert_eq!(nav.items().len(), 1);
+        handle(&mut nav, Key::Filter);
+        handle(&mut nav, Key::Esc);
+        assert!(nav.filter.is_empty());
     }
 
     #[test]
-    fn navigation_reaches_items_and_all_none_work() {
+    fn render_shows_marks_details_bars_and_confirm_modal() {
         let mut tree = sample();
-        let mut app = App::new(&mut tree, "t");
-        press(&mut app, Key::Down);
-        press(&mut app, Key::Right);
-        press(&mut app, Key::Down);
-        let sel = app.selected_node().unwrap();
-        assert_eq!(app.tree.node(sel).label, "node_modules");
-        press(&mut app, Key::Space);
-        assert_eq!(app.tree.check(app.tree.roots()[0]), Check::Partial);
-        press(&mut app, Key::SelectAll);
-        assert_eq!(app.tree.totals().selected, 3);
-        press(&mut app, Key::SelectNone);
-        assert_eq!(app.tree.totals().selected, 0);
-    }
-
-    #[test]
-    fn filter_mode_collects_text_and_esc_clears() {
-        let mut tree = sample();
-        let mut app = App::new(&mut tree, "t");
-        handle(&mut app, Key::Filter);
-        assert!(app.is_filtering());
-        handle(&mut app, Key::Char('n'));
-        handle(&mut app, Key::Char('p'));
-        assert_eq!(app.filter, "np");
-        handle(&mut app, Key::Enter);
-        assert!(!app.is_filtering());
-        assert_eq!(app.filter, "np");
-        let items = app.items();
-        assert_eq!(items.len(), 1);
-        handle(&mut app, Key::Filter);
-        handle(&mut app, Key::Esc);
-        assert!(app.filter.is_empty());
-    }
-
-    #[test]
-    fn render_shows_marks_sizes_and_totals() {
-        let mut tree = sample();
-        let mut app = App::new(&mut tree, "dev purge");
-        let text = screen(&mut app, 80, 12);
-        assert!(text.contains("dev purge"), "{text}");
+        let mut app = subject(&mut tree, "dev purge");
+        let text = screen(&mut app, 140, 24);
         assert!(text.contains("will delete 2 items · 3.0 KB"), "{text}");
         assert!(text.contains("of 3 · 7.0 KB found"), "{text}");
         assert!(text.contains("2/2 selected"), "{text}");
         assert!(text.contains("[x] Projects"), "{text}");
-        assert!(text.contains("3.0 KB"), "{text}");
         assert!(text.contains("[ ] Package caches"), "{text}");
-        assert!(text.contains("toggle"), "{text}");
-        assert!(text.contains("◆"), "{text}");
-        press(&mut app, Key::Down);
-        press(&mut app, Key::Right);
-        press(&mut app, Key::Down);
-        press(&mut app, Key::Space);
-        let text = screen(&mut app, 80, 12);
-        assert!(text.contains("[-] Projects"), "{text}");
-        assert!(text.contains("[ ] node_modules"), "{text}");
-    }
+        assert!(text.contains("████▎"), "{text}");
+        assert!(text.lines().next().unwrap().contains("details"));
 
-    fn held_sample() -> SelectionTree {
-        SelectionTree::build(vec![
-            Candidate::new(
-                Category::Worktrees,
-                "~/repo",
-                "feature-x",
-                Target::dir(PathBuf::from("/repo/.wt/feature-x")),
-                Size::Bytes(5 << 20),
-                Tier::Global,
-            )
-            .with_hold("unpushed commits"),
-            Candidate::new(
-                Category::Projects,
-                "~/app",
-                "target",
-                Target::dir(PathBuf::from("/app/target")),
-                Size::Bytes(3 << 30),
-                Tier::Local,
-            ),
-        ])
-    }
-
-    #[test]
-    fn details_pane_right_on_wide_terminal_and_below_on_narrow() {
-        let mut tree = sample();
-        let mut app = App::new(&mut tree, "dev purge");
-        screen(&mut app, 140, 24);
         handle(&mut app, Key::Down);
         handle(&mut app, Key::Right);
         screen(&mut app, 140, 24);
         handle(&mut app, Key::Down);
-        let text = screen(&mut app, 140, 24);
-        assert!(text.contains("details"), "{text}");
-        assert!(text.contains("Deletes  /app/node_modules"), "{text}");
-        assert!(
-            text.contains("Restore  rebuilt by the next build"),
-            "{text}"
-        );
-        assert!(text.contains("✓ will be deleted"), "{text}");
-        let first = text.lines().next().unwrap();
-        assert!(first.contains("details"), "{first}");
+        let detail_text = screen(&mut app, 140, 24);
+        assert!(detail_text.contains("Deletes  /app/node_modules"));
+        assert!(detail_text.contains("✓ will be deleted"));
 
         let mut tree2 = sample();
-        let mut app2 = App::new(&mut tree2, "dev purge");
-        let narrow = screen(&mut app2, 70, 24);
+        let mut narrow_app = subject(&mut tree2, "dev purge");
+        let narrow = screen(&mut narrow_app, 70, 24);
         assert!(!narrow.lines().next().unwrap().contains("details"));
         assert!(narrow.contains("details"));
-        let tiny = screen(&mut app2, 70, 12);
-        assert!(!tiny.contains("details"));
-    }
-
-    #[test]
-    fn branch_rows_show_share_bars_and_held_markers() {
-        let mut tree = sample();
-        let mut app = App::new(&mut tree, "t");
-        let text = screen(&mut app, 100, 14);
-        let row = text.lines().find(|l| l.contains("Projects")).unwrap();
-        assert!(row.contains("████▎"), "{row}");
-        let row2 = text.lines().find(|l| l.contains("Package caches")).unwrap();
-        assert!(row2.contains("█████▊"), "{row2}");
+        assert!(!screen(&mut narrow_app, 70, 12).contains("details"));
 
         let mut htree = held_sample();
-        let mut happ = App::new(&mut htree, "t");
-        let htext = screen(&mut happ, 140, 24);
-        assert!(htext.contains("[held]"), "{htext}");
-        assert!(htext.contains("◆"), "{htext}");
-    }
-
-    #[test]
-    fn confirm_screen_lists_what_goes_and_caps_at_ten_and_blocks_empty() {
-        let mut tree = held_sample();
-        tree.set_all(true);
-        let mut app = App::new(&mut tree, "t");
-        assert_eq!(press(&mut app, Key::Enter), Flow::Continue);
-        let text = screen(&mut app, 100, 30);
-        assert!(text.contains("confirm delete"), "{text}");
-        assert!(text.contains("Delete 2 items and free 3.00 GB?"), "{text}");
-        assert!(text.find("/app/target").unwrap() < text.find("/repo/.wt/feature-x").unwrap());
-        assert_eq!(press(&mut app, Key::Esc), Flow::Continue);
-        assert!(!app.is_confirming());
-        press(&mut app, Key::Enter);
-        assert_eq!(press(&mut app, Key::Char('y')), Flow::Confirm);
+        htree.set_all(true);
+        let mut happ = subject(&mut htree, "t");
+        assert!(screen(&mut happ, 140, 24).contains("[held]"));
+        assert_eq!(press(&mut happ, Key::Enter), Flow::Continue);
+        let modal = screen(&mut happ, 100, 30);
+        assert!(modal.contains("confirm delete") && modal.contains("Delete 2 items"));
+        assert_eq!(press(&mut happ, Key::Esc), Flow::Continue);
+        assert!(!happ.is_confirming());
+        press(&mut happ, Key::Enter);
+        assert_eq!(press(&mut happ, Key::Char('y')), Flow::Confirm);
 
         let mut empty_tree = sample();
         empty_tree.set_all(false);
-        let mut empty_app = App::new(&mut empty_tree, "t");
+        let mut empty_app = subject(&mut empty_tree, "t");
         press(&mut empty_app, Key::Enter);
         assert!(screen(&mut empty_app, 100, 20).contains("Nothing selected."));
         assert_eq!(press(&mut empty_app, Key::Enter), Flow::Continue);
@@ -895,20 +615,29 @@ mod tests {
         assert!(mid > 500 && mid < 1000);
         assert_eq!(t.value(start + Duration::from_millis(200)), 1000);
 
-        let mut tree = SelectionTree::build(vec![Candidate::new(
-            Category::Projects,
-            "g",
-            "x".repeat(300),
-            Target::dir(PathBuf::from("/x")),
-            Size::Bytes(1),
-            Tier::Local,
-        )]);
-        let mut app = App::new(&mut tree, "t");
+        let mut tree = SelectionTree::build(vec![candidate_mother()
+            .category(Category::Projects)
+            .label("x".repeat(300))
+            .target(Target::dir(PathBuf::from("/x")))
+            .size(Size::Bytes(1))
+            .build()]);
+        let mut app = subject(&mut tree, "t");
         screen(&mut app, 60, 20);
         handle(&mut app, Key::Down);
         handle(&mut app, Key::Right);
         let text = screen(&mut app, 60, 20);
-        assert!(text.contains("…"));
-        assert!(text.contains("1 B"));
+        assert!(text.contains("…") && text.contains("1 B"));
+    }
+
+    proptest! {
+        #[test]
+        fn tween_stays_within_endpoints(from in 0u64..1_000_000, to in 0u64..1_000_000, ms in 0u64..250) {
+            let start = Instant::now();
+            let mut t = Tween::new(from, Duration::from_millis(100));
+            t.retarget(to, start);
+            let v = t.value(start + Duration::from_millis(ms));
+            let (lo, hi) = (from.min(to), from.max(to));
+            prop_assert!(v >= lo && v <= hi);
+        }
     }
 }

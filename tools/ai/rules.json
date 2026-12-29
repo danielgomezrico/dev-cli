@@ -535,7 +535,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 457,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/comment_probe.rs": "// Increment the byte total\npub fn add_bytes(total: u64, delta: u64) -> u64 {\n    total + delta\n}\n"
@@ -619,7 +619,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 1,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/suppression_probe.rs": "#[allow(dead_code)]\npub fn hidden_unused() -> u8 {\n    1\n}\n"
@@ -705,7 +705,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 194,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/wrapper_probe.rs": "pub fn read_direct(path: &std::path::Path) -> std::io::Result<String> {\n    std::fs::read_to_string(path)\n}\n"
@@ -941,7 +941,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 15,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/size_probe.rs": {
@@ -984,7 +984,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 75,
+      "limit": 50,
       "probe": {
         "bad": {
           "src/engine/mother_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn hand_built() {\n        let c = Candidate::new(\"raw\");\n        assert_eq!(c, \"raw\");\n    }\n}\n"
@@ -1024,7 +1024,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 43,
+      "limit": 12,
       "probe": {
         "bad": {
           "src/engine/subject_probe.rs": "pub struct SampleScanner;\nimpl SampleScanner {\n    pub fn new() -> Self { Self }\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn builds_directly() {\n        let _s = SampleScanner::new();\n        assert!(true);\n    }\n}\n"
@@ -1101,7 +1101,7 @@
       "files": [
         "src/engine/*.rs"
       ],
-      "limit": 12,
+      "limit": 10,
       "probe": {
         "bad": {
           "src/engine/prop_probe.rs": "pub fn clamp_ratio(pct: u8) -> u8 {\n    pct.min(100)\n}\n"
@@ -1142,7 +1142,7 @@
         "tests/*.rs",
         "tests/**/*.rs"
       ],
-      "limit": 1,
+      "limit": 0,
       "probe": {
         "bad": {
           "src/engine/regression_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    #[ignore]\n    fn disabled_case() {\n        assert_eq!(1, 1);\n    }\n}\n"

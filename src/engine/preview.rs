@@ -1,16 +1,11 @@
-//! What the current selection will delete, summarised for the confirm
-//! screen and the dry-run list. Pure: no terminal, no filesystem.
-
 use std::collections::BTreeMap;
 
 use super::candidate::{Candidate, Category, Size, Target, Tier};
 use super::tree::SelectionTree;
 
-/// One selected item, as shown to a human.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub category: Category,
-    /// Path(s) removed, or the command run.
     pub what: String,
     pub size: Size,
     pub expensive: bool,
@@ -26,18 +21,14 @@ pub struct CategoryTotal {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Preview {
-    /// Every selected item, largest first, unknown sizes last.
     pub lines: Vec<Line>,
     pub per_category: BTreeMap<Category, CategoryTotal>,
     pub bytes: u64,
     pub has_unknown: bool,
-    /// Selected items that are expensive to recreate (◆).
     pub expensive: usize,
-    /// Selected items a scanner flagged as risky (unpushed work…).
     pub held: usize,
 }
 
-/// What `Target` touches, in one line.
 pub fn describe(c: &Candidate) -> String {
     match &c.target {
         Target::Path { path, .. } => path.display().to_string(),
@@ -93,11 +84,18 @@ pub fn build(tree: &SelectionTree) -> Preview {
 mod tests {
     use super::*;
     use crate::engine::candidate::Freed;
-    use proptest::prelude::*;
+    use crate::engine::mothers::candidate_mother;
+    use crate::wrappers::test_support::prop::*;
     use std::path::PathBuf;
 
     fn cand(cat: Category, path: &str, size: Size, tier: Tier) -> Candidate {
-        Candidate::new(cat, "g", path, Target::dir(PathBuf::from(path)), size, tier)
+        candidate_mother()
+            .category(cat)
+            .label(path)
+            .target(Target::dir(PathBuf::from(path)))
+            .size(size)
+            .tier(tier)
+            .build()
     }
 
     #[test]
@@ -107,14 +105,18 @@ mod tests {
             cand(Category::Projects, "/b", Size::Bytes(30), Tier::Local),
             cand(Category::PackageCaches, "/c", Size::Bytes(20), Tier::Global)
                 .with_hold("unpushed"),
-            Candidate::new(
-                Category::Docker,
-                "d",
-                "images",
-                Target::action("docker", &["image", "prune"], None, Freed::Reported),
-                Size::Unknown,
-                Tier::Local,
-            ),
+            candidate_mother()
+                .category(Category::Docker)
+                .group("d")
+                .label("images")
+                .target(Target::action(
+                    "docker",
+                    &["image", "prune"],
+                    None,
+                    Freed::Reported,
+                ))
+                .size(Size::Unknown)
+                .build(),
         ]);
         tree.set_all(true);
         let p = build(&tree);
@@ -141,11 +143,10 @@ mod tests {
     }
 
     proptest! {
-        /// The preview agrees with the tree's own totals for any selection.
         #[test]
         fn preview_matches_tree_totals(
-            sizes in prop::collection::vec(prop::option::of(0u64..1 << 40), 1..60),
-            picks in prop::collection::vec(any::<bool>(), 60),
+            sizes in collection::vec(prop_option::of(0u64..1 << 40), 1..60),
+            picks in collection::vec(any::<bool>(), 60),
         ) {
             let cands: Vec<Candidate> = sizes.iter().enumerate().map(|(i, s)| cand(
                 Category::ALL[i % Category::ALL.len()],

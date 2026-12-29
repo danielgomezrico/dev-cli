@@ -1,12 +1,12 @@
 {
   "automated-processes": "72d3209e4a967ca7",
-  "clippy-strict": "5fadc7a5fbcbf81d",
+  "clippy-strict": "642632b3f0ba359c",
   "decisions-are-queryable": "3bfb12e6c3017696",
   "declared-env-vars": "3ef318892db450a7",
   "dependency-injection": "9cb0e5e211fb839c",
   "detachable-analytics": "b0ee7530400f36f9",
   "detachable-monitoring": "34d1c29315cdae9c",
-  "fast-unit-tests": "be30b15a4c3453d3",
+  "fast-unit-tests": "d58ec87033aea07a",
   "hooks-and-ci-wired": "e73bdbcbd3dfd8f7",
   "light-e2e": "5fe9effb1369fe33",
   "makefile-commands": "31aa2a34a717d6c8",
@@ -14,7 +14,7 @@
   "no-code-comments": "1eea21a2c270dd9b",
   "no-inline-todos": "eb391dd90427f80d",
   "no-leaked-secrets": "21df1541a9c48460",
-  "no-lint-suppressions": "40da762f3473c7d9",
+  "no-lint-suppressions": "d175a8b3d8344a4b",
   "no-skipped-or-focused-tests": "1b02d60da48e7074",
   "no-sleeps": "23b077f9f7770c73",
   "object-mothers": "5ea19cfd16c16e94",
@@ -26,11 +26,11 @@
   "short-logger": "a4734399979456a6",
   "small-files-and-functions": "735d60dd003d2f2b",
   "strict-layers": "e16c751da840fcd7",
-  "tasks-link-to-specs": "44e467aaf2ad6b80",
+  "tasks-link-to-specs": "7e49250a5ba26112",
   "true-instructions": "36e79f1e9066978b",
   "two-e2e-modes": "cd68d8f84208a8d4",
   "typed-router": "5be2a2ac326c598f",
   "ui-robots": "319ff1f5d34111d5",
   "wire-contract-and-budget": "9bbca7f076fb2308",
-  "wrapped-dependencies": "6e56df7a8bc45f25"
+  "wrapped-dependencies": "764aef7adbf25fed"
 }

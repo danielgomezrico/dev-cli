@@ -1,6 +1,3 @@
-//! Non-interactive rendering of the selection tree (dry-run, non-TTY), plus
-//! the text helpers the full-screen UI shares (marks, sizes, share bars).
-
 use crate::engine::fs_size::human_size;
 
 use super::candidate::Size;
@@ -18,8 +15,6 @@ pub fn mark(check: Check) -> &'static str {
     }
 }
 
-/// Size text for a node: `1.2 GB`, `~1.2 GB` when partly unknown, `unknown`
-/// when nothing below it could be measured.
 pub fn size_text(t: &Totals) -> String {
     match (t.total_bytes, t.has_unknown) {
         (0, true) => "unknown".to_string(),
@@ -28,7 +23,6 @@ pub fn size_text(t: &Totals) -> String {
     }
 }
 
-/// Size of a single item.
 pub fn item_size_text(size: Size) -> String {
     match size {
         Size::Bytes(b) => human_size(b),
@@ -37,8 +31,6 @@ pub fn item_size_text(size: Size) -> String {
     }
 }
 
-/// `width`-cell bar filled to `part / whole`, eighth-block precision. Any
-/// non-zero part shows at least a sliver.
 pub fn share_bar(part: u64, whole: u64, width: usize) -> String {
     const EIGHTHS: [char; 8] = [' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉'];
     if width == 0 {
@@ -62,9 +54,6 @@ pub fn share_bar(part: u64, whole: u64, width: usize) -> String {
     out
 }
 
-/// Share bar for a branch row: categories against the grand total, groups
-/// against their category. `None` for items (no bar). `stats` comes from
-/// `SelectionTree::node_totals`.
 pub fn branch_bar(tree: &SelectionTree, stats: &[Totals], id: NodeId) -> Option<String> {
     let node = tree.node(id);
     let whole = match node.kind {
@@ -79,7 +68,6 @@ pub fn branch_bar(tree: &SelectionTree, stats: &[Totals], id: NodeId) -> Option<
     Some(share_bar(stats[id.0].total_bytes, whole, BAR_COL))
 }
 
-/// `3/5 selected` note for category rows.
 pub fn category_note(tree: &SelectionTree, stats: &[Totals], id: NodeId) -> Option<String> {
     match tree.node(id).kind {
         NodeKind::Category(_) => {
@@ -90,7 +78,6 @@ pub fn category_note(tree: &SelectionTree, stats: &[Totals], id: NodeId) -> Opti
     }
 }
 
-/// Full tree, every node expanded, one line per node.
 pub fn render(tree: &SelectionTree, width: usize) -> String {
     let stats = tree.node_totals();
     let mut out = String::new();
@@ -139,7 +126,6 @@ fn render_node(
     }
 }
 
-/// The exact list a real run would delete, largest first, with totals.
 pub fn render_would_delete(p: &Preview, width: usize) -> String {
     if p.lines.is_empty() {
         return "\nNothing selected — nothing would be deleted.\n".to_string();
@@ -176,8 +162,6 @@ pub fn render_would_delete(p: &Preview, width: usize) -> String {
     out
 }
 
-/// Fit `s` in `width` chars by replacing its middle with `…`, keeping
-/// more of the end: for paths the last components say what is deleted.
 pub fn truncate(s: &str, width: usize) -> String {
     let n = s.chars().count();
     if n <= width {
@@ -198,28 +182,34 @@ pub fn truncate(s: &str, width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::candidate::{Candidate, Category, Freed, Size, Target, Tier};
+    use crate::engine::candidate::{Category, Freed, Target, Tier};
+    use crate::engine::mothers::candidate_mother;
+    use crate::wrappers::test_support::prop::*;
     use std::path::PathBuf;
 
     #[test]
     fn renders_marks_labels_and_sizes() {
         let tree = SelectionTree::build(vec![
-            Candidate::new(
-                Category::Projects,
-                "~/app",
-                "node_modules",
-                Target::dir(PathBuf::from("/app/node_modules")),
-                Size::Bytes(2048),
-                Tier::Local,
-            ),
-            Candidate::new(
-                Category::Docker,
-                "docker",
-                "unused images",
-                Target::action("docker", &["image", "prune", "-af"], None, Freed::Reported),
-                Size::Unknown,
-                Tier::Global,
-            ),
+            candidate_mother()
+                .category(Category::Projects)
+                .group("~/app")
+                .label("node_modules")
+                .target(Target::dir(PathBuf::from("/app/node_modules")))
+                .size(Size::Bytes(2048))
+                .build(),
+            candidate_mother()
+                .category(Category::Docker)
+                .group("docker")
+                .label("unused images")
+                .target(Target::action(
+                    "docker",
+                    &["image", "prune", "-af"],
+                    None,
+                    Freed::Reported,
+                ))
+                .size(Size::Unknown)
+                .tier(Tier::Global)
+                .build(),
         ]);
         let text = render(&tree, 90);
         let lines: Vec<&str> = text.lines().collect();
@@ -238,30 +228,23 @@ mod tests {
     }
 
     #[test]
-    fn size_text_marks_partial_unknown() {
+    fn size_text_marks_partial_unknown_and_share_bar_edges() {
         let tree = SelectionTree::build(vec![
-            Candidate::new(
-                Category::Xcode,
-                "g",
-                "a",
-                Target::dir(PathBuf::from("/a")),
-                Size::Bytes(1024),
-                Tier::Local,
-            ),
-            Candidate::new(
-                Category::Xcode,
-                "g",
-                "b",
-                Target::action("x", &[], None, Freed::Paths(vec![])),
-                Size::Unknown,
-                Tier::Local,
-            ),
+            candidate_mother()
+                .category(Category::Xcode)
+                .label("a")
+                .target(Target::dir(PathBuf::from("/a")))
+                .size(Size::Bytes(1024))
+                .build(),
+            candidate_mother()
+                .category(Category::Xcode)
+                .label("b")
+                .target(Target::action("x", &[], None, Freed::Paths(vec![])))
+                .size(Size::Unknown)
+                .build(),
         ]);
         assert_eq!(size_text(&tree.subtotal(tree.roots()[0])), "~1.0 KB");
-    }
 
-    #[test]
-    fn share_bar_edges() {
         assert_eq!(share_bar(0, 100, 4), "    ");
         assert_eq!(share_bar(100, 100, 4), "████");
         assert_eq!(share_bar(50, 100, 4), "██  ");
@@ -271,41 +254,42 @@ mod tests {
     }
 
     #[test]
-    fn would_delete_lists_largest_first_with_flags() {
+    fn would_delete_lists_largest_first_with_flags_and_truncate_keeps_ends() {
         let mut tree = SelectionTree::build(vec![
-            Candidate::new(
-                Category::Projects,
-                "g",
-                "a",
-                Target::dir(PathBuf::from("/small")),
-                Size::Bytes(10),
-                Tier::Local,
-            ),
-            Candidate::new(
-                Category::PackageCaches,
-                "g",
-                "b",
-                Target::dir(PathBuf::from("/big")),
-                Size::Bytes(4096),
-                Tier::Global,
-            ),
+            candidate_mother()
+                .category(Category::Projects)
+                .label("a")
+                .target(Target::dir(PathBuf::from("/small")))
+                .size(Size::Bytes(10))
+                .build(),
+            candidate_mother()
+                .category(Category::PackageCaches)
+                .label("b")
+                .target(Target::dir(PathBuf::from("/big")))
+                .size(Size::Bytes(4096))
+                .tier(Tier::Global)
+                .build(),
         ]);
         tree.set_all(true);
         let text = render_would_delete(&crate::engine::preview::build(&tree), 80);
-        let big = text.find("/big").unwrap();
-        let small = text.find("/small").unwrap();
-        assert!(big < small, "{text}");
+        assert!(text.find("/big").unwrap() < text.find("/small").unwrap());
         assert!(text.contains("Would delete 2 item(s), 4.0 KB"), "{text}");
         assert!(text.contains("/big  ◆"), "{text}");
         assert!(text.contains("1 item(s) are expensive"), "{text}");
         tree.set_all(false);
         let none = render_would_delete(&crate::engine::preview::build(&tree), 80);
         assert!(none.contains("Nothing selected"));
+
+        assert_eq!(truncate("short", 10), "short");
+        assert_eq!(
+            truncate("/home/me/projects/app/node_modules", 16),
+            "/home…de_modules"
+        );
+        assert_eq!(truncate("abc", 0), "");
+        assert_eq!(truncate("abcdef", 1), "…");
     }
 
-    proptest::proptest! {
-        /// A bar is always exactly `width` cells and never shrinks as the
-        /// part grows.
+    proptest! {
         #[test]
         fn share_bar_width_and_monotonic(a in 0u64..10_000, b in 0u64..10_000, whole in 1u64..10_000, w in 1usize..30) {
             let (lo, hi) = (a.min(b), a.max(b));
@@ -316,37 +300,23 @@ mod tests {
             };
             let bl = share_bar(lo, whole, w);
             let bh = share_bar(hi, whole, w);
-            proptest::prop_assert_eq!(bl.chars().count(), w);
-            proptest::prop_assert_eq!(bh.chars().count(), w);
-            proptest::prop_assert!(fill(&bl) <= fill(&bh), "{:?} {:?}", bl, bh);
+            prop_assert_eq!(bl.chars().count(), w);
+            prop_assert_eq!(bh.chars().count(), w);
+            prop_assert!(fill(&bl) <= fill(&bh), "{:?} {:?}", bl, bh);
         }
-    }
 
-    #[test]
-    fn truncate_keeps_both_ends() {
-        assert_eq!(truncate("short", 10), "short");
-        assert_eq!(
-            truncate("/home/me/projects/app/node_modules", 16),
-            "/home…de_modules"
-        );
-        assert_eq!(truncate("abc", 0), "");
-        assert_eq!(truncate("abcdef", 1), "…");
-    }
-
-    proptest::proptest! {
-        /// Never longer than asked, unchanged when it fits, ends preserved.
         #[test]
         fn truncate_fits_and_keeps_tail(s in "[a-z/._-]{0,80}", w in 1usize..60) {
             let t = truncate(&s, w);
             let n = s.chars().count();
-            proptest::prop_assert!(t.chars().count() <= w);
+            prop_assert!(t.chars().count() <= w);
             if n <= w {
-                proptest::prop_assert_eq!(&t, &s);
+                prop_assert_eq!(&t, &s);
             } else {
                 let keep = w - 1;
                 let tail: String = s.chars().skip(n - (keep - keep / 3)).collect();
-                proptest::prop_assert!(t.ends_with(&tail));
-                proptest::prop_assert!(t.contains('…'));
+                prop_assert!(t.ends_with(&tail));
+                prop_assert!(t.contains('…'));
             }
         }
     }

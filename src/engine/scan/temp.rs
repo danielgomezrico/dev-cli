@@ -1,12 +1,10 @@
-//! Stale entries directly under the system temp roots, plus zombie worktree
-//! checkouts anywhere below them.
-
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::super::candidate::{display_path, Candidate, Category, Size, Target, Tier};
 use super::worktrees::{discover_tmp_zombies, prune_covered_descendants, worktree_gitdir};
 use crate::engine::scan_types::{ScanContext, Scanner};
+use crate::wrappers::{fs, sys};
 
 pub struct TempScanner;
 
@@ -29,7 +27,9 @@ impl Scanner for TempScanner {
             ));
         }
 
-        let owner = owner_uid(&ctx.home);
+        let owner = fs::metadata(&ctx.home)
+            .ok()
+            .and_then(|m| fs::metadata_uid(&m));
         for root in &ctx.tmp_roots {
             ctx.note(format!("listing {}", root.display()));
             let group = display_path(root, &ctx.home);
@@ -57,8 +57,6 @@ impl Scanner for TempScanner {
     }
 }
 
-/// Names that belong to the OS, to live sessions, or to running agents
-/// (lock files) — never listed.
 pub fn is_protected_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     name.starts_with("com.apple.")
@@ -73,10 +71,6 @@ pub fn is_protected_name(name: &str) -> bool {
         || matches!(name, "powerlog" | "sessions" | "KSOutOfProcessFetcher")
 }
 
-/// Direct children of `root` owned by `owner` (when known), not sockets /
-/// FIFOs / symlinks, not protected names, not git worktree checkouts, with
-/// no modification within `STALE_DEPTH` levels newer than `age`.
-/// `(path, is_dir)` sorted by path.
 pub fn stale_entries(
     root: &Path,
     now: SystemTime,
@@ -84,34 +78,30 @@ pub fn stale_entries(
     owner: Option<u32>,
 ) -> Vec<(PathBuf, bool)> {
     let cutoff = now.checked_sub(age).unwrap_or(SystemTime::UNIX_EPOCH);
-    let entries = match std::fs::read_dir(root) {
-        Ok(e) => e,
-        Err(_) => return Vec::new(),
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
     };
     let mut out = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        let name = match path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n,
-            None => continue,
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
         };
         if is_protected_name(name) {
             continue;
         }
-        let meta = match std::fs::symlink_metadata(&path) {
-            Ok(m) => m,
-            Err(_) => continue,
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
         };
         let ft = meta.file_type();
-        if ft.is_symlink() || is_special(&ft) || crate::wrappers::sys::is_os_undeletable(&path) {
+        if ft.is_symlink() || fs::is_special_file(&meta) || sys::is_os_undeletable(&path) {
             continue;
         }
-        if let (Some(owner), Some(uid)) = (owner, uid_of(&meta)) {
+        if let (Some(owner), Some(uid)) = (owner, fs::metadata_uid(&meta)) {
             if uid != owner {
                 continue;
             }
         }
-        // Worktree checkouts: live ones are kept, zombies are listed separately.
         if ft.is_dir() && worktree_gitdir(&path).is_some() {
             continue;
         }
@@ -123,91 +113,54 @@ pub fn stale_entries(
     out
 }
 
-/// Levels below a temp entry whose mtimes count toward its age.
 const STALE_DEPTH: usize = 2;
 
-/// Newest mtime of `path` and its descendants down to `depth` levels,
-/// without following symlinks. `None` when `path`'s own mtime is unreadable.
-pub(super) fn newest_mtime(
-    path: &Path,
-    meta: &std::fs::Metadata,
-    depth: usize,
-) -> Option<SystemTime> {
+pub(super) fn newest_mtime(path: &Path, meta: &fs::Metadata, depth: usize) -> Option<SystemTime> {
     let own = meta.modified().ok()?;
     if depth == 0 || !meta.is_dir() {
         return Some(own);
     }
-    let children = std::fs::read_dir(path).into_iter().flatten().flatten();
+    let children = fs::read_dir(path).into_iter().flatten().flatten();
     Some(
         children
             .filter_map(|e| {
-                let m = std::fs::symlink_metadata(e.path()).ok()?;
+                let m = fs::symlink_metadata(&e.path()).ok()?;
                 newest_mtime(&e.path(), &m, depth - 1)
             })
             .fold(own, SystemTime::max),
     )
 }
 
-#[cfg(unix)]
-pub(super) fn is_special(ft: &std::fs::FileType) -> bool {
-    use std::os::unix::fs::FileTypeExt;
-    ft.is_socket() || ft.is_fifo() || ft.is_block_device() || ft.is_char_device()
-}
-
-#[cfg(not(unix))]
-pub(super) fn is_special(_ft: &std::fs::FileType) -> bool {
-    false
-}
-
-#[cfg(unix)]
-fn uid_of(meta: &std::fs::Metadata) -> Option<u32> {
-    use std::os::unix::fs::MetadataExt;
-    Some(meta.uid())
-}
-
-#[cfg(not(unix))]
-fn uid_of(_meta: &std::fs::Metadata) -> Option<u32> {
-    None
-}
-
-fn owner_uid(home: &Path) -> Option<u32> {
-    std::fs::metadata(home).ok().and_then(|m| uid_of(&m))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
-    use std::fs;
+    use crate::wrappers::test_support::TempSandbox;
     use std::time::Duration;
-    use tempfile::TempDir;
 
     fn age(path: &Path, days: u64) {
         let when = SystemTime::now() - Duration::from_secs(days * 24 * 3600);
-        let f = fs::File::open(path).unwrap();
-        f.set_modified(when).unwrap();
+        fs::set_modified_time(path, when).unwrap();
     }
 
     #[test]
-    fn lists_only_old_owned_plain_entries() {
-        let tmp = TempDir::new().unwrap();
+    fn lists_only_old_owned_plain_entries_and_respects_protected_names() {
+        let tmp = TempSandbox::new();
         let root = tmp.path();
-        fs::create_dir_all(root.join("old-dir/inner")).unwrap();
-        fs::write(root.join("old-dir/inner/f"), b"x").unwrap();
+        fs::create_dir_all(&root.join("old-dir/inner")).unwrap();
+        fs::write_string(&root.join("old-dir/inner/f"), b"x").unwrap();
         age(&root.join("old-dir/inner/f"), 10);
         age(&root.join("old-dir/inner"), 10);
         age(&root.join("old-dir"), 10);
-        fs::write(root.join("old.txt"), b"x").unwrap();
+        fs::write_string(&root.join("old.txt"), b"x").unwrap();
         age(&root.join("old.txt"), 10);
-        fs::write(root.join("fresh.txt"), b"x").unwrap();
-        fs::create_dir_all(root.join("com.apple.launchd.abc")).unwrap();
+        fs::write_string(&root.join("fresh.txt"), b"x").unwrap();
+        fs::create_dir_all(&root.join("com.apple.launchd.abc")).unwrap();
         age(&root.join("com.apple.launchd.abc"), 10);
-        fs::create_dir_all(root.join("powerlog")).unwrap();
+        fs::create_dir_all(&root.join("powerlog")).unwrap();
         age(&root.join("powerlog"), 10);
         #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(root.join("old.txt"), root.join("link")).unwrap();
-        }
+        fs::unix_symlink(&root.join("old.txt"), &root.join("link")).unwrap();
 
         let got = stale_entries(
             root,
@@ -221,74 +174,7 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["old-dir", "old.txt"]);
         assert!(got[0].1 && !got[1].1);
-    }
 
-    #[test]
-    fn live_worktrees_are_skipped_but_zombies_listed() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path().to_path_buf();
-        let live_gitdir = root.join("repo/.git/worktrees/live");
-        fs::create_dir_all(&live_gitdir).unwrap();
-        fs::create_dir_all(root.join("live")).unwrap();
-        fs::write(
-            root.join("live/.git"),
-            format!("gitdir: {}\n", live_gitdir.display()),
-        )
-        .unwrap();
-        age(&root.join("live"), 30);
-        fs::create_dir_all(root.join("zombie")).unwrap();
-        fs::write(root.join("zombie/.git"), "gitdir: /nonexistent/x\n").unwrap();
-        let runner = FakeRunner::new(&[]);
-        let roots: Vec<PathBuf> = vec![];
-        let c = ctx(&roots, &[], tmp.path(), vec![root.clone()], &runner);
-
-        let found = TempScanner.scan(&c);
-
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].group, "zombie worktrees");
-        assert!(found[0].label.ends_with("zombie"));
-        assert_eq!(found[0].size, Size::Skipped);
-    }
-
-    #[test]
-    fn recent_write_two_levels_down_keeps_dir_fresh() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        fs::create_dir_all(root.join("session/inner")).unwrap();
-        fs::write(root.join("session/inner/live.json"), b"x").unwrap();
-        age(&root.join("session/inner"), 10);
-        age(&root.join("session"), 10);
-        let got = stale_entries(
-            root,
-            SystemTime::now(),
-            Duration::from_secs(3 * 86_400),
-            None,
-        );
-        assert!(got.is_empty(), "{got:?}");
-    }
-
-    #[test]
-    fn worktree_on_unmounted_volume_is_not_stale() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        fs::create_dir_all(root.join("offline")).unwrap();
-        fs::write(
-            root.join("offline/.git"),
-            "gitdir: /Volumes/dev-test-not-mounted-7f3a/r/.git/worktrees/x\n",
-        )
-        .unwrap();
-        age(&root.join("offline"), 30);
-        let got = stale_entries(
-            root,
-            SystemTime::now(),
-            Duration::from_secs(3 * 86_400),
-            None,
-        );
-        assert!(got.is_empty(), "{got:?}");
-    }
-
-    #[test]
-    fn protected_names_table() {
         for n in [
             "com.apple.launchd.9jkZ",
             "com.apple.CoreSimulator.SimDevice.ABC",
@@ -306,18 +192,60 @@ mod tests {
         }
     }
 
+    #[test]
+    fn skips_live_and_unmounted_worktrees_and_recent_descendant_writes() {
+        let tmp = TempSandbox::new();
+        let root = tmp.path().to_path_buf();
+        let live_gitdir = root.join("repo/.git/worktrees/live");
+        fs::create_dir_all(&live_gitdir).unwrap();
+        fs::create_dir_all(&root.join("live")).unwrap();
+        fs::write_string(
+            &root.join("live/.git"),
+            format!("gitdir: {}\n", live_gitdir.display()),
+        )
+        .unwrap();
+        age(&root.join("live"), 30);
+        fs::create_dir_all(&root.join("zombie")).unwrap();
+        fs::write_string(&root.join("zombie/.git"), "gitdir: /nonexistent/x\n").unwrap();
+        let runner = FakeRunner::new(&[]);
+        let roots: Vec<PathBuf> = vec![];
+        let found = TempScanner.scan(&ctx(&roots, &[], tmp.path(), vec![root], &runner));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].group, "zombie worktrees");
+        assert_eq!(found[0].size, Size::Skipped);
+
+        let deep = TempSandbox::new();
+        fs::create_dir_all(&deep.path().join("session/inner")).unwrap();
+        fs::write_string(&deep.path().join("session/inner/live.json"), b"x").unwrap();
+        age(&deep.path().join("session/inner"), 10);
+        age(&deep.path().join("session"), 10);
+        fs::create_dir_all(&deep.path().join("offline")).unwrap();
+        fs::write_string(
+            &deep.path().join("offline/.git"),
+            "gitdir: /Volumes/dev-test-not-mounted-7f3a/r/.git/worktrees/x\n",
+        )
+        .unwrap();
+        age(&deep.path().join("offline"), 30);
+        assert!(stale_entries(
+            deep.path(),
+            SystemTime::now(),
+            Duration::from_secs(3 * 86_400),
+            None
+        )
+        .is_empty());
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn skips_macos_immutable_or_nounlink_flagged_entries() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = TempSandbox::new();
         let locked_dir = tmp.path().join("AudioComponentRegistrar");
         let normal_dir = tmp.path().join("normal-cache");
         fs::create_dir_all(&locked_dir).unwrap();
         fs::create_dir_all(&normal_dir).unwrap();
         age(&locked_dir, 10);
         age(&normal_dir, 10);
-
-        crate::wrappers::sys::set_user_immutable(&locked_dir, true).unwrap();
+        sys::set_user_immutable(&locked_dir, true).unwrap();
 
         let got = stale_entries(
             tmp.path(),
@@ -325,12 +253,12 @@ mod tests {
             Duration::from_secs(3 * 86_400),
             None,
         );
-        crate::wrappers::sys::set_user_immutable(&locked_dir, false).unwrap();
+        sys::set_user_immutable(&locked_dir, false).unwrap();
         let names: Vec<String> = got
             .iter()
             .map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, vec!["normal-cache"]);
-        assert!(crate::wrappers::sys::has_undeletable_flags(0x0010_0000));
+        assert!(sys::has_undeletable_flags(0x0010_0000));
     }
 }

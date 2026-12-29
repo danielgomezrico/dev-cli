@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::fs::{File, Metadata, OpenOptions, ReadDir};
+pub use std::fs::{DirEntry, Metadata};
+use std::fs::{File, OpenOptions, ReadDir};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -73,12 +74,18 @@ pub fn create_empty_file(path: &Path) -> std::io::Result<()> {
 }
 
 pub fn read_head_line(path: &Path, max_bytes: usize) -> Option<String> {
+    read_head_lossy(path, max_bytes)?
+        .lines()
+        .next()
+        .map(str::to_string)
+}
+
+pub fn read_head_lossy(path: &Path, max_bytes: usize) -> Option<String> {
     use std::io::Read;
     let mut f = File::open(path).ok()?;
     let mut buf = vec![0u8; max_bytes];
     let n = f.read(&mut buf).ok()?;
-    let text = String::from_utf8_lossy(&buf[..n]);
-    text.lines().next().map(str::to_string)
+    Some(String::from_utf8_lossy(&buf[..n]).into_owned())
 }
 
 pub fn read_tail_lossy(path: &Path, max_bytes: u64) -> Option<String> {
@@ -108,6 +115,88 @@ pub fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
     }
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     writeln!(file, "{line}")
+}
+
+pub struct AppendFile {
+    file: File,
+}
+
+impl AppendFile {
+    pub fn open(path: &Path) -> std::io::Result<Self> {
+        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        Ok(Self { file })
+    }
+
+    pub fn write_line(&mut self, line: &str) -> std::io::Result<()> {
+        writeln!(self.file, "{line}")
+    }
+}
+
+pub fn read_lines(path: &Path) -> std::io::Result<Vec<String>> {
+    use std::io::{BufRead, BufReader};
+    let file = File::open(path)?;
+    BufReader::new(file).lines().collect()
+}
+
+#[cfg(unix)]
+pub fn metadata_device(meta: &Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(meta.dev())
+}
+
+#[cfg(not(unix))]
+pub fn metadata_device(_meta: &Metadata) -> Option<u64> {
+    None
+}
+
+#[cfg(unix)]
+pub fn metadata_hardlink_id(meta: &Metadata) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    (meta.nlink() > 1).then(|| (meta.dev(), meta.ino()))
+}
+
+#[cfg(not(unix))]
+pub fn metadata_hardlink_id(_meta: &Metadata) -> Option<(u64, u64)> {
+    None
+}
+
+#[cfg(unix)]
+pub fn metadata_disk_bytes(meta: &Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    meta.blocks().saturating_mul(512)
+}
+
+#[cfg(not(unix))]
+pub fn metadata_disk_bytes(meta: &Metadata) -> u64 {
+    meta.len()
+}
+
+#[cfg(unix)]
+pub fn metadata_uid(meta: &Metadata) -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    Some(meta.uid())
+}
+
+#[cfg(not(unix))]
+pub fn metadata_uid(_meta: &Metadata) -> Option<u32> {
+    None
+}
+
+#[cfg(unix)]
+pub fn is_special_file(meta: &Metadata) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    let ft = meta.file_type();
+    ft.is_socket() || ft.is_fifo() || ft.is_block_device() || ft.is_char_device()
+}
+
+#[cfg(not(unix))]
+pub fn is_special_file(_meta: &Metadata) -> bool {
+    false
+}
+
+pub fn set_modified_time(path: &Path, when: std::time::SystemTime) -> std::io::Result<()> {
+    let f = File::open(path)?;
+    f.set_modified(when)
 }
 
 pub fn create_dir_all(path: &Path) -> std::io::Result<()> {

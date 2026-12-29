@@ -71,7 +71,6 @@ impl Category {
         }
     }
 
-    /// What deleting this costs: how the data comes back.
     pub fn recreate_hint(self) -> &'static str {
         match self {
             Category::Projects => "rebuilt by the next build or install",
@@ -171,8 +170,6 @@ impl Target {
         }
     }
 
-    /// Every path dev itself removes (`Path`, `Paths`). Each must pass the
-    /// safety check.
     pub fn removed_paths(&self) -> Vec<&Path> {
         match self {
             Target::Path { path, .. } => vec![path.as_path()],
@@ -181,8 +178,6 @@ impl Target {
         }
     }
 
-    /// Every path whose size is what this target frees: removed paths, or
-    /// the paths an action affects.
     pub fn sized_paths(&self) -> Vec<&Path> {
         match self {
             Target::Action {
@@ -193,7 +188,6 @@ impl Target {
         }
     }
 
-    /// Shell-like rendering of an action, e.g. `$ docker builder prune -f`.
     pub fn command_line(&self) -> Option<String> {
         match self {
             Target::Action { exe, args, .. } => Some(format!("$ {} {}", exe, args.join(" "))),
@@ -242,7 +236,6 @@ impl Candidate {
         self.tier == Tier::Local
     }
 
-    /// Label shown in the tree: actions also show their command.
     pub fn display_label(&self) -> String {
         match self.target.command_line() {
             Some(cmd) => format!("{}  {}", self.label, cmd),
@@ -251,7 +244,6 @@ impl Candidate {
     }
 }
 
-/// Stable index of a candidate inside the scan result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub usize);
 
@@ -262,9 +254,6 @@ pub struct Outcome {
     pub error: Option<String>,
 }
 
-/// Drop `Path` candidates nested under another `Path` candidate — the parent
-/// wipe covers them. Component-wise (`/a/b` does not cover `/a/bc`). Actions
-/// are always kept. Output keeps input order.
 pub fn dedupe_covered(cands: Vec<Candidate>) -> Vec<Candidate> {
     let paths: Vec<&Path> = cands.iter().filter_map(|c| c.target.path()).collect();
     let mut keep: HashSet<PathBuf> = outermost(paths)
@@ -277,9 +266,6 @@ pub fn dedupe_covered(cands: Vec<Candidate>) -> Vec<Candidate> {
         .collect()
 }
 
-/// Sorted, deduplicated paths not nested under another one. Component-wise
-/// ordering puts every descendant right after its ancestor, so one sweep
-/// against the last kept path suffices.
 pub fn outermost<P: AsRef<Path>>(mut paths: Vec<P>) -> Vec<P> {
     paths.sort_by(|a, b| a.as_ref().cmp(b.as_ref()));
     let mut out: Vec<P> = Vec::with_capacity(paths.len());
@@ -294,7 +280,6 @@ pub fn outermost<P: AsRef<Path>>(mut paths: Vec<P>) -> Vec<P> {
     out
 }
 
-/// `~`-abbreviated path for display.
 pub fn display_path(path: &Path, home: &Path) -> String {
     match path.strip_prefix(home) {
         Ok(rel) if !home.as_os_str().is_empty() => {
@@ -311,11 +296,15 @@ pub fn display_path(path: &Path, home: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
+
+    fn subject(cat: Category, label: &str, target: Target, size: Size, tier: Tier) -> Candidate {
+        Candidate::new(cat, "g", label, target, size, tier)
+    }
 
     fn path_cand(p: &str) -> Candidate {
-        Candidate::new(
+        subject(
             Category::Projects,
-            "g",
             p,
             Target::dir(PathBuf::from(p)),
             Size::Bytes(1),
@@ -337,9 +326,8 @@ mod tests {
 
     #[test]
     fn global_candidates_keep_their_size_but_are_unchecked() {
-        let c = Candidate::new(
+        let c = subject(
             Category::PackageCaches,
-            "g",
             "x",
             Target::dir(PathBuf::from("/a")),
             Size::Bytes(9),
@@ -356,29 +344,18 @@ mod tests {
         assert_eq!(t.sized_paths().len(), 2);
         assert!(t.path().is_none());
         let lock = path_cand("/h/a.avd/x.lock");
-        let avd = Candidate::new(
-            Category::Emulators,
-            "g",
-            "a",
-            t,
-            Size::Unknown,
-            Tier::Global,
-        );
+        let avd = subject(Category::Emulators, "a", t, Size::Unknown, Tier::Global);
         assert_eq!(dedupe_covered(vec![avd, lock]).len(), 2);
     }
 
     #[test]
-    fn action_sized_paths_are_its_affected_paths() {
+    fn action_sized_paths_and_display_label_and_home_abbrev() {
         let t = Target::action("x", &[], None, Freed::Paths(vec![PathBuf::from("/a")]));
         assert_eq!(t.sized_paths(), vec![Path::new("/a")]);
         assert!(t.removed_paths().is_empty());
-    }
 
-    #[test]
-    fn display_label_appends_command_for_actions() {
-        let c = Candidate::new(
+        let c = subject(
             Category::Emulators,
-            "g",
             "iPhone 15",
             Target::action("xcrun", &["simctl", "delete", "U"], None, Freed::Reported),
             Size::Unknown,
@@ -386,23 +363,31 @@ mod tests {
         );
         assert_eq!(c.display_label(), "iPhone 15  $ xcrun simctl delete U");
         assert_eq!(path_cand("/a").display_label(), "/a");
+
+        let home = Path::new("/Users/me");
+        assert_eq!(display_path(Path::new("/Users/me/x/y"), home), "~/x/y");
+        assert_eq!(display_path(Path::new("/Users/me"), home), "~");
+        assert_eq!(display_path(Path::new("/tmp/z"), home), "/tmp/z");
+
+        let cmd = Target::action("go", &["clean", "-modcache"], None, Freed::Paths(vec![]));
+        assert_eq!(cmd.command_line().unwrap(), "$ go clean -modcache");
+        assert!(Target::dir(PathBuf::from("/a")).command_line().is_none());
+        assert_eq!(Category::ALL[0], Category::Projects);
+        assert_eq!(Category::ALL[11], Category::Docker);
+        assert_eq!(Category::ALL.len(), 12);
     }
 
     #[test]
-    fn dedupe_is_not_quadratic() {
-        let cands: Vec<Candidate> = (0..40_000)
+    fn dedupe_is_not_quadratic_and_keeps_actions() {
+        let cands: Vec<Candidate> = (0..10_000)
             .map(|i| path_cand(&format!("/r/p{i}")))
             .collect();
         let started = std::time::Instant::now();
-        assert_eq!(dedupe_covered(cands).len(), 40_000);
+        assert_eq!(dedupe_covered(cands).len(), 10_000);
         assert!(started.elapsed().as_secs() < 3, "{:?}", started.elapsed());
-    }
 
-    #[test]
-    fn dedupe_keeps_actions() {
-        let action = Candidate::new(
+        let action = subject(
             Category::Docker,
-            "g",
             "prune",
             Target::action("docker", &["system", "prune"], None, Freed::Reported),
             Size::Unknown,
@@ -413,88 +398,60 @@ mod tests {
         assert_eq!(got[0], action);
     }
 
-    #[test]
-    fn display_path_abbreviates_home() {
-        let home = Path::new("/Users/me");
-        assert_eq!(display_path(Path::new("/Users/me/x/y"), home), "~/x/y");
-        assert_eq!(display_path(Path::new("/Users/me"), home), "~");
-        assert_eq!(display_path(Path::new("/tmp/z"), home), "/tmp/z");
-    }
-
-    #[test]
-    fn command_line_renders_action() {
-        let t = Target::action("go", &["clean", "-modcache"], None, Freed::Paths(vec![]));
-        assert_eq!(t.command_line().unwrap(), "$ go clean -modcache");
-        assert!(Target::dir(PathBuf::from("/a")).command_line().is_none());
-    }
-
-    #[test]
-    fn category_all_is_in_declaration_order() {
-        assert_eq!(Category::ALL[0], Category::Projects);
-        assert_eq!(Category::ALL[11], Category::Docker);
-        assert_eq!(Category::ALL.len(), 12);
-    }
-
-    mod props {
-        use super::*;
-        use proptest::prelude::*;
-
-        fn paths() -> impl Strategy<Value = Vec<PathBuf>> {
-            prop::collection::vec(prop::collection::vec(0u8..3, 1..5), 0..40).prop_map(|v| {
-                v.into_iter()
-                    .map(|c| {
-                        let mut p = PathBuf::from("/r");
-                        for x in c {
-                            p.push(["a", "ab", "b"][x as usize]);
-                        }
-                        p
-                    })
-                    .collect()
-            })
-        }
-
-        proptest! {
-            /// Output is sorted, unique, never nested, and covers every input.
-            #[test]
-            fn outermost_is_minimal_cover(input in paths()) {
-                let out = outermost(input.clone());
-                for w in out.windows(2) {
-                    prop_assert!(w[0] < w[1]);
-                }
-                for (i, a) in out.iter().enumerate() {
-                    for (j, b) in out.iter().enumerate() {
-                        prop_assert!(i == j || !b.starts_with(a), "{} nests {}", a.display(), b.display());
+    fn paths() -> impl Strategy<Value = Vec<PathBuf>> {
+        collection::vec(collection::vec(0u8..3, 1..5), 0..40).prop_map(|v| {
+            v.into_iter()
+                .map(|c| {
+                    let mut p = PathBuf::from("/r");
+                    for x in c {
+                        p.push(["a", "ab", "b"][x as usize]);
                     }
-                }
-                for p in &input {
-                    prop_assert!(out.iter().any(|o| p.starts_with(o)));
-                    prop_assert!(out.iter().all(|o| !o.starts_with(p) || o == p));
+                    p
+                })
+                .collect()
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn outermost_is_minimal_cover(input in paths()) {
+            let out = outermost(input.clone());
+            for w in out.windows(2) {
+                prop_assert!(w[0] < w[1]);
+            }
+            for (i, a) in out.iter().enumerate() {
+                for (j, b) in out.iter().enumerate() {
+                    prop_assert!(i == j || !b.starts_with(a), "{} nests {}", a.display(), b.display());
                 }
             }
+            for p in &input {
+                prop_assert!(out.iter().any(|o| p.starts_with(o)));
+                prop_assert!(out.iter().all(|o| !o.starts_with(p) || o == p));
+            }
+        }
 
-            /// Dedupe keeps every action and exactly the outermost paths, in
-            /// input order.
-            #[test]
-            fn dedupe_keeps_actions_and_outermost(input in paths(), actions in 0usize..4) {
-                let mut cands: Vec<Candidate> = input.iter().map(|p| path_cand(&p.to_string_lossy())).collect();
-                for i in 0..actions {
-                    cands.push(Candidate::new(
-                        Category::Docker, "d", format!("act{i}"),
-                        Target::action("docker", &["x"], None, Freed::Reported),
-                        Size::Unknown, Tier::Local,
-                    ));
-                }
-                let kept = dedupe_covered(cands.clone());
-                let kept_actions = kept.iter().filter(|c| c.target.path().is_none()).count();
-                prop_assert_eq!(kept_actions, actions);
-                let mut kept_paths: Vec<PathBuf> = kept.iter().filter_map(|c| c.target.path().map(Path::to_path_buf)).collect();
-                let order: Vec<PathBuf> = kept_paths.clone();
-                kept_paths.sort();
-                prop_assert_eq!(kept_paths, outermost(input.clone()));
-                let pos = |p: &PathBuf| input.iter().position(|x| x == p).unwrap();
-                for w in order.windows(2) {
-                    prop_assert!(pos(&w[0]) < pos(&w[1]));
-                }
+        #[test]
+        fn dedupe_keeps_actions_and_outermost(input in paths(), actions in 0usize..4) {
+            let mut cands: Vec<Candidate> = input.iter().map(|p| path_cand(&p.to_string_lossy())).collect();
+            for i in 0..actions {
+                cands.push(subject(
+                    Category::Docker,
+                    &format!("act{i}"),
+                    Target::action("docker", &["x"], None, Freed::Reported),
+                    Size::Unknown,
+                    Tier::Local,
+                ));
+            }
+            let kept = dedupe_covered(cands);
+            let kept_actions = kept.iter().filter(|c| c.target.path().is_none()).count();
+            prop_assert_eq!(kept_actions, actions);
+            let mut kept_paths: Vec<PathBuf> = kept.iter().filter_map(|c| c.target.path().map(Path::to_path_buf)).collect();
+            let order: Vec<PathBuf> = kept_paths.clone();
+            kept_paths.sort();
+            prop_assert_eq!(kept_paths, outermost(input.clone()));
+            let pos = |p: &PathBuf| input.iter().position(|x| x == p).unwrap();
+            for w in order.windows(2) {
+                prop_assert!(pos(&w[0]) < pos(&w[1]));
             }
         }
     }

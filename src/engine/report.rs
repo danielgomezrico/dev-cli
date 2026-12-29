@@ -1,11 +1,9 @@
-//! End-of-run summary: per category counts and bytes, total, failures.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use colored::Colorize;
-
 use crate::engine::fs_size::human_size;
+use crate::wrappers::json::JsonVal;
+use crate::wrappers::style::{bold, cyan_bold, dimmed, green, green_bold, red, red_bold, yellow};
 
 use super::candidate::{Category, Outcome};
 use super::tree::SelectionTree;
@@ -54,13 +52,13 @@ pub fn render(summary: &Summary, elapsed: Duration, dry_run: bool) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "\n{} ({:.1}s)\n",
-        "Purge summary".cyan().bold(),
+        cyan_bold("Purge summary"),
         elapsed.as_secs_f64()
     ));
     for (cat, st) in &summary.per_category {
         let failed = st.attempted - st.succeeded;
         let tail = if failed > 0 {
-            format!("   {}", format!("{failed} failed").red())
+            format!("   {}", red(&format!("{failed} failed")))
         } else {
             String::new()
         };
@@ -75,60 +73,65 @@ pub fn render(summary: &Summary, elapsed: Duration, dry_run: bool) -> String {
     }
     out.push_str(&format!(
         "  {} {}\n",
-        format!("Total {verb}:").bold(),
-        human_size(summary.total_bytes).green().bold()
+        bold(&format!("Total {verb}:")),
+        green_bold(&human_size(summary.total_bytes))
     ));
     if !summary.failures.is_empty() {
-        out.push_str(&format!("\n{}\n", "Failures".red().bold()));
+        out.push_str(&format!("\n{}\n", red_bold("Failures")));
         for (what, err) in &summary.failures {
-            out.push_str(&format!("  {} {}: {}\n", "✗".red(), what, err));
+            out.push_str(&format!("  {} {}: {}\n", red("✗"), what, err));
         }
     }
     out
 }
 
-/// Human view of one deletion-log run (`dev purge --log`).
-pub fn render_log(run: &[serde_json::Value]) -> String {
+fn str_at<'a>(v: &'a JsonVal, k: &str) -> Option<&'a str> {
+    v.get(k).and_then(JsonVal::as_str)
+}
+
+pub fn render_log(run: &[JsonVal]) -> String {
+    let u64_at = |v: &JsonVal, k: &str| v.get(k).and_then(JsonVal::as_u64).unwrap_or(0);
     let mut out = String::new();
-    if let Some(start) = run.first().filter(|v| v["event"] == "run-start") {
+    if let Some(start) = run
+        .first()
+        .filter(|v| str_at(v, "event") == Some("run-start"))
+    {
         out.push_str(&format!(
             "{} {} ({})\n",
-            "Last run".cyan().bold(),
-            start["ts"].as_str().unwrap_or("?"),
-            start["source"].as_str().unwrap_or("?")
+            cyan_bold("Last run"),
+            str_at(start, "ts").unwrap_or("?"),
+            str_at(start, "source").unwrap_or("?")
         ));
     }
-    for v in run.iter().filter(|v| v["event"] == "item") {
-        let status = v["status"].as_str().unwrap_or("?");
+    for v in run.iter().filter(|v| str_at(v, "event") == Some("item")) {
+        let status = str_at(v, "status").unwrap_or("?");
         let mark = match status {
-            "deleted" => "✓".green(),
-            "covered" => "↳".dimmed(),
-            _ => "✗".red(),
+            "deleted" => green("✓"),
+            "covered" => dimmed("↳"),
+            _ => red("✗"),
         };
-        let size = human_size(v["bytes_freed"].as_u64().unwrap_or(0));
-        let tail = match v["error"].as_str() {
-            Some(e) => format!("  {}", e.red()),
-            None if status == "covered" => format!("  {}", "inside a deleted parent".dimmed()),
+        let size = human_size(u64_at(v, "bytes_freed"));
+        let tail = match str_at(v, "error") {
+            Some(e) => format!("  {}", red(e)),
+            None if status == "covered" => format!("  {}", dimmed("inside a deleted parent")),
             None => String::new(),
         };
         out.push_str(&format!(
             "  {mark} {:>10}  {}{tail}\n",
             size,
-            v["target"].as_str().unwrap_or("?")
+            str_at(v, "target").unwrap_or("?")
         ));
     }
-    match run.last().filter(|v| v["event"] == "run-end") {
+    match run.last().filter(|v| str_at(v, "event") == Some("run-end")) {
         Some(end) => out.push_str(&format!(
             "  {} {} in {} item(s)\n",
-            "Freed".bold(),
-            human_size(end["bytes_freed"].as_u64().unwrap_or(0))
-                .green()
-                .bold(),
-            end["deleted"].as_u64().unwrap_or(0)
+            bold("Freed"),
+            green_bold(&human_size(u64_at(end, "bytes_freed"))),
+            u64_at(end, "deleted")
         )),
         None => out.push_str(&format!(
             "  {}\n",
-            "run did not finish (interrupted?)".yellow()
+            yellow("run did not finish (interrupted?)")
         )),
     }
     out
@@ -137,36 +140,33 @@ pub fn render_log(run: &[serde_json::Value]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::candidate::{Candidate, ItemId, Size, Target, Tier};
+    use crate::engine::candidate::{ItemId, Size, Target};
+    use crate::engine::mothers::candidate_mother;
+    use crate::wrappers::json::obj;
+    use crate::wrappers::style::set_color_override;
     use std::path::PathBuf;
 
     #[test]
     fn summarize_groups_by_category_and_collects_failures() {
         let tree = SelectionTree::build(vec![
-            Candidate::new(
-                Category::Projects,
-                "g",
-                "a",
-                Target::dir(PathBuf::from("/a")),
-                Size::Bytes(10),
-                Tier::Local,
-            ),
-            Candidate::new(
-                Category::Projects,
-                "g",
-                "b",
-                Target::dir(PathBuf::from("/b")),
-                Size::Bytes(10),
-                Tier::Local,
-            ),
-            Candidate::new(
-                Category::Temp,
-                "g",
-                "c",
-                Target::dir(PathBuf::from("/c")),
-                Size::Bytes(5),
-                Tier::Local,
-            ),
+            candidate_mother()
+                .category(Category::Projects)
+                .label("a")
+                .target(Target::dir(PathBuf::from("/a")))
+                .size(Size::Bytes(10))
+                .build(),
+            candidate_mother()
+                .category(Category::Projects)
+                .label("b")
+                .target(Target::dir(PathBuf::from("/b")))
+                .size(Size::Bytes(10))
+                .build(),
+            candidate_mother()
+                .category(Category::Temp)
+                .label("c")
+                .target(Target::dir(PathBuf::from("/c")))
+                .size(Size::Bytes(5))
+                .build(),
         ]);
         let outcomes = vec![
             Outcome {
@@ -199,13 +199,37 @@ mod tests {
 
     #[test]
     fn render_log_lists_items_and_totals() {
-        colored::control::set_override(false);
+        set_color_override(false);
         let run = vec![
-            serde_json::json!({"event":"run-start","ts":"2026-01-01T00:00:00Z","source":"purge"}),
-            serde_json::json!({"event":"item","status":"deleted","target":"/a","bytes_freed":2048}),
-            serde_json::json!({"event":"item","status":"failed","target":"/b","bytes_freed":0,"error":"busy"}),
-            serde_json::json!({"event":"item","status":"covered","target":"/a/x","bytes_freed":0}),
-            serde_json::json!({"event":"run-end","deleted":1,"bytes_freed":2048}),
+            obj([
+                ("event", JsonVal::from("run-start")),
+                ("ts", JsonVal::from("2026-01-01T00:00:00Z")),
+                ("source", JsonVal::from("purge")),
+            ]),
+            obj([
+                ("event", JsonVal::from("item")),
+                ("status", JsonVal::from("deleted")),
+                ("target", JsonVal::from("/a")),
+                ("bytes_freed", JsonVal::from(2048_u64)),
+            ]),
+            obj([
+                ("event", JsonVal::from("item")),
+                ("status", JsonVal::from("failed")),
+                ("target", JsonVal::from("/b")),
+                ("bytes_freed", JsonVal::from(0_u64)),
+                ("error", JsonVal::from("busy")),
+            ]),
+            obj([
+                ("event", JsonVal::from("item")),
+                ("status", JsonVal::from("covered")),
+                ("target", JsonVal::from("/a/x")),
+                ("bytes_freed", JsonVal::from(0_u64)),
+            ]),
+            obj([
+                ("event", JsonVal::from("run-end")),
+                ("deleted", JsonVal::from(1_u64)),
+                ("bytes_freed", JsonVal::from(2048_u64)),
+            ]),
         ];
         let text = render_log(&run);
         assert!(text.contains("2026-01-01T00:00:00Z (purge)"), "{text}");

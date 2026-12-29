@@ -311,6 +311,7 @@
       },
       "files": [
         "src/*",
+        "Cargo.toml",
         "docs/specs/*"
       ],
       "moves": {},
@@ -319,7 +320,7 @@
       "deletes": [],
       "breaks": [],
       "unaffected": {},
-      "done": false
+      "done": true
     },
     {
       "id": "mothers-subjects-proptests-fast-unit",

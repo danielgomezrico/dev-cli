@@ -1,11 +1,8 @@
-//! Platform-agnostic junk under each scanned root: JVM heap dumps and crash
-//! logs, OS core dumps, package-manager debug logs, editor backups, Finder
-//! metadata, linter caches.
-
 use std::path::{Path, PathBuf};
 
 use super::super::candidate::{display_path, Candidate, Category, Size, Target, Tier};
 use crate::engine::scan_types::{is_heavy_or_owned_dir, ScanContext, Scanner};
+use crate::wrappers::fs;
 
 pub struct ExtrasScanner;
 
@@ -48,7 +45,6 @@ impl Scanner for ExtrasScanner {
     }
 }
 
-/// Matches by exact name, prefix, suffix, or a single substring rule.
 pub fn is_extra_file(name: &str) -> bool {
     matches!(
         name,
@@ -76,14 +72,10 @@ fn matches_pid_pattern(name: &str, prefix: &str, suffix: &str) -> bool {
     !mid.is_empty() && mid.chars().all(|c| c.is_ascii_digit())
 }
 
-/// `.aider.tags.cache.v4` and Playwright MCP screenshots/traces are
-/// regenerated on demand.
 pub fn is_extra_dir(name: &str) -> bool {
     matches!(name, ".nyc_output" | ".playwright-mcp") || name.starts_with(".aider.tags.cache.v")
 }
 
-/// Directories other scanners own — skip so paths are not double-listed —
-/// plus macOS `Library` (huge, privacy-prompting, never holds dev junk).
 fn is_skip_dir(name: &str) -> bool {
     is_heavy_or_owned_dir(name)
         || matches!(
@@ -114,13 +106,12 @@ fn is_skip_dir(name: &str) -> bool {
 
 const MAX_DEPTH: usize = 6;
 
-/// `(path, is_dir)` for every extra under `root`, depth-bounded, symlinks skipped.
 pub fn find_extras(root: &Path) -> Vec<(PathBuf, bool)> {
     let mut found = Vec::new();
     walk(root, 0, &mut found);
     for sub in [".claude/tmp", ".claude/cache"] {
         let p = root.join(sub);
-        if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
             found.push((p, true));
         }
     }
@@ -132,19 +123,16 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, bool)>) {
     if depth > MAX_DEPTH {
         return;
     }
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let name = match path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n,
-            None => continue,
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
         };
-        let ft = match entry.file_type() {
-            Ok(t) => t,
-            Err(_) => continue,
+        let Ok(ft) = entry.file_type() else {
+            continue;
         };
         if ft.is_symlink() {
             continue;
@@ -168,103 +156,66 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, bool)>) {
 mod tests {
     use super::*;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
-    use std::fs;
-    use tempfile::TempDir;
+    use crate::wrappers::test_support::TempSandbox;
 
     #[test]
-    fn matches_jvm_heap_dump() {
+    fn matches_heap_crash_core_logs_editor_and_agent_junk() {
         assert!(is_extra_file("java_pid31278.hprof"));
         assert!(is_extra_file("java_pid1.hprof"));
         assert!(!is_extra_file("java_pid.hprof"));
         assert!(!is_extra_file("heap.hprof"));
-    }
-
-    #[test]
-    fn matches_jvm_crash_log() {
         assert!(is_extra_file("hs_err_pid9999.log"));
         assert!(!is_extra_file("error.log"));
-    }
-
-    #[test]
-    fn matches_core_dump_variants() {
         assert!(is_extra_file("core"));
         assert!(is_extra_file("core.123"));
         assert!(!is_extra_file("core.txt"));
         assert!(!is_extra_file("scorecard.md"));
-    }
-
-    #[test]
-    fn matches_pkg_manager_logs() {
         assert!(is_extra_file("npm-debug.log"));
         assert!(is_extra_file("npm-debug.log.0"));
         assert!(is_extra_file("yarn-error.log"));
         assert!(is_extra_file("lerna-debug.log"));
-    }
-
-    #[test]
-    fn matches_editor_and_os_junk() {
         assert!(is_extra_file(".DS_Store"));
         assert!(is_extra_file("Thumbs.db"));
         assert!(is_extra_file(".eslintcache"));
         assert!(is_extra_file("main.rs~"));
         assert!(is_extra_file(".main.rs.swp"));
         assert!(!is_extra_file("~"));
-    }
-
-    #[test]
-    fn matches_agent_tool_caches() {
         assert!(is_extra_dir(".playwright-mcp"));
         assert!(is_extra_dir(".aider.tags.cache.v4"));
         assert!(!is_extra_dir(".aider"));
         assert!(!is_extra_file(".aider.chat.history.md"));
-        let tmp = TempDir::new().unwrap();
-        fs::create_dir_all(tmp.path().join("app/.playwright-mcp/shots")).unwrap();
-        let found = find_extras(tmp.path());
-        assert_eq!(found, vec![(tmp.path().join("app/.playwright-mcp"), true)]);
+
+        let tmp = TempSandbox::new();
+        fs::create_dir_all(&tmp.path().join("app/.playwright-mcp/shots")).unwrap();
+        assert_eq!(
+            find_extras(tmp.path()),
+            vec![(tmp.path().join("app/.playwright-mcp"), true)]
+        );
     }
 
     #[test]
-    fn skips_owned_subdirs() {
-        let tmp = TempDir::new().unwrap();
+    fn skips_owned_subdirs_library_and_uses_scan_roots_fallback() {
+        let tmp = TempSandbox::new();
         let root = tmp.path();
-        let nm = root.join("node_modules");
-        fs::create_dir_all(&nm).unwrap();
-        fs::write(nm.join(".DS_Store"), b"x").unwrap();
-        fs::write(root.join(".DS_Store"), b"y").unwrap();
+        fs::create_dir_all(&root.join("node_modules")).unwrap();
+        fs::write_string(&root.join("node_modules/.DS_Store"), b"x").unwrap();
+        fs::create_dir_all(&root.join("Library/Caches")).unwrap();
+        fs::write_string(&root.join("Library/Caches/.DS_Store"), b"x").unwrap();
+        fs::create_dir_all(&root.join("a")).unwrap();
+        fs::write_string(&root.join("a/.DS_Store"), b"y").unwrap();
+        assert_eq!(find_extras(root), vec![(root.join("a/.DS_Store"), false)]);
 
-        let found = find_extras(root);
-        assert_eq!(found.len(), 1);
-        assert!(found[0].0.ends_with(".DS_Store"));
-        assert!(!found[0].0.to_string_lossy().contains("node_modules"));
-    }
-
-    #[test]
-    fn never_walks_macos_library() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        fs::create_dir_all(root.join("Library/Caches")).unwrap();
-        fs::create_dir_all(root.join("a")).unwrap();
-        fs::write(root.join("Library/Caches/.DS_Store"), b"x").unwrap();
-        fs::write(root.join("a/.DS_Store"), b"x").unwrap();
-        let found = find_extras(root);
-        assert_eq!(found, vec![(root.join("a/.DS_Store"), false)]);
-    }
-
-    #[test]
-    fn scanner_uses_scan_roots_when_no_projects() {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path().to_path_buf();
-        fs::create_dir_all(root.join("sub/.nyc_output")).unwrap();
-        fs::write(root.join("java_pid42.hprof"), b"x".repeat(1024)).unwrap();
-        let roots = vec![root.clone()];
+        let scan_tmp = TempSandbox::new();
+        let scan_root = scan_tmp.path().to_path_buf();
+        fs::create_dir_all(&scan_root.join("sub/.nyc_output")).unwrap();
+        fs::write_string(&scan_root.join("java_pid42.hprof"), vec![b'x'; 1024]).unwrap();
+        let roots = vec![scan_root.clone()];
         let runner = FakeRunner::new(&[]);
-        let c = ctx(&roots, &[], tmp.path(), vec![], &runner);
-
+        let c = ctx(&roots, &[], scan_tmp.path(), vec![], &runner);
         let found = ExtrasScanner.scan(&c);
-
         let mut labels: Vec<&str> = found.iter().map(|c| c.label.as_str()).collect();
         labels.sort();
         assert_eq!(labels, vec!["java_pid42.hprof", "sub/.nyc_output"]);
-        assert!(root.join("java_pid42.hprof").exists());
+        assert!(scan_root.join("java_pid42.hprof").exists());
     }
 }

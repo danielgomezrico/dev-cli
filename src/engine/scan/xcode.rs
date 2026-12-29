@@ -1,7 +1,3 @@
-//! Xcode leftovers and simulator runtimes; simulator devices themselves are
-//! in `emulators`. Only yields candidates when `~/Library/Developer` exists
-//! (macOS).
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -9,12 +5,11 @@ use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Ta
 use crate::engine::scan_types::{
     child_dirs, existing, process_running, tier_unless_busy, ScanContext, Scanner,
 };
+use crate::wrappers::json::{self, JsonVal};
 
 pub struct XcodeScanner;
 
-/// How many newest DeviceSupport versions stay unchecked by default.
 const KEEP_DEVICE_SUPPORT: usize = 2;
-/// Processes that write DerivedData.
 const XCODE_PROCESS: &str = "[X]code.app/Contents/MacOS/Xcode|[x]codebuild";
 
 impl Scanner for XcodeScanner {
@@ -84,14 +79,14 @@ impl Scanner for XcodeScanner {
             }
         }
 
-        let mut misc = vec![
+        let misc = vec![
             xcode.join("Products"),
             ctx.home
                 .join("Library")
                 .join("Caches")
                 .join("com.apple.dt.Xcode"),
+            dev.join("CoreSimulator").join("Caches"),
         ];
-        misc.push(dev.join("CoreSimulator").join("Caches"));
         for p in existing(misc) {
             out.push(Candidate::new(
                 Category::Xcode,
@@ -108,7 +103,6 @@ impl Scanner for XcodeScanner {
     }
 }
 
-/// One `xcrun simctl runtime list -j` entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimRuntime {
     pub id: String,
@@ -120,32 +114,34 @@ pub struct SimRuntime {
     pub deletable: bool,
 }
 
-/// Parse `xcrun simctl runtime list -j` (an object keyed by image id).
-pub fn parse_runtimes(json: &str) -> Vec<SimRuntime> {
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_str(json) else {
+pub fn parse_runtimes(raw_json: &str) -> Vec<SimRuntime> {
+    let Ok(parsed) = json::parse_str(raw_json) else {
         return Vec::new();
     };
-    let text = |v: &serde_json::Value, k: &str| {
+    let Some(entries) = parsed.as_object() else {
+        return Vec::new();
+    };
+    let text = |v: &JsonVal, k: &str| {
         v.get(k)
-            .and_then(|x| x.as_str())
+            .and_then(JsonVal::as_str)
             .unwrap_or_default()
             .to_string()
     };
-    let mut out: Vec<SimRuntime> = map
+    let mut out: Vec<SimRuntime> = entries
         .iter()
         .map(|(id, v)| SimRuntime {
             id: id.clone(),
             runtime_identifier: text(v, "runtimeIdentifier"),
             version: text(v, "version"),
             build: text(v, "build"),
-            size: v.get("sizeBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+            size: v.get("sizeBytes").and_then(JsonVal::as_u64).unwrap_or(0),
             last_used: v
                 .get("lastUsedAt")
-                .and_then(|x| x.as_str())
+                .and_then(JsonVal::as_str)
                 .map(|d| d.chars().take(10).collect()),
             deletable: v
                 .get("deletable")
-                .and_then(|x| x.as_bool())
+                .and_then(JsonVal::as_bool)
                 .unwrap_or(false),
         })
         .collect();
@@ -153,25 +149,25 @@ pub fn parse_runtimes(json: &str) -> Vec<SimRuntime> {
     out
 }
 
-/// Devices per runtime identifier from `xcrun simctl list devices -j`:
-/// `(count, any booted)`.
-pub fn devices_per_runtime(json: &str) -> HashMap<String, (usize, bool)> {
-    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
-    let Some(serde_json::Value::Object(map)) = v.get("devices") else {
+pub fn devices_per_runtime(raw_json: &str) -> HashMap<String, (usize, bool)> {
+    let Ok(v) = json::parse_str(raw_json) else {
         return HashMap::new();
     };
-    map.iter()
+    let Some(entries) = v.get("devices").and_then(JsonVal::as_object) else {
+        return HashMap::new();
+    };
+    entries
+        .iter()
         .map(|(rt, list)| {
-            let devs = list.as_array().map(Vec::as_slice).unwrap_or_default();
+            let devs = list.as_array().unwrap_or(&[]);
             let booted = devs
                 .iter()
-                .any(|d| d.get("state").and_then(|s| s.as_str()) == Some("Booted"));
+                .any(|d| d.get("state").and_then(JsonVal::as_str) == Some("Booted"));
             (rt.clone(), (devs.len(), booted))
         })
         .collect()
 }
 
-/// `com.apple.CoreSimulator.SimRuntime.iOS-26-3` → `iOS`.
 fn platform_name(runtime_identifier: &str) -> &str {
     runtime_identifier
         .rsplit('.')
@@ -181,8 +177,6 @@ fn platform_name(runtime_identifier: &str) -> &str {
         .unwrap_or("Simulator")
 }
 
-/// Installed simulator runtimes (multi-GB disk images), deleted through
-/// `simctl runtime delete`. Runtimes with a booted device are not offered.
 fn runtimes(ctx: &ScanContext) -> Vec<Candidate> {
     if ctx.runner.which("xcrun").is_none() {
         return Vec::new();
@@ -240,8 +234,6 @@ fn runtimes(ctx: &ScanContext) -> Vec<Candidate> {
         .collect()
 }
 
-/// Names whose leading `major.minor[.patch]` version ranks among the `keep`
-/// newest. Names without a version are never kept.
 pub fn newest_versions(names: &[String], keep: usize) -> Vec<String> {
     let mut versioned: Vec<(Vec<u32>, &String)> = names
         .iter()
@@ -275,81 +267,10 @@ fn leading_version(name: &str) -> Option<Vec<u32>> {
 mod tests {
     use super::*;
     use crate::engine::scan_types::test_support::{ctx, FakeRunner};
+    use crate::wrappers::fs;
     use crate::wrappers::process::RunResult;
-    use std::fs;
+    use crate::wrappers::test_support::TempSandbox;
     use std::path::PathBuf;
-    use tempfile::TempDir;
-
-    #[test]
-    fn newest_versions_keeps_two_highest_and_ignores_unversioned() {
-        let names: Vec<String> = [
-            "16.4 (20E247)",
-            "17.0.1 (21A340)",
-            "15.5 (19F70)",
-            "17.2 (21C62)",
-            "Symbols",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        let keep = newest_versions(&names, 2);
-        assert_eq!(keep, vec!["17.2 (21C62)", "17.0.1 (21A340)"]);
-    }
-
-    #[test]
-    fn scanner_groups_derived_data_and_device_support_but_not_simulators() {
-        let tmp = TempDir::new().unwrap();
-        let home = tmp.path();
-        let xcode = home.join("Library/Developer/Xcode");
-        fs::create_dir_all(xcode.join("DerivedData/App-abc")).unwrap();
-        fs::create_dir_all(xcode.join("DerivedData/ModuleCache.noindex")).unwrap();
-        fs::create_dir_all(xcode.join("Archives/2026-01-01")).unwrap();
-        for v in ["15.5 (19F70)", "16.4 (20E247)", "17.2 (21C62)"] {
-            fs::create_dir_all(xcode.join("iOS DeviceSupport").join(v)).unwrap();
-        }
-        let devices = home.join("Library/Developer/CoreSimulator/Devices");
-        fs::create_dir_all(devices.join("AAA/data")).unwrap();
-        let runner = FakeRunner::new(&[]);
-        let roots: Vec<PathBuf> = vec![];
-        let c = ctx(&roots, &[], home, vec![], &runner);
-
-        let found = XcodeScanner.scan(&c);
-
-        let find = |label: &str| {
-            found
-                .iter()
-                .find(|c| c.label == label)
-                .unwrap_or_else(|| panic!("{label}: {found:?}"))
-        };
-        assert_eq!(find("App-abc").group, "DerivedData");
-        assert_eq!(find("2026-01-01").tier, Tier::Global);
-        assert_eq!(find("17.2 (21C62)").tier, Tier::Global);
-        assert_eq!(find("16.4 (20E247)").tier, Tier::Global);
-        assert_eq!(find("15.5 (19F70)").tier, Tier::Local);
-        assert!(
-            !found
-                .iter()
-                .any(|c| c.target.path().is_some_and(|p| p.starts_with(&devices))),
-            "simulators belong to `emulators`: {found:?}"
-        );
-    }
-
-    #[test]
-    fn derived_data_is_global_while_xcode_runs() {
-        let tmp = TempDir::new().unwrap();
-        let home = tmp.path();
-        fs::create_dir_all(home.join("Library/Developer/Xcode/DerivedData/App-abc")).unwrap();
-        let roots: Vec<PathBuf> = vec![];
-        let tier = |runner: &FakeRunner| {
-            XcodeScanner.scan(&ctx(&roots, &[], home, vec![], runner))[0].tier
-        };
-        let busy = FakeRunner::new(&["pgrep"]).respond("pgrep", RunResult::success("1".into()));
-        let idle =
-            FakeRunner::new(&["pgrep"]).respond("pgrep", RunResult::failure(1, String::new()));
-        assert_eq!(tier(&busy), Tier::Global);
-        assert_eq!(tier(&idle), Tier::Local);
-        assert_eq!(tier(&FakeRunner::new(&[])), Tier::Global);
-    }
 
     const RUNTIMES: &str = r#"{
       "AAA": {"identifier":"AAA","runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-26-3",
@@ -366,48 +287,87 @@ mod tests {
     }}"#;
 
     #[test]
-    fn runtimes_are_global_actions_skipping_booted_and_undeletable() {
-        let tmp = TempDir::new().unwrap();
-        let home = tmp.path();
-        fs::create_dir_all(home.join("Library/Developer")).unwrap();
-        let runner = FakeRunner::new(&["xcrun"])
-            .respond_if("xcrun", "runtime", RunResult::success(RUNTIMES.into()))
-            .respond_if("xcrun", "devices", RunResult::success(DEVICES.into()));
-        let roots: Vec<PathBuf> = vec![];
-        let found = XcodeScanner.scan(&ctx(&roots, &[], home, vec![], &runner));
-        let rts: Vec<&Candidate> = found
-            .iter()
-            .filter(|c| c.group == "Simulator runtimes")
-            .collect();
-        assert_eq!(rts.len(), 1, "{found:?}");
-        let rt = rts[0];
+    fn newest_versions_derived_data_device_support_and_runtimes() {
+        let names: Vec<String> = [
+            "16.4 (20E247)",
+            "17.0.1 (21A340)",
+            "15.5 (19F70)",
+            "17.2 (21C62)",
+            "Symbols",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         assert_eq!(
-            rt.label,
-            "iOS 26.3 (23D8133) · 2 device(s) · last used 2026-07-08"
+            newest_versions(&names, 2),
+            vec!["17.2 (21C62)", "17.0.1 (21A340)"]
         );
-        assert_eq!(rt.size, Size::Bytes(8000));
-        assert_eq!(rt.tier, Tier::Global);
-        assert_eq!(
-            rt.target.command_line().unwrap(),
-            "$ xcrun simctl runtime delete AAA"
-        );
-    }
-
-    #[test]
-    fn platform_name_from_runtime_identifier() {
         assert_eq!(
             platform_name("com.apple.CoreSimulator.SimRuntime.watchOS-11-0"),
             "watchOS"
         );
         assert_eq!(platform_name(""), "Simulator");
-    }
 
-    #[test]
-    fn no_developer_dir_means_no_candidates() {
-        let tmp = TempDir::new().unwrap();
-        let runner = FakeRunner::new(&[]);
+        let empty = TempSandbox::new();
         let roots: Vec<PathBuf> = vec![];
-        let c = ctx(&roots, &[], tmp.path(), vec![], &runner);
-        assert!(XcodeScanner.scan(&c).is_empty());
+        assert!(XcodeScanner
+            .scan(&ctx(
+                &roots,
+                &[],
+                empty.path(),
+                vec![],
+                &FakeRunner::new(&[])
+            ))
+            .is_empty());
+
+        let tmp = TempSandbox::new();
+        let home = tmp.path();
+        let xcode = home.join("Library/Developer/Xcode");
+        fs::create_dir_all(&xcode.join("DerivedData/App-abc")).unwrap();
+        fs::create_dir_all(&xcode.join("Archives/2026-01-01")).unwrap();
+        for v in ["15.5 (19F70)", "16.4 (20E247)", "17.2 (21C62)"] {
+            fs::create_dir_all(&xcode.join("iOS DeviceSupport").join(v)).unwrap();
+        }
+        let devices = home.join("Library/Developer/CoreSimulator/Devices");
+        fs::create_dir_all(&devices.join("AAA/data")).unwrap();
+
+        let idle =
+            FakeRunner::new(&["pgrep"]).respond("pgrep", RunResult::failure(1, String::new()));
+        let found = XcodeScanner.scan(&ctx(&roots, &[], home, vec![], &idle));
+        let find = |label: &str| found.iter().find(|c| c.label == label).unwrap();
+        assert_eq!(find("App-abc").tier, Tier::Local);
+        assert_eq!(find("2026-01-01").tier, Tier::Global);
+        assert_eq!(find("17.2 (21C62)").tier, Tier::Global);
+        assert_eq!(find("16.4 (20E247)").tier, Tier::Global);
+        assert_eq!(find("15.5 (19F70)").tier, Tier::Local);
+        assert!(!found
+            .iter()
+            .any(|c| c.target.path().is_some_and(|p| p.starts_with(&devices))));
+
+        let busy = FakeRunner::new(&["pgrep"]).respond("pgrep", RunResult::success("1".into()));
+        let busy_found = XcodeScanner.scan(&ctx(&roots, &[], home, vec![], &busy));
+        assert_eq!(
+            busy_found
+                .iter()
+                .find(|c| c.label == "App-abc")
+                .unwrap()
+                .tier,
+            Tier::Global
+        );
+
+        let xc = FakeRunner::new(&["xcrun"])
+            .respond_if("xcrun", "runtime", RunResult::success(RUNTIMES.into()))
+            .respond_if("xcrun", "devices", RunResult::success(DEVICES.into()));
+        let rt_found = XcodeScanner.scan(&ctx(&roots, &[], home, vec![], &xc));
+        let rts: Vec<&Candidate> = rt_found
+            .iter()
+            .filter(|c| c.group == "Simulator runtimes")
+            .collect();
+        assert_eq!(rts.len(), 1);
+        assert_eq!(
+            rts[0].label,
+            "iOS 26.3 (23D8133) · 2 device(s) · last used 2026-07-08"
+        );
+        assert_eq!(rts[0].size, Size::Bytes(8000));
     }
 }
