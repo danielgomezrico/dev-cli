@@ -1079,7 +1079,7 @@
       "id": "fast-unit-tests",
       "requirement": "fast-unit-tests",
       "kind": "check",
-      "statement": "Keep the warm `cargo test --lib --bins` unit suite under the 8.0s wall-clock budget and never bind network ports or launch browsers/emulators in unit tests.",
+      "statement": "Keep warm unit-test binary execution under the 5.0s wall-clock budget and never bind network ports or launch browsers/emulators in unit tests.",
       "why": "Trial on 341 tests showed single-process `cargo test --lib --bins` ran in 6.87s warm vs `cargo nextest` 7.13s (process-per-test Rayon contention), and parameterizing `WRITE_SCAN_BUDGET` drops unit feedback under 2.5s.",
       "command": "python3 tools/ai/check_unit_budget.py",
       "finding": "^.+:\\d+:",

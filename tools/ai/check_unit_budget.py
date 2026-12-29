@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 sys.dont_write_bytecode = True
 
 from rust_scan import find_root, lex_rust, rs_files, split_prod_and_test  # noqa: E402
 
-BUDGET_SECONDS = 8.0
+BUDGET_SECONDS = 5.0
 FORBIDDEN_UNIT_IO_RE = re.compile(
     r"\bTcpListener\s*::\s*bind\b|\bCommand\s*::\s*new\s*\(\s*\"(?:google-chrome|chromium|emulator|xcrun)\""
 )
@@ -32,14 +32,33 @@ def main() -> int:
                 findings.append(f"{rel}:{idx}: unit test starts a server, browser, or emulator")
 
     targets = ["--lib", "--bins"] if (root / "src/lib.rs").is_file() else ["--bins"]
-    subprocess.run(["cargo", "test", *targets, "--no-run", "-q"], cwd=root, capture_output=True, check=False)
-    t0 = time.perf_counter()
-    res = subprocess.run(["cargo", "test", *targets, "-q"], cwd=root, capture_output=True, text=True, check=False)
-    elapsed = time.perf_counter() - t0
-    if res.returncode != 0:
-        findings.append(f"Cargo.toml:1: unit test suite failed (exit {res.returncode})")
-    elif elapsed > BUDGET_SECONDS:
-        findings.append(f"Cargo.toml:1: unit test execution took {elapsed:.2f}s (budget {BUDGET_SECONDS:.2f}s)")
+    build = subprocess.run(
+        ["cargo", "test", *targets, "--no-run", "--message-format=json", "-q"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if build.returncode != 0:
+        findings.append(f"Cargo.toml:1: unit test build failed (exit {build.returncode})")
+    else:
+        exes = [
+            msg["executable"]
+            for ln in build.stdout.splitlines()
+            if ln.startswith("{") and (msg := json.loads(ln)).get("executable")
+        ]
+        t0 = time.perf_counter()
+        failed_code = 0
+        for exe in dict.fromkeys(exes):
+            res = subprocess.run([exe, "-q"], cwd=root, capture_output=True, text=True, check=False)
+            if res.returncode != 0:
+                failed_code = res.returncode
+                break
+        elapsed = time.perf_counter() - t0
+        if failed_code != 0:
+            findings.append(f"Cargo.toml:1: unit test suite failed (exit {failed_code})")
+        elif elapsed > BUDGET_SECONDS:
+            findings.append(f"Cargo.toml:1: unit test execution took {elapsed:.2f}s (budget {BUDGET_SECONDS:.2f}s)")
 
     if findings:
         print("\n".join(findings))

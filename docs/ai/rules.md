@@ -598,7 +598,7 @@ Tests fail when behavior breaks. Changed code is checked by breaking it on purpo
 
 Unit tests give an answer in seconds. The runner is the fastest living one of the stack: warm workers, incremental compile, all cores, failed tests first, only the affected tests on request.
 
-- **fast-unit-tests** (checked by a tool): Keep the warm `cargo test --lib --bins` unit suite under the 8.0s wall-clock budget and never bind network ports or launch browsers/emulators in unit tests. Why: Trial on 341 tests showed single-process `cargo test --lib --bins` ran in 6.87s warm vs `cargo nextest` 7.13s (process-per-test Rayon contention), and parameterizing `WRITE_SCAN_BUDGET` drops unit feedback under 2.5s.
+- **fast-unit-tests** (checked by a tool): Keep warm unit-test binary execution under the 5.0s wall-clock budget and never bind network ports or launch browsers/emulators in unit tests. Why: Trial on 341 tests showed single-process `cargo test --lib --bins` ran in 6.87s warm vs `cargo nextest` 7.13s (process-per-test Rayon contention), and parameterizing `WRITE_SCAN_BUDGET` drops unit feedback under 2.5s.
 
   Wrong, `src/engine/budget_probe.rs`:
 
