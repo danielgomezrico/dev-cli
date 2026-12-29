@@ -1,4 +1,11 @@
-[Install](#get-it) · [Full reference](docs/REFERENCE.md) · Rust · macOS & Linux
+[Story](https://danielgomezrico.github.io/dev-cli/) · [Install](#get-it) · [Full reference](docs/REFERENCE.md) · Rust · macOS & Linux
+
+## Status
+
+- **Stage:** Prod
+- **Deployed:**
+  - CLI (`cargo install`): https://github.com/danielgomezrico/dev-cli (GitHub)
+  - Web landing: https://danielgomezrico.github.io/dev-cli/ (GitHub Pages)
 
 ```text
 #====================================#
