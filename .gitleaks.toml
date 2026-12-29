@@ -1,0 +1,21 @@
+title = "cli-dev gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "dev-planted-probe-secret"
+description = "Synthetic secret pattern used by rules prove without storing real credential shapes"
+regex = '''DEV_FAKE_SECRET_KEY_[A-Z0-9]{16}'''
+
+[allowlist]
+description = "Ignore local build caches, indexes, and rule documentation examples"
+paths = [
+  '''(^|/)target/''',
+  '''(^|/)\.gitnexus/''',
+  '''(^|/)\.worktrees?/''',
+  '''(^|/)\.spec-index/''',
+  '''(^|/)\.beads/(dolt|embeddeddolt|proxieddb)/''',
+  '''^docs/ai/rules\.md$''',
+  '''^tools/ai/rules\.json$''',
+]

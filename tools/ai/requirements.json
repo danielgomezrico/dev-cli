@@ -1,0 +1,169 @@
+[
+  {
+    "id": "decisions-are-queryable",
+    "outcome": "Each decision is recorded with its reason, and a command answers why a file is the way it is.",
+    "violation": "A changed contract, layer or schema with no decision; a decision that names a file that is gone."
+  },
+  {
+    "id": "tasks-follow-specs",
+    "outcome": "Work is tracked in beads in the root of the repository, and its export is committed. Each open task names the spec entry that it makes true, and a command answers what is done and what is missing for a spec.",
+    "violation": "An open task with no spec, or with a spec that is gone; a TODO list in a document or in code.",
+    "tool_only": true
+  },
+  {
+    "id": "one-makefile",
+    "outcome": "A Makefile in the root is the only door to the project. Each command is <thing>_<mode>, thing first: test_unit, test_e2e, deploy_staging. The bare thing runs all of it. The names are the same in all projects, each has a help text, and longer work is in a script.",
+    "violation": "A name with the mode first, such as unit_test; a command with no help; a target that does not run; CI or a hook that does not use the Makefile.",
+    "tool_only": true
+  },
+  {
+    "id": "automated-processes",
+    "outcome": "Every process of the project is one command that an agent can run from start to end: setup of a new machine, run, build, tests, data migration, dependency updates, release, deploy, rollback, logs. No prompt, no step by hand, safe to run twice, exit code 0 only when it worked, and the last lines say what happened.",
+    "violation": "A step that is only in a document, in a web console or in the memory of a person; a command that waits for an answer; a deploy that does not test what it deployed.",
+    "tool_only": true
+  },
+  {
+    "id": "managed-variables",
+    "outcome": "Every environment variable and key comes from a variable manager: the one that the project uses, else 1Password. The repository holds only names and references. One script starts the process with its values, through a service account and with nobody to approve, and no agent sees one. One list in the repository names each variable, what it is for and where it lives.",
+    "violation": "A value in code, in an example file, in CI text, in a log or in a real .env file on the disk; a variable that the code reads and the list does not have; a default value for a key; a command that prints a value; a call of the manager outside that script.",
+    "tool_only": true
+  },
+  {
+    "id": "project-vault-only",
+    "outcome": "Each project has its own vault in the manager, named proj-<project>, and one file of the repository holds that name. Agents use only that one. The machine identity of the agents may be shared by all projects, but it opens vaults with the prefix proj- only: a personal or private vault is out of its reach.",
+    "violation": "A reference to another vault; a project vault without the prefix proj-; an identity of an agent that can list or open a vault without that prefix; an agent that uses the desktop app or the signed-in account of a person.",
+    "tool_only": true
+  },
+  {
+    "id": "readers-see-source",
+    "outcome": "Git, search, the code graph and each other tool that lists the files for an agent see all the source and nothing else: no secret, no local state, no build output, no bulk that nobody searches. What git must ignore is ignored by the repository and not by the machine of one person. Agents are denied the secrets.",
+    "violation": "A source file that a tool does not see; a secret or a build output in an index; a committed file that the repository ignores; an ignore file that no tool reads.",
+    "tool_only": true
+  },
+  {
+    "id": "fast-feedback",
+    "outcome": "make check checks everything and make check_quick only the changed files. Hooks and CI run them. Each message says how to fix the problem.",
+    "violation": "A check that runs only when somebody remembers it."
+  },
+  {
+    "id": "one-format",
+    "outcome": "One tool formats everything, with no choice left to the writer. Its options are the ones that cost the fewest tokens without a loss of agent success.",
+    "violation": "A file that the formatter would change.",
+    "tool_only": true
+  },
+  {
+    "id": "no-comments",
+    "outcome": "Code has no comments. Names, types and tests say it. A reason moves to a decision, a described behavior moves to a test, before the comment goes.",
+    "violation": "Any comment, documentation comment included. Only lines that a tool reads as instructions may stay.",
+    "tool_only": true
+  },
+  {
+    "id": "static-analysis",
+    "outcome": "The strictest static analysis and type checks that the stack offers run as errors. Suppressions are counted.",
+    "violation": "A type error, an ignored result, dead code, a new suppression.",
+    "tool_only": true
+  },
+  {
+    "id": "strict-layers",
+    "outcome": "Each layer of the chosen architecture has one written responsibility and may use only the layer next to it. Two exceptions, both named in the table: the wiring sees all, and the logger is seen by all. An automatic test proves it, with a third-party architecture-test library when the stack has a living one.",
+    "violation": "An import that skips a layer, goes back up, or reaches into a sibling module; any cycle; a source file that belongs to no layer.",
+    "tool_only": true
+  },
+  {
+    "id": "wrapped-dependencies",
+    "outcome": "Each third-party library, and each platform interface for network, storage and navigation, is used in one wrapper of ours and nowhere else. Its types do not leave the wrapper, so tests can replace it and an update or a change of library edits one place. Test libraries have their wrappers in the test support folder.",
+    "violation": "A third-party import or a direct network or storage call outside its wrapper; a public function of a wrapper that takes or returns a third-party type; a wrapper that only exports the library again.",
+    "tool_only": true
+  },
+  {
+    "id": "dependency-injection",
+    "outcome": "Any code gets the instance it needs from one dependency injection container, a library or framework of the stack, and a test replaces any instance in one line. Everything is wired in one place.",
+    "violation": "A service that is constructed outside the wiring; a global instance, the logger excepted; the container used inside a pure rule.",
+    "tool_only": true
+  },
+  {
+    "id": "short-logger",
+    "outcome": "One logger of ours, called by bare name from anywhere: d(...) for debug, w(...) for warning, e(...) for error. No class or object before the name. Where the lines go is decided in one place.",
+    "violation": "A print or console call; a logging library used directly; a call such as Logger.d(...).",
+    "tool_only": true
+  },
+  {
+    "id": "typed-router",
+    "outcome": "One router of ours does all navigation. It receives a page object, and that object has the parameters that its page requires, so a missing one does not compile or fails the type check. A navigation library, if any, stays inside.",
+    "violation": "A route written as text outside the router; a navigation library used directly; a page opened without its parameters.",
+    "tool_only": true
+  },
+  {
+    "id": "detachable-analytics",
+    "outcome": "All product events go through one analytics abstraction with typed events. It sends to a list of services that share one interface; attaching or detaching a service is one line in the wiring. A service that fails never breaks the app or the other services.",
+    "violation": "An analytics library used directly; an event written as free text; a screen that knows a service.",
+    "tool_only": true
+  },
+  {
+    "id": "detachable-monitoring",
+    "outcome": "All errors, crashes and performance signals go through one monitoring abstraction. It sends to a list of services that share one interface; attaching or detaching a service is one line in the wiring. A service that fails never breaks the app or the other services.",
+    "violation": "A monitoring library used directly; an error that is caught and reported nowhere.",
+    "tool_only": true
+  },
+  {
+    "id": "small-changes",
+    "outcome": "A usual change stays in few files, and an agent can read all that it needs for it in one go.",
+    "violation": "A file or a function over the limit; a rule written in two places."
+  },
+  {
+    "id": "object-mothers",
+    "outcome": "Test data comes from Object Mothers. A test states only the values that it asserts on.",
+    "violation": "A test that builds a domain object by hand."
+  },
+  {
+    "id": "one-subject",
+    "outcome": "One subject factory in each test file builds the code under test with its fakes.",
+    "violation": "A test that calls the constructor of the code under test outside the factory."
+  },
+  {
+    "id": "no-sleeps",
+    "outcome": "No test waits on real time, ever. Async code runs on simulated time that the test moves.",
+    "violation": "A fixed wait in a test of any level.",
+    "tool_only": true
+  },
+  {
+    "id": "property-tests",
+    "outcome": "Pure rules have property-based tests, each with one concrete example as anchor. Generators live in the mothers.",
+    "violation": "A pure rule file with no property test."
+  },
+  {
+    "id": "tests-catch-regressions",
+    "outcome": "Tests fail when behavior breaks. Changed code is checked by breaking it on purpose. Accepted tests do not change to make code pass.",
+    "violation": "Changed code that can be broken with all tests green; a skipped or focused test."
+  },
+  {
+    "id": "fast-unit-tests",
+    "outcome": "Unit tests give an answer in seconds. The runner is the fastest living one of the stack: warm workers, incremental compile, all cores, failed tests first, only the affected tests on request.",
+    "violation": "A unit suite over its time budget; a unit test that starts a server, a device or a browser; a test that depends on the order."
+  },
+  {
+    "id": "ui-robots",
+    "outcome": "End-to-end scenarios speak the language of the user through robots. Only robots know the screen.",
+    "violation": "A selector or a raw driver call in a scenario."
+  },
+  {
+    "id": "two-e2e-modes",
+    "outcome": "The same end-to-end scenarios run against a mocked backend and against a real one, chosen by one switch.",
+    "violation": "A scenario that knows its backend; a mocked run that reaches a server."
+  },
+  {
+    "id": "light-e2e",
+    "outcome": "End-to-end tests run with no window: a headless browser, a headless emulator or a plain process. Several runs work at the same time, each with its own port, data and session.",
+    "violation": "A run that opens a window by default; a fixed port or shared data; two runs at once that disturb each other."
+  },
+  {
+    "id": "efficient-wire",
+    "outcome": "Client and backend exchange the fewest bytes and round trips, over a typed contract. The format is chosen by measuring the real payloads of this product.",
+    "violation": "A breaking contract change; a payload over its budget."
+  },
+  {
+    "id": "true-instructions",
+    "outcome": "The instruction files of agents hold only commands, prohibitions and surprises, and all of it is true.",
+    "violation": "A named command or path that does not exist; a rule that a tool already checks."
+  }
+]

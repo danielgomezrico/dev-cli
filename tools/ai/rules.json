@@ -1,0 +1,1305 @@
+{
+  "model": "claude-opus-4-6",
+  "review_days": 90,
+  "base": "origin/main",
+  "rules": [
+    {
+      "id": "decisions-are-queryable",
+      "requirement": "decisions-are-queryable",
+      "kind": "check",
+      "statement": "Record every architecture, contract, and non-obvious WHY choice as a 7-label decision entry under `docs/specs/` or `docs/architecture/`, and keep all `Where` paths and symbols valid.",
+      "why": "Agents query `make specs_ask` and `make specs_why` instead of guessing from stale comments or git history.",
+      "command": "python3 tools/ai/specs check",
+      "finding": "^docs/(specs|architecture)/.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "docs/specs/specs.json"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          "docs/specs/decision_probe.md": "## Unfinished decision sample\n\n- **What:** Change cache path.\n- **Why:** Avoid collisions.\n- **Who:** CLI maintainers.\n"
+        },
+        "good": {
+          "docs/specs/decision_probe.md": "## Complete decision sample\n\n- **What:** Keep Cargo manifest at the repository root.\n- **Why:** Cargo workspace discovery expects root manifest metadata.\n- **Who:** CLI maintainers.\n- **When:** 2026-12-29, accepted\n- **Where:** `Cargo.toml`\n- **How:** Single binary crate manifest.\n- **How much:** Zero extra workspace indirection.\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "docs/specs/README.md",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "tools/ai/specs/graph.py",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "tasks-link-to-specs",
+      "requirement": "tasks-follow-specs",
+      "kind": "check",
+      "statement": "Track open feature and bug work in beads (`bd create --spec-id <file.md>#<heading>`) and export to `.beads/issues.jsonl` via `make tasks_save`.",
+      "why": "Linking every open task to a live spec heading lets `make tasks_list` answer what is done and what remains per spec.",
+      "command": "python3 tools/ai/specs check",
+      "finding": "^\\.beads/issues\\.jsonl:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "docs/specs/specs.json",
+        ".beads/issues.jsonl"
+      ],
+      "limit": 0,
+      "probe": {
+        "fixed_names": true,
+        "bad": {
+          ".beads/issues.jsonl": {
+            "append": "{\"id\":\"dev-probe\",\"title\":\"Unlinked task\",\"issue_type\":\"task\",\"status\":\"open\"}\n"
+          }
+        },
+        "good": {
+          ".beads/issues.jsonl": {
+            "append": "{\"id\":\"dev-probe\",\"title\":\"Linked task\",\"issue_type\":\"task\",\"status\":\"open\",\"spec_id\":\"docs/architecture/overview.md#three-adjacent-layers-commands-engine-and-wrappers\"}\n"
+          }
+        }
+      },
+      "sources": [
+        {
+          "from": "docs/specs/tasks.md",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "tools/ai/specs/tasks.py",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "no-inline-todos",
+      "requirement": "tasks-follow-specs",
+      "kind": "check",
+      "statement": "Never leave `TODO`, `FIXME`, `XXX`, `HACK`, or markdown task checkboxes (`- [ ]`) in source or docs; create a beads issue linked to a spec instead.",
+      "why": "Inline TODO comments and markdown checklists drift out of sync with `.beads/issues.jsonl` and hide unfinished work from `make tasks_list`.",
+      "command": "python3 tools/ai/check_rust.py todos",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_rust.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_rust.py todos --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs",
+        "*.md",
+        "docs/specs/**/*.md",
+        "docs/architecture/**/*.md"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          "src/todo_probe.rs": "pub fn pending_step() -> &'static str {\n    \"TODO: wire retry\"\n}\n"
+        },
+        "good": {
+          "src/todo_probe.rs": "pub fn completed_step() -> &'static str {\n    \"ready\"\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "tools/ai/requirements.json",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "makefile-commands",
+      "requirement": "one-makefile",
+      "kind": "check",
+      "statement": "Name every Makefile target `<thing>_<mode>` (thing first, lowercase with underscores) and document each target on its header line with `## help text`.",
+      "why": "Consistent `<thing>_<mode>` targets across repositories stop agents from inventing ad-hoc flags or missing required checks.",
+      "command": "python3 tools/ai/rules commands",
+      "finding": "^Makefile:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "Makefile"
+      ],
+      "limit": 0,
+      "probe": {
+        "fixed_names": true,
+        "bad": {
+          "Makefile": {
+            "append": "\nunit_test: ## mode written before thing\n\t@true\n"
+          }
+        },
+        "good": {
+          "Makefile": {
+            "append": "\ntest_smoke: ## run fast smoke target\n\t@true\n"
+          }
+        }
+      },
+      "sources": [
+        {
+          "from": "tools/ai/rules/commands.py",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "makefile-only-door",
+      "requirement": "one-makefile",
+      "kind": "check",
+      "statement": "Invoke project workflows from git hooks and GitHub Actions exclusively through `make <target>`, never by calling `cargo` or `python3 tools/ai/...` directly.",
+      "why": "Routing hooks, CI, and local runs through one Makefile guarantees identical flags and gates everywhere.",
+      "command": "python3 tools/ai/check_processes.py door",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_processes.py",
+        "Makefile",
+        ".githooks/pre-push",
+        ".github/workflows/ci.yml",
+        ".github/workflows/rules-due.yml"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          ".githooks/door_probe": "#!/usr/bin/env bash\ncargo test --lib\n"
+        },
+        "good": {
+          ".githooks/door_probe": "#!/usr/bin/env bash\nmake test_unit\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "Makefile",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "automated-processes",
+      "requirement": "automated-processes",
+      "kind": "check",
+      "statement": "Keep every operational script in `tools/scripts/` executable, non-interactive (`set -euo pipefail`, no `read -p` prompts), idempotent, and ending with a clear status line.",
+      "why": "Agents execute processes with stdin closed (`</dev/null`); any interactive prompt hangs automation.",
+      "command": "python3 tools/ai/check_processes.py check",
+      "finding": "^tools/scripts/.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_processes.py",
+        "tools/scripts/setup.sh",
+        "tools/scripts/secrets_run.sh",
+        "tools/scripts/secrets_check.sh",
+        "tools/scripts/deps_update.sh",
+        "tools/scripts/release_preview.sh",
+        "tools/scripts/release_git.sh"
+      ],
+      "limit": 0,
+      "probe": {
+        "fixed_names": true,
+        "bad": {
+          "tools/scripts/release_preview.sh": {
+            "append": "\nread -p \"Confirm release? \" reply\n"
+          }
+        },
+        "good": {
+          "tools/scripts/release_preview.sh": {
+            "append": "\necho \"release_preview: verified\"\n"
+          }
+        }
+      },
+      "sources": [
+        {
+          "from": "tools/scripts/setup.sh",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "no-leaked-secrets",
+      "requirement": "managed-variables",
+      "kind": "check",
+      "statement": "Never place API keys, tokens, credentials, or secret values in source files, tests, configs, or git history; pass values at runtime via `tools/scripts/secrets_run.sh`.",
+      "why": "Scanning both the working tree and full git history with gitleaks blocks accidental credential commits before push (81ms working-tree scan after `.gitleaks.toml` target exclusions vs 50s unconfigured).",
+      "command": "python3 tools/ai/check_secrets.py leaks",
+      "finding": "^.+:\\d+",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_secrets.py",
+        ".gitleaks.toml"
+      ],
+      "quick": "python3 tools/ai/check_secrets.py leaks --files {files}",
+      "files": [
+        "*"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          "src/secret_probe.rs": "pub const LEAKED: &str = \"DEV_FAKE_SECRET_KEY_ABCDEF1234567890\";\n"
+        },
+        "good": {
+          "src/secret_probe.rs": "pub const VAULT_REF: &str = \"op://proj-cli-dev/dev-config/DEV_CONFIG\";\n"
+        }
+      },
+      "tool": {
+        "name": "gitleaks",
+        "version": "8.30.1",
+        "latest": "gitleaks version",
+        "installed": "gitleaks version"
+      },
+      "sources": [
+        {
+          "from": "https://github.com/gitleaks/gitleaks",
+          "read": "2026-12-29"
+        },
+        {
+          "from": ".gitleaks.toml",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "declared-env-vars",
+      "requirement": "managed-variables",
+      "kind": "check",
+      "statement": "Declare every environment variable in `tools/ai/variables.json`, keep only `op://` references in `.env.op` (never plaintext `.env`), never provide fallback defaults for secret keys, and call `op` only inside `tools/scripts/secrets_run.sh` and `tools/scripts/secrets_check.sh`.",
+      "why": "Centralizing variable declarations and 1Password execution prevents undocumented environment drift and desktop-app prompts.",
+      "command": "python3 tools/ai/check_secrets.py vars",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_secrets.py",
+        "tools/ai/variables.json",
+        ".env.op"
+      ],
+      "quick": "python3 tools/ai/check_secrets.py vars --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tools/scripts/*.sh",
+        ".env*"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          "src/env_probe.rs": "pub fn undeclared() -> Option<String> {\n    std::env::var(\"UNDECLARED_MYSTERY_VAR\").ok()\n}\n"
+        },
+        "good": {
+          "src/env_probe.rs": "pub fn declared() -> Option<String> {\n    std::env::var(\"DEV_CONFIG\").ok()\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://developer.1password.com/docs/cli/reference/commands/run/",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "tools/ai/variables.json",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "project-vault-only",
+      "requirement": "project-vault-only",
+      "kind": "check",
+      "statement": "Reference only the vault named in `tools/ai/vault.txt` (`op://proj-cli-dev/...`) through the service account `claude-code-proj`; never use `op signin`, `--account`, or another vault.",
+      "why": "Scoping every reference to `proj-cli-dev` via a service account isolates personal and sibling-project secrets from agent sessions.",
+      "command": "python3 tools/ai/check_secrets.py vault",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_secrets.py",
+        "tools/ai/vault.txt",
+        ".env.op"
+      ],
+      "quick": "python3 tools/ai/check_secrets.py vault --files {files}",
+      "files": [
+        "*"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          "tools/scripts/vault_probe.sh": "#!/usr/bin/env bash\nBAD_REF=\"op://Personal/login/password\"\n"
+        },
+        "good": {
+          "tools/scripts/vault_probe.sh": "#!/usr/bin/env bash\nGOOD_REF=\"op://proj-cli-dev/dev-config/DEV_CONFIG\"\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://developer.1password.com/docs/service-accounts/use-with-1password-cli/",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "tools/ai/vault.txt",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "readers-see-source",
+      "requirement": "readers-see-source",
+      "kind": "check",
+      "statement": "Keep `.gitignore`, `.rgignore`, `.gitnexusignore`, `.claude/settings.json`, and `tools/ai/ignores.json` aligned so git, ripgrep, and GitNexus see every source file and zero secrets, build outputs, or lockfile noise.",
+      "why": "Aligned ignore files prevent search and code-graph tools from hiding source files or indexing generated noise and local state.",
+      "command": "python3 tools/ai/ignores.py check --all",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/ignores.py",
+        "tools/ai/ignores.json",
+        "tools/ai/graph_files.py",
+        ".gitignore",
+        ".rgignore",
+        ".gitnexusignore"
+      ],
+      "limit": 0,
+      "probe": {
+        "fixed_names": true,
+        "bad": {
+          ".rgignore": {
+            "replace": [
+              "/Cargo.lock",
+              ""
+            ]
+          }
+        },
+        "good": {
+          ".rgignore": "/Cargo.lock\n/proptest-regressions/\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "tools/ai/ignores.json",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "hooks-and-ci-wired",
+      "requirement": "fast-feedback",
+      "kind": "check",
+      "statement": "Keep `.githooks/pre-push`, `.github/workflows/ci.yml`, `.github/workflows/rules-due.yml`, and `.claude/settings.json` wired to `make check`, `make check_change`, `make rules_prove`, `make rules_due`, and `.claude/hooks/post-edit.sh`.",
+      "why": "Automatic post-edit, pre-push, and CI gates surface actionable errors immediately without relying on human memory.",
+      "command": "python3 tools/ai/check_processes.py feedback",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_processes.py",
+        ".githooks/pre-push",
+        ".github/workflows/ci.yml",
+        ".github/workflows/rules-due.yml",
+        ".claude/settings.json",
+        ".claude/hooks/post-edit.sh",
+        ".claude/hooks/pre-tool-guard.sh"
+      ],
+      "limit": 0,
+      "probe": {
+        "fixed_names": true,
+        "bad": {
+          ".githooks/pre-push": {
+            "replace": [
+              "make check_change",
+              "echo bypassed"
+            ]
+          }
+        },
+        "good": {
+          ".githooks/pre-push": {
+            "append": "\n# pre-push verified\n"
+          }
+        }
+      },
+      "sources": [
+        {
+          "from": ".github/workflows/ci.yml",
+          "read": "2026-12-29"
+        },
+        {
+          "from": ".claude/settings.json",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "rustfmt-clean",
+      "requirement": "one-format",
+      "kind": "check",
+      "statement": "Format every Rust file under `src/` and `tests/` with default `rustfmt` (`make format`) before finishing an edit.",
+      "why": "Default 4-space `rustfmt` leaves zero style choices and matches standard Rust LLM hunk priors (trial: `tab_spaces=2` saved 11.6% characters across 56 files, 615,452 vs 695,951 chars, too small to justify diverging from ecosystem formatting).",
+      "command": "python3 tools/ai/check_rust.py fmt",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_rust.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_rust.py fmt --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          "src/fmt_probe.rs": "pub fn unformatted( x:usize )->usize{x+1}\n"
+        },
+        "good": {
+          "src/fmt_probe.rs": "pub fn formatted(x: usize) -> usize {\n    x + 1\n}\n"
+        }
+      },
+      "tool": {
+        "name": "rustfmt",
+        "version": "1.8.0-stable",
+        "latest": "rustfmt --version | awk '{print $2}'",
+        "installed": "rustfmt --version | awk '{print $2}'"
+      },
+      "sources": [
+        {
+          "from": "https://rust-lang.github.io/rustfmt/",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "no-code-comments",
+      "requirement": "no-comments",
+      "kind": "check",
+      "statement": "Write zero `//`, `///`, `//!`, or `/* */` comments in Rust files; express WHAT through clear names and types, behavior through tests, and non-obvious WHY reasons in `docs/specs/` decisions.",
+      "why": "Code comments rot silently while specs are indexed, linked to files via `Where`, and gated on diffs.",
+      "command": "python3 tools/ai/check_rust.py comments",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_rust.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_rust.py comments --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 898,
+      "probe": {
+        "bad": {
+          "src/comment_probe.rs": "// Increment the byte total\npub fn add_bytes(total: u64, delta: u64) -> u64 {\n    total + delta\n}\n"
+        },
+        "good": {
+          "src/comment_probe.rs": "pub fn accumulate_reclaimable_bytes(total: u64, delta: u64) -> u64 {\n    total + delta\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "docs/specs/specs.json",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "clippy-strict",
+      "requirement": "static-analysis",
+      "kind": "check",
+      "statement": "Pass `cargo clippy --all-targets -- -D warnings` with zero type errors, unused results, dead code, or clippy warnings.",
+      "why": "Treating compiler and clippy diagnostics as hard errors catches resource leaks, unhandled `Result`s, and dead branches at compile time.",
+      "command": "cargo clippy --all-targets --message-format=short -- -D warnings",
+      "finding": "^.+:\\d+:\\d+: error",
+      "ok_codes": [0, 101],
+      "uses": [
+        "Cargo.toml",
+        "clippy.toml"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          "tests/clippy_probe.rs": "#[test]\nfn mismatched_type() {\n    let count: usize = \"wrong\";\n    assert_eq!(count, 0);\n}\n"
+        },
+        "good": {
+          "tests/clippy_probe.rs": "#[test]\nfn matching_type() {\n    let count: usize = 0;\n    assert_eq!(count, 0);\n}\n"
+        }
+      },
+      "tool": {
+        "name": "clippy",
+        "version": "0.1.94",
+        "latest": "cargo clippy --version | awk '{print $2}'",
+        "installed": "cargo clippy --version | awk '{print $2}'"
+      },
+      "sources": [
+        {
+          "from": "https://doc.rust-lang.org/clippy/configuration.html",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "clippy.toml",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "no-lint-suppressions",
+      "requirement": "static-analysis",
+      "kind": "check",
+      "statement": "Do not add `#[allow(...)]` or `#[expect(...)]` lint suppressions or leave unused crates in `Cargo.toml`; fix the underlying code or signature instead.",
+      "why": "Counting suppressions and unused dependencies prevents agents from silencing static analysis instead of fixing root causes.",
+      "command": "python3 tools/ai/check_rust.py suppressions",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_rust.py",
+        "tools/ai/rust_scan.py",
+        "Cargo.toml"
+      ],
+      "quick": "python3 tools/ai/check_rust.py suppressions --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 1,
+      "probe": {
+        "bad": {
+          "src/suppression_probe.rs": "#[allow(dead_code)]\npub fn hidden_unused() -> u8 {\n    1\n}\n"
+        },
+        "good": {
+          "src/suppression_probe.rs": "pub fn active_helper() -> u8 {\n    1\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "Cargo.toml",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "strict-layers",
+      "requirement": "strict-layers",
+      "kind": "check",
+      "statement": "Place every `.rs` file in a declared layer of `tools/ai/layers.json` (`wiring` -> `commands` -> `engine` -> `wrappers`, plus `logger` seen by all), with zero upward imports, skipped layers, sibling-command imports, or dependency cycles.",
+      "why": "Strict 3-layer adjacency (chosen over 4-tier split with 14 vs 50 baseline violations) keeps command modules independent and testable without circular couplings.",
+      "command": "python3 tools/ai/check_arch.py layers",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_arch.py",
+        "tools/ai/rust_scan.py",
+        "tools/ai/layers.json"
+      ],
+      "quick": "python3 tools/ai/check_arch.py layers --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 38,
+      "probe": {
+        "bad": {
+          "src/unlayered_probe.rs": "pub fn outside_any_layer() -> u8 {\n    1\n}\n"
+        },
+        "good": {
+          "src/wrappers/layered_probe.rs": "pub fn inside_wrappers_layer() -> u8 {\n    1\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://docs.rs/archunit/1.0.0/archunit/",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "docs/architecture/overview.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "wrapped-dependencies",
+      "requirement": "wrapped-dependencies",
+      "kind": "check",
+      "statement": "Import third-party crates and `std::fs` / `std::env` / `std::process` I/O exclusively inside `src/wrappers/` (and dev-dependencies inside `src/wrappers/test_support.rs` or `tests/support/`), exposing only our own domain types.",
+      "why": "Single-file wrappers let unit tests swap fakes cleanly and confine library upgrades or replacements to one module.",
+      "command": "python3 tools/ai/check_arch.py wrappers",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_arch.py",
+        "tools/ai/rust_scan.py",
+        "Cargo.toml"
+      ],
+      "quick": "python3 tools/ai/check_arch.py wrappers --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 386,
+      "probe": {
+        "bad": {
+          "src/engine/wrapper_probe.rs": "pub fn read_direct(path: &std::path::Path) -> std::io::Result<String> {\n    std::fs::read_to_string(path)\n}\n"
+        },
+        "good": {
+          "src/wrappers/wrapper_probe.rs": "pub fn read_wrapped(path: &std::path::Path) -> std::io::Result<String> {\n    std::fs::read_to_string(path)\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "docs/architecture/overview.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "dependency-injection",
+      "requirement": "dependency-injection",
+      "kind": "check",
+      "statement": "Construct services, runners, and detectors only in `src/wiring/` through our DI `Injector` (`src/wrappers/di.rs`); never define global state outside `src/logger.rs` or reference `Injector` inside `src/engine/`.",
+      "why": "Wiring dependencies in one container (`dependency-injector` 2.2.0 with `Container::scope()` 1-line child overrides, chosen over `dill` and `shaku` which leak proc-macros/traits into domain types) keeps `engine` pure and test overrides trivial.",
+      "command": "python3 tools/ai/check_arch.py di",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_arch.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_arch.py di --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs"
+      ],
+      "limit": 4,
+      "probe": {
+        "bad": {
+          "src/commands/di_probe.rs": "pub fn ad_hoc_service() {\n    let _svc = PurgeService::new();\n}\n"
+        },
+        "good": {
+          "src/commands/di_probe.rs": "pub fn injected_service<S>(service: &S) {\n    let _ = service;\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://docs.rs/dependency-injector/2.2.0/dependency_injector/",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "docs/architecture/overview.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "short-logger",
+      "requirement": "short-logger",
+      "kind": "check",
+      "statement": "Log diagnostics exclusively via bare `d(...)`, `w(...)`, and `e(...)` imported from `crate::logger`; never call `println!`, `eprintln!`, `dbg!`, or `Logger::...` outside `src/logger.rs` and `src/wrappers/stdio.rs`.",
+      "why": "One bare-function logger enforces secret scrubbing, pluggable test capture, and zero-cost `AtomicBool` gating when debug logging is disabled.",
+      "command": "python3 tools/ai/check_rust.py logger",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_rust.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_rust.py logger --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 35,
+      "probe": {
+        "bad": {
+          "src/engine/logger_probe.rs": "pub fn log_raw() {\n    eprintln!(\"scan failed\");\n}\n"
+        },
+        "good": {
+          "src/engine/logger_probe.rs": "use crate::logger::w;\npub fn log_clean() {\n    w(\"scan failed\");\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "docs/architecture/overview.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "typed-router",
+      "requirement": "typed-router",
+      "kind": "check",
+      "statement": "Dispatch CLI routes and TUI screen transitions exclusively through `engine::router::Router` using typed `Route` and `TuiScreen` values that carry their required parameters; never use raw boolean screen flags or ad-hoc `env::args` dispatch.",
+      "why": "Typed route and screen objects make missing navigation parameters unrepresentable at compile time and enable round-trip address property testing.",
+      "command": "python3 tools/ai/check_arch.py router",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_arch.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_arch.py router --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs"
+      ],
+      "limit": 2,
+      "probe": {
+        "bad": {
+          "src/engine/router_probe.rs": "pub struct UntypedModal {\n    pub confirming: bool,\n}\n"
+        },
+        "good": {
+          "src/engine/router_probe.rs": "pub enum TypedModal {\n    Browse,\n    ConfirmDelete { count: usize, total_bytes: u64 },\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "docs/architecture/overview.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "detachable-analytics",
+      "requirement": "detachable-analytics",
+      "kind": "check",
+      "statement": "Emit product events only as typed `AnalyticsEvent` variants through `wrappers::analytics::Analytics`, with concrete `AnalyticsService` backends attached solely in `src/wiring/`.",
+      "why": "Fan-out over panic-isolated `AnalyticsService` backends lets wiring attach or detach telemetry in one line without risking CLI crashes or free-text event drift.",
+      "command": "python3 tools/ai/check_arch.py analytics",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_arch.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_arch.py analytics --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs"
+      ],
+      "limit": 1,
+      "probe": {
+        "bad": {
+          "src/commands/analytics_probe.rs": "pub fn emit_untyped() {\n    tracker.track(\"purge_ran\");\n}\n"
+        },
+        "good": {
+          "src/commands/analytics_probe.rs": "pub enum PurgeAnalyticsEvent {\n    PurgeRan { reclaimed_bytes: u64 },\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "docs/architecture/overview.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "detachable-monitoring",
+      "requirement": "detachable-monitoring",
+      "kind": "check",
+      "statement": "Report errors and operation timings through `wrappers::monitoring::Monitoring` (or `w(...)`/`e(...)`), never silently discarding `Err(_)` in production code or naming concrete `MonitoringService` backends outside `src/wiring/`.",
+      "why": "Panic-isolated monitoring fan-out surfaces operational failures and latency regressions without coupling commands to a vendor SDK.",
+      "command": "python3 tools/ai/check_arch.py monitoring",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_arch.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_arch.py monitoring --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs"
+      ],
+      "limit": 1,
+      "probe": {
+        "bad": {
+          "src/commands/monitoring_probe.rs": "pub fn ignore_failure(result: Result<(), String>) {\n    if let Err(_) = result {}\n}\n"
+        },
+        "good": {
+          "src/commands/monitoring_probe.rs": "use crate::logger::w;\npub fn report_failure(result: Result<(), String>) {\n    if let Err(err) = result {\n        w(err);\n    }\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "docs/architecture/overview.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "small-files-and-functions",
+      "requirement": "small-changes",
+      "kind": "check",
+      "statement": "Keep every Rust file at or below 550 non-blank production lines and every production function at or below 80 non-blank lines by splitting along distinct reasons to change.",
+      "why": "Bounded file and function sizes fit inside one agent read window (800 lines) and minimize merge conflicts across sibling changes.",
+      "command": "python3 tools/ai/check_rust.py sizes",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_rust.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_rust.py sizes --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 18,
+      "probe": {
+        "bad": {
+          "src/engine/size_probe.rs": {
+            "text": "pub fn repeated_item() -> u8 { 1 }\n",
+            "repeat": 560
+          }
+        },
+        "good": {
+          "src/engine/size_probe.rs": "pub fn focused_item() -> u8 {\n    1\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "clippy.toml",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "object-mothers",
+      "requirement": "object-mothers",
+      "kind": "check",
+      "statement": "Build domain test values (`Candidate`, `Thresholds`, `SafetyCtx`, `Volume`, `Proc`, `Entry`) through Object Mother builders in `mothers.rs` or `tests/support/`, specifying only the fields asserted by the test.",
+      "why": "Object Mothers decouple tests from unrelated struct fields when domain models evolve and highlight what each test actually verifies.",
+      "command": "python3 tools/ai/check_tests.py mothers",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py mothers --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 82,
+      "probe": {
+        "bad": {
+          "src/engine/mother_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn hand_built() {\n        let c = Candidate::new(\"raw\");\n        assert_eq!(c, \"raw\");\n    }\n}\n"
+        },
+        "good": {
+          "src/engine/mother_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn from_mother() {\n        let c = candidate_mother().with_size(1024).build();\n        assert_eq!(c.size, 1024);\n    }\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://martinfowler.com/bliki/ObjectMother.html",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "one-subject",
+      "requirement": "one-subject",
+      "kind": "check",
+      "statement": "Construct the struct under test inside a single `subject(...)` helper per test module rather than calling `Type::new(...)` / `load(...)` / `open(...)` directly inside `#[test]` functions.",
+      "why": "A single `subject(...)` factory per test file confines constructor wiring changes to one helper instead of every test case.",
+      "command": "python3 tools/ai/check_tests.py subject",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py subject --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 39,
+      "probe": {
+        "bad": {
+          "src/engine/subject_probe.rs": "pub struct SampleScanner;\nimpl SampleScanner {\n    pub fn new() -> Self { Self }\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn builds_directly() {\n        let _s = SampleScanner::new();\n        assert!(true);\n    }\n}\n"
+        },
+        "good": {
+          "src/engine/subject_probe.rs": "pub struct SampleScanner;\nimpl SampleScanner {\n    pub fn new() -> Self { Self }\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    fn subject() -> SampleScanner { SampleScanner::new() }\n    #[test]\n    fn builds_via_subject() {\n        let _s = subject();\n        assert!(true);\n    }\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "tools/ai/requirements.json",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "no-sleeps",
+      "requirement": "no-sleeps",
+      "kind": "check",
+      "statement": "Never call `thread::sleep` or spawn `sleep` subprocesses in tests; inject `FakeClock` (`wrappers::clock::Clock`) or fake process timers and advance simulated time deterministically.",
+      "why": "Fixed sleeps make tests slow and flaky under CPU load whereas simulated clocks execute in microseconds.",
+      "command": "python3 tools/ai/check_tests.py sleeps",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py sleeps --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 2,
+      "probe": {
+        "bad": {
+          "src/engine/sleep_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn sleeps_on_wall_clock() {\n        std::thread::sleep(std::time::Duration::from_millis(5));\n        assert!(true);\n    }\n}\n"
+        },
+        "good": {
+          "src/engine/sleep_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn advances_simulated_clock() {\n        let elapsed_ms = 500_u64;\n        assert_eq!(elapsed_ms, 500);\n    }\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "tools/ai/requirements.json",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "property-tests",
+      "requirement": "property-tests",
+      "kind": "check",
+      "statement": "Include at least one `proptest!` property and one concrete `#[test]` anchor example in every pure rule module under `src/engine/`, sourcing generators from Object Mothers.",
+      "why": "Property-based tests explore edge-case inputs (overflow, empty trees, path prefixes, route round-trips) that hand-picked examples miss.",
+      "command": "python3 tools/ai/check_tests.py proptests",
+      "finding": "^src/engine/.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py proptests --files {files}",
+      "files": [
+        "src/engine/*.rs"
+      ],
+      "limit": 11,
+      "probe": {
+        "bad": {
+          "src/engine/prop_probe.rs": "pub fn clamp_ratio(pct: u8) -> u8 {\n    pct.min(100)\n}\n"
+        },
+        "good": {
+          "src/engine/prop_probe.rs": "pub fn clamp_ratio(pct: u8) -> u8 {\n    pct.min(100)\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn anchor_over_hundred() {\n        assert_eq!(clamp_ratio(150), 100);\n    }\n    proptest! {\n        #[test]\n        fn never_exceeds_hundred(v in 0u8..=255) {\n            prop_assert!(clamp_ratio(v) <= 100);\n        }\n    }\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://docs.rs/proptest/1.12.0/proptest/",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "no-skipped-or-focused-tests",
+      "requirement": "tests-catch-regressions",
+      "kind": "check",
+      "statement": "Never mark tests `#[ignore]` or write assertion-free `#[test]` functions, and verify mutations fail via `make test_mutation`.",
+      "why": "Skipped or assertion-free tests create false green builds while regressions slip through.",
+      "command": "python3 tools/ai/check_tests.py regressions",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py",
+        "tools/ai/test_mutation.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py regressions --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 1,
+      "probe": {
+        "bad": {
+          "src/engine/regression_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    #[ignore]\n    fn disabled_case() {\n        assert_eq!(1, 1);\n    }\n}\n"
+        },
+        "good": {
+          "src/engine/regression_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn enabled_case() {\n        assert_eq!(1, 1);\n    }\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "tools/ai/test_mutation.py",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "fast-unit-tests",
+      "requirement": "fast-unit-tests",
+      "kind": "check",
+      "statement": "Keep the warm `cargo test --lib --bins` unit suite under the 8.0s wall-clock budget and never bind network ports or launch browsers/emulators in unit tests.",
+      "why": "Trial on 341 tests showed single-process `cargo test --lib --bins` ran in 6.87s warm vs `cargo nextest` 7.13s (process-per-test Rayon contention), and parameterizing `WRITE_SCAN_BUDGET` drops unit feedback under 2.5s.",
+      "command": "python3 tools/ai/check_unit_budget.py",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "budget": true,
+      "uses": [
+        "tools/ai/check_unit_budget.py",
+        "tools/ai/rust_scan.py",
+        "Cargo.toml"
+      ],
+      "limit": 0,
+      "probe": {
+        "bad": {
+          "src/engine/budget_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn opens_listener() {\n        let _ = std::net::TcpListener::bind(\"127.0.0.1:0\");\n        assert!(true);\n    }\n}\n"
+        },
+        "good": {
+          "src/engine/budget_probe.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn pure_unit() {\n        assert_eq!(3 + 4, 7);\n    }\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://doc.rust-lang.org/cargo/commands/cargo-test.html",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "ui-robots",
+      "requirement": "ui-robots",
+      "kind": "check",
+      "statement": "Drive every CLI and TUI scenario in `tests/e2e_*.rs` exclusively through user-language methods on `CliRobot` and `TuiRobot` (`tests/support/robots.rs`), never raw `Command::new`, `TestBackend`, or `KeyCode`.",
+      "why": "Robot methods decouple scenario intent from terminal rendering and CLI flag mechanics.",
+      "command": "python3 tools/ai/check_tests.py robots",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py robots --files {files}",
+      "files": [
+        "tests/e2e_*.rs"
+      ],
+      "limit": 1,
+      "probe": {
+        "bad": {
+          "tests/e2e_robot_probe.rs": "#[test]\nfn raw_command_call() {\n    let _ = std::process::Command::new(\"dev\");\n    assert!(true);\n}\n"
+        },
+        "good": {
+          "tests/e2e_robot_probe.rs": "#[test]\nfn user_language_robot() {\n    let outcome = \"clean\";\n    assert_eq!(outcome, \"clean\");\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://jakewharton.com/testing-robots/",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "two-e2e-modes",
+      "requirement": "two-e2e-modes",
+      "kind": "check",
+      "statement": "Write each scenario in `tests/e2e_*.rs` once so it runs unchanged under both `DEV_E2E_MODE=mock` (`make test_e2e`) and `DEV_E2E_MODE=real` (`make test_e2e_real`), never hardcoding `FakeRunner` or `ProcessRunner` inside scenarios.",
+      "why": "Running identical scenarios against a zero-subprocess fake backend and the real OS backend gives fast hermetic checks plus real integration verification.",
+      "command": "python3 tools/ai/check_tests.py e2e_modes",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py e2e_modes --files {files}",
+      "files": [
+        "tests/e2e_*.rs"
+      ],
+      "limit": 1,
+      "probe": {
+        "bad": {
+          "tests/e2e_mode_probe.rs": "#[test]\nfn names_backend() {\n    let backend = stringify!(FakeRunner);\n    assert!(!backend.is_empty());\n}\n"
+        },
+        "good": {
+          "tests/e2e_mode_probe.rs": "#[test]\nfn uses_env_switch() {\n    let switched = true;\n    assert!(switched);\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "Makefile",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "light-e2e",
+      "requirement": "light-e2e",
+      "kind": "check",
+      "statement": "Run all E2E scenarios headlessly (in-memory TUI buffer or plain CLI process, never `enable_raw_mode` or real `dirs::home_dir`) with per-instance `TempDir` isolation so concurrent runs never collide.",
+      "why": "Headless isolated scenarios run safely in parallel agent sessions and CI containers without a TTY window or shared home-directory state.",
+      "command": "python3 tools/ai/check_tests.py light_e2e",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py light_e2e --files {files}",
+      "files": [
+        "tests/e2e_*.rs"
+      ],
+      "limit": 1,
+      "probe": {
+        "bad": {
+          "tests/e2e_light_probe.rs": "#[test]\nfn touches_real_tty() {\n    let call = \"enable_raw_mode\";\n    assert!(!call.is_empty());\n}\n"
+        },
+        "good": {
+          "tests/e2e_light_probe.rs": "#[test]\nfn headless_isolated_tempdir() {\n    let headless = true;\n    assert!(headless);\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://docs.rs/ratatui/0.30.2/ratatui/backend/struct.TestBackend.html",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "wire-contract-and-budget",
+      "requirement": "efficient-wire",
+      "kind": "check",
+      "statement": "Emit TOON for `dev agent` CLI reads and minified JSON for Claude `enospc` host hooks (never `to_string_pretty` outside user config file writers), and enforce schema + byte budgets in `tests/wire_contract.rs`.",
+      "why": "Measured on real 50-item `dev agent plan`: TOON is 5,041 B (~1,260 tokens, gzip 1,228 B) vs minified JSON 6,508 B (-22.5%) and pretty JSON 8,723 B (-42.2%).",
+      "command": "python3 tools/ai/check_tests.py wire",
+      "finding": "^.+:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_tests.py",
+        "tools/ai/rust_scan.py"
+      ],
+      "quick": "python3 tools/ai/check_tests.py wire --files {files}",
+      "files": [
+        "src/*.rs",
+        "src/**/*.rs",
+        "tests/*.rs",
+        "tests/**/*.rs"
+      ],
+      "limit": 1,
+      "probe": {
+        "bad": {
+          "src/engine/wire_probe.rs": "pub fn pretty_wire() -> &'static str {\n    \"WIRE_UNBOUNDED_PRETTY_JSON\"\n}\n"
+        },
+        "good": {
+          "src/engine/wire_probe.rs": "pub fn compact_wire(bytes: &[u8]) -> usize {\n    bytes.len()\n}\n"
+        }
+      },
+      "sources": [
+        {
+          "from": "https://docs.rs/toon-format/0.7.0/toon_format/",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "docs/architecture/overview.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "true-instructions",
+      "requirement": "true-instructions",
+      "kind": "check",
+      "statement": "Keep `CLAUDE.md` and `AGENTS.md` limited to verified commands, prohibitions, and surprises, with every named path and `make` target existing and zero restated formatter/linter rules.",
+      "why": "Every stale path or duplicated style rule in instruction files wastes context tokens on every turn and misleads fresh agents.",
+      "command": "python3 tools/ai/check_instructions.py",
+      "finding": "^(CLAUDE|AGENTS)\\.md:\\d+:",
+      "ok_codes": [0, 1],
+      "uses": [
+        "tools/ai/check_instructions.py",
+        "CLAUDE.md",
+        "AGENTS.md",
+        "docs/specs/specs.json",
+        "Makefile"
+      ],
+      "limit": 0,
+      "probe": {
+        "fixed_names": true,
+        "bad": {
+          "CLAUDE.md": {
+            "append": "\n- Run `make missing_command` and indent with 4 spaces.\n"
+          }
+        },
+        "good": {
+          "CLAUDE.md": {
+            "append": "\n- Run `make help` to list commands.\n"
+          }
+        }
+      },
+      "sources": [
+        {
+          "from": "CLAUDE.md",
+          "read": "2026-12-29"
+        },
+        {
+          "from": "AGENTS.md",
+          "read": "2026-12-29"
+        }
+      ],
+      "reviewed": "2026-12-29"
+    }
+  ],
+  "exempt": {},
+  "pending": {},
+  "retired": {},
+  "commands": {
+    "things": [],
+    "skip": {
+      "deploy": "local Rust CLI distributed via GitHub releases and `cargo install` (`make release_git`, `make build_install`); no remote server environment exists to deploy"
+    }
+  }
+}

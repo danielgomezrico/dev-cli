@@ -1,5 +1,10 @@
 [Install](#get-it) · [Full reference](docs/REFERENCE.md) · Rust · macOS & Linux
 
+## Status
+
+- **Stage:** Prod
+- **Deployed:** https://github.com/danielgomezrico/mdev-cli (GitHub / cargo install)
+
 ```text
 #====================================#
 | DEV COMICS * #01 * FREE * RUST CLI |
@@ -430,7 +435,7 @@
 ## Get it
 
 ```sh
-cargo install --git https://github.com/danielgomezrico/dev-cli
+cargo install --git https://github.com/danielgomezrico/mdev-cli
 dev purge -n  # look first, zero bytes deleted
 ```
 

@@ -1,0 +1,46 @@
+{
+  "sources": [
+    "docs/specs",
+    "docs/architecture",
+    "docs/ai"
+  ],
+  "features": "docs/specs/features",
+  "gated": [
+    "src/"
+  ],
+  "decision_required": [
+    "tools/ai/rules/*",
+    "tools/ai/layers.json",
+    "tools/ai/ignores.json",
+    "tools/ai/variables.json",
+    "tools/ai/vault.txt",
+    "Cargo.toml",
+    "clippy.toml",
+    ".gitleaks.toml",
+    "Makefile"
+  ],
+  "base": "origin/main",
+  "variants": {},
+  "suites": [
+    "e2e_cli",
+    "e2e_tui",
+    "wire_contract",
+    "architecture"
+  ],
+  "questions": {
+    "why does worktree inspection use no-optional-locks": "docs/specs/activity.md#inspect-worktrees-with-no-optional-locks-after-reading-mtimes",
+    "why do directory deletions rename into sibling dev-trash": "docs/specs/purge.md#rename-directories-into-sibling-trash-before-unlinking",
+    "why do idle LSP and MCP daemons not block project artifact cleanup": "docs/specs/activity.md#exclude-long-lived-lsp-and-mcp-daemons-from-build-tool-blocking",
+    "why does disk percentage warning stop above a cap on multi-terabyte drives": "docs/specs/config.md#cap-percentage-disk-warnings-on-large-volumes",
+    "why does agent output use TOON while Claude enospc hooks emit JSON": "docs/architecture/overview.md#emit-toon-for-agent-cli-reads-and-minified-json-for-host-hooks",
+    "why are layers commands engine and wrappers instead of four tiers": "docs/architecture/overview.md#three-adjacent-layers-commands-engine-and-wrappers"
+  },
+  "rules": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "runners": {
+    "\\bmake ([a-z][\\w-]*)": "python3 -c \"import re,pathlib;print('\\n'.join(m[1] for l in pathlib.Path('Makefile').read_text().splitlines() if (m:=re.match(r'^([a-z][a-z0-9_]*):',l))))\""
+  },
+  "tasks": ".beads/issues.jsonl"
+}

@@ -1,0 +1,29 @@
+[
+  {
+    "name": "wiring",
+    "files": ["src/main.rs", "src/lib.rs", "src/wiring/*", "tests/*"],
+    "may_use": ["*"]
+  },
+  {
+    "name": "logger",
+    "files": ["src/logger.rs"],
+    "may_use": [],
+    "seen_by_all": true
+  },
+  {
+    "name": "commands",
+    "files": ["src/commands/*"],
+    "may_use": ["engine"],
+    "module": "^src/commands/([^/.]+)"
+  },
+  {
+    "name": "engine",
+    "files": ["src/engine/*"],
+    "may_use": ["wrappers"]
+  },
+  {
+    "name": "wrappers",
+    "files": ["src/wrappers/*"],
+    "may_use": []
+  }
+]

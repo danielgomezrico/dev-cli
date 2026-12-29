@@ -1,0 +1,77 @@
+{
+  "vault_file": "tools/ai/vault.txt",
+  "door_script": "tools/scripts/secrets_run.sh",
+  "check_script": "tools/scripts/secrets_check.sh",
+  "sets": {
+    "default": ".env.op"
+  },
+  "managed": {
+    "DEV_DISK_WARN_FREE": {
+      "purpose": "Free-space threshold below which a volume enters warn state",
+      "ref": "op://proj-cli-dev/dev-config/disk_warn_free"
+    },
+    "DEV_DISK_WARN_PCT": {
+      "purpose": "Free-percentage threshold below which a volume enters warn state under warn_cap",
+      "ref": "op://proj-cli-dev/dev-config/disk_warn_pct"
+    },
+    "DEV_DISK_WARN_CAP": {
+      "purpose": "Free-space ceiling above which warn_pct no longer triggers",
+      "ref": "op://proj-cli-dev/dev-config/disk_warn_cap"
+    },
+    "DEV_DISK_CRITICAL_FREE": {
+      "purpose": "Free-space threshold below which a volume enters critical state",
+      "ref": "op://proj-cli-dev/dev-config/disk_critical_free"
+    },
+    "DEV_DISK_CRITICAL_PCT": {
+      "purpose": "Free-percentage threshold below which a volume enters critical state under critical_cap",
+      "ref": "op://proj-cli-dev/dev-config/disk_critical_pct"
+    },
+    "DEV_DISK_CRITICAL_CAP": {
+      "purpose": "Free-space ceiling above which critical_pct no longer triggers",
+      "ref": "op://proj-cli-dev/dev-config/disk_critical_cap"
+    },
+    "DEV_WORKTREE_ACTIVE_HOURS": {
+      "purpose": "Hours within which recent gitdir activity blocks agent worktree cleanup",
+      "ref": "op://proj-cli-dev/dev-config/worktree_active_hours"
+    },
+    "DEV_PLAN_TTL_MIN": {
+      "purpose": "Minutes a saved dev agent plan remains valid for clean by ID",
+      "ref": "op://proj-cli-dev/dev-config/plan_ttl_min"
+    },
+    "DEV_PLAN_LIMIT": {
+      "purpose": "Default row limit displayed by dev agent plan",
+      "ref": "op://proj-cli-dev/dev-config/plan_limit"
+    }
+  },
+  "host_environment": {
+    "PATH": "Executable lookup path used by install hook path detection",
+    "HOME": "User home directory in isolated CLI e2e sandboxes",
+    "TMPDIR": "System temporary root in isolated CLI e2e sandboxes",
+    "NO_COLOR": "Disables ANSI color sequences in deterministic CLI tests",
+    "XDG_CONFIG_HOME": "XDG base directory for user config.toml",
+    "XDG_CACHE_HOME": "XDG base directory for purge.log, trash.journal, clean.lock, and plan.json",
+    "ANDROID_HOME": "Android SDK root location probed during SDK scan",
+    "ANDROID_SDK_ROOT": "Fallback Android SDK root location probed during SDK scan",
+    "ANDROID_AVD_HOME": "Primary Android Virtual Device directory probed during emulator scan",
+    "ANDROID_EMULATOR_HOME": "Fallback Android emulator home probed during emulator scan",
+    "ANDROID_USER_HOME": "Fallback Android user home probed during emulator scan",
+    "GRADLE_USER_HOME": "Custom Gradle user directory probed for caches and daemons",
+    "RUSTUP_HOME": "Custom rustup home probed for downloads, tmp, and toolchains",
+    "SHOREBIRD_HOME": "Custom Shorebird directory probed for caches and logs",
+    "FLUTTER_ROOT": "Standalone Flutter SDK root probed for bin/cache",
+    "FVM_CACHE_PATH": "Custom Flutter Version Management cache directory",
+    "UV_PYTHON_INSTALL_DIR": "Custom uv managed Python installation directory",
+    "UV_TOOL_DIR": "Custom uv tool environment directory",
+    "PLAYWRIGHT_BROWSERS_PATH": "Custom Playwright browser binary cache path",
+    "PUPPETEER_CACHE_DIR": "Custom Puppeteer browser binary cache path",
+    "HF_HOME": "Custom Hugging Face home directory",
+    "HF_HUB_CACHE": "Custom Hugging Face Hub model cache directory",
+    "U2NET_HOME": "Custom rembg model cache directory",
+    "DEV_E2E_MODE": "Selects mock or real subprocess backend in end-to-end test scenarios",
+    "DEV_LOG_DEBUG": "Enables debug logger output when set to 1"
+  },
+  "compile_time": {
+    "CARGO_PKG_VERSION": "Crate version embedded at compile time by Cargo",
+    "CARGO_BIN_EXE_dev": "Compiled binary path injected by Cargo into integration tests"
+  }
+}

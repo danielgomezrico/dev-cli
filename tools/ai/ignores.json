@@ -1,0 +1,45 @@
+{
+  "never_commit": [
+    ".env",
+    ".env.local",
+    ".env.production",
+    "secrets.json",
+    "secrets.toml",
+    "secrets.yaml",
+    "private.key",
+    "cert.pem",
+    "service-account.json",
+    "credentials.json",
+    "target/debug/dev",
+    ".gitnexus/meta.json",
+    ".spec-index/specs.sqlite",
+    ".claude/settings.local.json",
+    ".hallmark/salt"
+  ],
+  "shared": [
+    ".env.op",
+    ".claude/settings.json",
+    ".claude/hooks/post-edit.sh",
+    ".claude/hooks/pre-tool-guard.sh",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".beads/issues.jsonl"
+  ],
+  "noise": [
+    "Cargo.lock",
+    "proptest-regressions/*"
+  ],
+  "readers": {
+    "ripgrep": {
+      "lists": "rg --files --hidden -g '!.git'"
+    },
+    "gitnexus": {
+      "lists": "python3 tools/ai/graph_files.py",
+      "when": "python3 tools/ai/graph_files.py --current",
+      "may_miss": {
+        ".*": "GitNexus skips dot-prefixed repository config and hook files by built-in dotfile filter",
+        "LICENSE": "GitNexus skips extensionless license text files"
+      }
+    }
+  }
+}

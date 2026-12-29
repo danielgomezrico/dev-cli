@@ -1,10 +1,46 @@
-target/
-.agents/
-.worktree/
+/target/
+/.agents/
+/.worktree/
+/.worktrees/
+/.gitnexus/
+/.spec-index/
+/__pycache__/
+*.pyc
+/.serena/
+/.tokensave/
+/.hallmark/
 
-# Beads / Dolt files (added by bd init)
-.dolt/
+# Shared Claude settings and hooks are tracked; local state is ignored
+!/.claude/
+/.claude/*
+!/.claude/settings.json
+!/.claude/hooks/
+!/.claude/hooks/*
+
+# Beads / Dolt local state (issues.jsonl, config.yaml, metadata.json, README.md are tracked)
+/.dolt/
 *.db
 .beads-credential-key
-.beads/proxieddb/
+/.beads/proxieddb/
 *.gate.lock*
+
+# Secrets: only .env.op (1Password op://proj-cli-dev/... references) is tracked
+.env
+.env.*
+!.env.op
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.tfvars
+*.tfplan
+*.tfstate
+*.tfstate.*
+*credentials*.json
+*service-account*.json
+secrets.json
+secrets.toml
+secrets.yaml
+secrets.yml
