@@ -14,10 +14,7 @@ use crate::runner::Runner;
 /// Build tools and the artifact dirs they write. An artifact name not
 /// listed anywhere is guarded by every tool (unknown = careful).
 const WRITERS: &[(&[&str], &[&str])] = &[
-    (
-        &["cargo", "rustc", "cargo-clippy", "rust-analyzer"],
-        &["target"],
-    ),
+    (&["cargo", "rustc", "cargo-clippy"], &["target"]),
     (
         &["java", "gradle", "gradlew", "kotlin", "kotlin-daemon"],
         &[
@@ -101,6 +98,7 @@ pub struct Proc {
     pub pid: i32,
     pub ppid: i32,
     pub comm: String,
+    pub args: String,
     pub cwd: Option<PathBuf>,
     pub files: Vec<PathBuf>,
 }
@@ -166,13 +164,21 @@ impl Activity {
             Err(e) => (Vec::new(), Some(e)),
         };
         let ps = tool_path(&["/bin/ps", "/usr/bin/ps"], "ps");
-        let parents = parse_ps(
-            &runner
-                .run_timeout(ps, &["-axo", "pid=,ppid="], None, Duration::from_secs(5))
-                .stdout,
-        );
+        let ps_out = runner
+            .run_timeout(
+                ps,
+                &["-axo", "pid=,ppid=,args="],
+                None,
+                Duration::from_secs(5),
+            )
+            .stdout;
+        let parents = parse_ps(&ps_out);
+        let cmdlines = parse_ps_args(&ps_out);
         for p in &mut procs {
             p.ppid = parents.get(&p.pid).copied().unwrap_or(0);
+            if let Some(a) = cmdlines.get(&p.pid) {
+                p.args = a.clone();
+            }
         }
         let now = SystemTime::now();
         let caller_cwds = ancestor_cwds(&procs, &parents, self_pid);
@@ -232,7 +238,8 @@ impl Activity {
             .and_then(|rel| rel.components().next())
             .map(|c| c.as_os_str().to_string_lossy().into_owned());
         if let Some(p) = self.procs.iter().find(|p| {
-            writes(&p.comm, dir_name.as_deref())
+            !is_non_build_daemon(&p.comm, &p.args)
+                && writes(&p.comm, dir_name.as_deref())
                 && p.cwd.as_deref().is_some_and(|c| c.starts_with(project))
         }) {
             return Some(format!("build running: {} pid {}", p.comm, p.pid));
@@ -258,6 +265,9 @@ impl Activity {
                 let Some(cwd) = p.cwd.as_deref() else {
                     return false;
                 };
+                if is_non_build_daemon(&p.comm, &p.args) {
+                    return false;
+                }
                 let t = tool_name(&p.comm);
                 if INTERPRETERS.contains(&t) {
                     projects.iter().any(|r| cwd.starts_with(r))
@@ -290,6 +300,69 @@ fn tool_name(comm: &str) -> &str {
 fn is_build_tool(comm: &str) -> bool {
     let t = tool_name(comm);
     WRITERS.iter().any(|(tools, _)| tools.contains(&t))
+}
+
+/// Long-lived IDE language servers, MCP servers and tooling daemons share an
+/// interpreter/SDK binary name (`dart`, `node`, `python`, `java`, `flutter`)
+/// with actual build commands, and keep their `cwd` on the project all day.
+/// Open files (`lsof`) and recent writes still protect active work.
+fn is_non_build_daemon(comm: &str, args: &str) -> bool {
+    let t = tool_name(comm);
+    if t == "rust-analyzer" {
+        return true;
+    }
+    if args.is_empty() {
+        return false;
+    }
+    let a = args.to_ascii_lowercase();
+    match t {
+        "dart" => [
+            "language-server",
+            "analysis_server",
+            "mcp-server",
+            "dart_mcp",
+            "tooling-daemon",
+            "devtools",
+        ]
+        .iter()
+        .any(|k| a.contains(k)),
+        "flutter" => a.contains(" daemon") || a.ends_with("flutter_tools.snapshot daemon"),
+        "node" | "bun" | "deno" => [
+            "mcp",
+            "tsserver",
+            "typescript-language-server",
+            "vtsls",
+            "eslint_d",
+            "vscode-eslint",
+            "eslint-server",
+            "tailwind",
+            "vscode-",
+            "copilot",
+            "gitnexus",
+            "pyright",
+            "svelte-language-server",
+            "vue-language-server",
+            "astro-ls",
+            "biome lsp-proxy",
+        ]
+        .iter()
+        .any(|k| a.contains(k)),
+        "python" | "python3" => [
+            "mcp",
+            "pylsp",
+            "pyright",
+            "basedpyright",
+            "jedi-language-server",
+            "ruff server",
+            "dmypy",
+        ]
+        .iter()
+        .any(|k| a.contains(k)),
+        "java" => ["jdtls", "eclipse.jdt.ls", "kotlin-language-server"]
+            .iter()
+            .any(|k| a.contains(k)),
+        _ => false,
+    }
 }
 
 /// Does `comm` write artifact dir `dir`? Unknown dir names: any build tool.
@@ -345,12 +418,27 @@ pub fn parse_lsof(out: &str) -> Vec<Proc> {
     procs
 }
 
-/// `ps -axo pid=,ppid=` → pid → ppid.
+/// `ps -axo pid=,ppid=[,args=]` → pid → ppid.
 pub fn parse_ps(out: &str) -> HashMap<i32, i32> {
     out.lines()
         .filter_map(|l| {
             let mut it = l.split_whitespace();
             Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+        })
+        .collect()
+}
+
+/// `ps -axo pid=,ppid=,args=` → pid → args text.
+pub fn parse_ps_args(out: &str) -> HashMap<i32, String> {
+    out.lines()
+        .filter_map(|l| {
+            let trimmed = l.trim_start();
+            let (pid_s, rest) = trimmed.split_once(char::is_whitespace)?;
+            let pid: i32 = pid_s.parse().ok()?;
+            let rest = rest.trim_start();
+            let (_ppid_s, args) = rest.split_once(char::is_whitespace)?;
+            let args = args.trim();
+            (!args.is_empty()).then(|| (pid, args.to_string()))
         })
         .collect()
 }
@@ -599,5 +687,62 @@ mod tests {
     fn parse_ps_pairs() {
         let m = parse_ps("  1   0\n 42  1\nbad\n");
         assert_eq!(m.get(&42), Some(&1));
+        let full = "  1   0 /sbin/launchd\n 77  42 /sdk/bin/dart language-server --protocol=lsp\n";
+        assert_eq!(parse_ps(full).get(&77), Some(&42));
+        assert_eq!(
+            parse_ps_args(full).get(&77).map(String::as_str),
+            Some("/sdk/bin/dart language-server --protocol=lsp")
+        );
+    }
+
+    #[test]
+    fn idle_lsp_and_mcp_daemons_do_not_block_project_artifacts() {
+        let proj = PathBuf::from("/Users/me/projects/med");
+        let mut a = Activity {
+            procs: vec![
+                Proc {
+                    pid: 10,
+                    comm: "dart".into(),
+                    args: "/sdk/bin/dart language-server --client-id=vscode".into(),
+                    cwd: Some(proj.clone()),
+                    ..Proc::default()
+                },
+                Proc {
+                    pid: 11,
+                    comm: "dart".into(),
+                    args: "/sdk/bin/dart mcp-server".into(),
+                    cwd: Some(proj.clone()),
+                    ..Proc::default()
+                },
+                Proc {
+                    pid: 12,
+                    comm: "node".into(),
+                    args: "/usr/local/bin/node /opt/gitnexus/mcp.js".into(),
+                    cwd: Some(proj.clone()),
+                    ..Proc::default()
+                },
+            ],
+            now: SystemTime::now(),
+            ..Activity::default()
+        };
+        assert!(a.build_running(&proj, Some(&proj.join("build"))).is_none());
+        assert!(a
+            .build_running(&proj, Some(&proj.join(".dart_tool")))
+            .is_none());
+        assert!(a.any_build(std::slice::from_ref(&proj)).is_none());
+
+        // Real `dart run build_runner` or `flutter build` still blocks!
+        a.procs.push(Proc {
+            pid: 13,
+            comm: "dart".into(),
+            args: "dart run build_runner build".into(),
+            cwd: Some(proj.clone()),
+            ..Proc::default()
+        });
+        assert!(a
+            .build_running(&proj, Some(&proj.join(".dart_tool")))
+            .unwrap()
+            .contains("dart pid 13"));
+        assert!(a.any_build(std::slice::from_ref(&proj)).is_some());
     }
 }

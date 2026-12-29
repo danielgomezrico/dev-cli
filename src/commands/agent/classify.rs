@@ -159,10 +159,19 @@ fn project_of<'a>(path: &Path, projects: &'a [PathBuf]) -> Option<&'a Path> {
         .map(PathBuf::as_path)
 }
 
-/// Global items need a critical disk on their volume and no build anywhere.
-pub fn global_allowed(level: Level, act: &Activity, projects: &[PathBuf]) -> Result<(), String> {
-    if level < Level::Critical {
-        return Err("shared cache: agents may clean it only at critical disk level".into());
+/// Global items need a critical disk on their volume (unless `--global` was
+/// passed) and no build anywhere.
+pub fn global_allowed(
+    level: Level,
+    allow_global: bool,
+    act: &Activity,
+    projects: &[PathBuf],
+) -> Result<(), String> {
+    if !allow_global && level < Level::Critical {
+        return Err(
+            "shared cache: agents may clean it only at critical disk level (or pass --global)"
+                .into(),
+        );
     }
     if let Some(b) = act.any_build(projects) {
         return Err(format!("shared cache: a build is running ({b})"));
@@ -353,8 +362,9 @@ mod tests {
 
     #[test]
     fn global_needs_critical_and_no_build() {
-        assert!(global_allowed(Level::Warn, &idle(), &[]).is_err());
-        assert!(global_allowed(Level::Critical, &idle(), &[]).is_ok());
+        assert!(global_allowed(Level::Warn, false, &idle(), &[]).is_err());
+        assert!(global_allowed(Level::Warn, true, &idle(), &[]).is_ok());
+        assert!(global_allowed(Level::Critical, false, &idle(), &[]).is_ok());
         let mut act = idle();
         act.procs.push(Proc {
             pid: 1,
@@ -362,7 +372,10 @@ mod tests {
             cwd: Some("/x".into()),
             ..Proc::default()
         });
-        assert!(global_allowed(Level::Critical, &act, &[])
+        assert!(global_allowed(Level::Critical, false, &act, &[])
+            .unwrap_err()
+            .contains("gradle"));
+        assert!(global_allowed(Level::Warn, true, &act, &[])
             .unwrap_err()
             .contains("gradle"));
     }

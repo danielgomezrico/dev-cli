@@ -154,7 +154,11 @@ fn discover_children(
         }
         let path = entry.path();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name.starts_with('.') || is_discovery_skip_dir(name) {
+        if name.starts_with('.') {
+            discover_dot_worktrees(&path, name, depth, out, on_visit);
+            continue;
+        }
+        if is_discovery_skip_dir(name) {
             continue;
         }
         if is_flutter_platform_subdir(parent_pt, name) {
@@ -170,6 +174,46 @@ fn discover_children(
     let repo_root = dir.join(".git").exists();
     if is_scan_root && (!child_found || repo_root) && *parent_pt != ProjectType::Unknown {
         out.push((parent_pt.clone(), dir.to_path_buf()));
+    }
+}
+
+/// Descend into convention dot-worktree containers (`.claude/worktrees/*`,
+/// `.claude/worktree/*`, `.worktrees/*`, `.worktree/*`, `.agents/wt/*`) so
+/// build artifacts inside locked or dirty worktrees are discovered too.
+fn discover_dot_worktrees(
+    dot_dir: &Path,
+    name: &str,
+    depth: usize,
+    out: &mut Vec<(ProjectType, PathBuf)>,
+    on_visit: &mut dyn FnMut(&Path),
+) {
+    let containers: Vec<(PathBuf, usize)> = match name {
+        ".worktrees" | ".worktree" => vec![(dot_dir.to_path_buf(), depth + 1)],
+        ".claude" => vec![
+            (dot_dir.join("worktrees"), depth + 2),
+            (dot_dir.join("worktree"), depth + 2),
+        ],
+        ".agents" => vec![(dot_dir.join("wt"), depth + 2)],
+        _ => return,
+    };
+    for (container, wt_depth) in containers {
+        if wt_depth >= MAX_DISCOVERY_DEPTH {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&container) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&container) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()) {
+                discover_recursive(&e.path(), wt_depth, out, false, on_visit);
+            }
+        }
     }
 }
 
@@ -803,5 +847,31 @@ mod tests {
         );
         let got = AppDetector::new().discover_projects_with(tmp.path(), &mut |_| {});
         assert_eq!(roots(&got, tmp.path()), vec!["real".to_string()]);
+    }
+
+    #[test]
+    fn discover_enters_dot_worktree_containers_but_not_other_dot_dirs() {
+        let tmp = TempDir::new().unwrap();
+        seed(
+            &tmp,
+            &[
+                Marker::file(".git/HEAD"),
+                Marker::file("pubspec.yaml"),
+                Marker::file(".claude/worktrees/agent-1/pubspec.yaml"),
+                Marker::file(".claude/skills/helper/package.json"),
+                Marker::file(".worktrees/feat-a/pubspec.yaml"),
+                Marker::file(".agents/wt/feat-b/Cargo.toml"),
+            ],
+        );
+        let got = AppDetector::new().discover_projects_with(tmp.path(), &mut |_| {});
+        assert_eq!(
+            roots(&got, tmp.path()),
+            vec![
+                "".to_string(),
+                ".agents/wt/feat-b".to_string(),
+                ".claude/worktrees/agent-1".to_string(),
+                ".worktrees/feat-a".to_string(),
+            ]
+        );
     }
 }

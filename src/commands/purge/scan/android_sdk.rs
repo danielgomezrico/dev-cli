@@ -111,18 +111,19 @@ pub fn avds_per_image(avd_home: &Path) -> BTreeMap<String, Vec<String>> {
     map
 }
 
-/// One candidate per `system-images/<api>`. Images an AVD uses are skipped
-/// while an emulator runs.
+/// One candidate per `system-images/<api>`. Images an AVD uses are `Global`
+/// (and skipped while an emulator runs); images no AVD uses are `Local` so
+/// `--safe` and the default selection reclaim unused multi-GB emulator images.
 fn system_images(sdk: &Path, avd_home: &Path, emulator_running: bool) -> Vec<Candidate> {
     let used = avds_per_image(avd_home);
     child_dirs(&sdk.join("system-images"))
         .into_iter()
         .filter_map(|dir| {
             let api = dir.file_name()?.to_string_lossy().into_owned();
-            let label = match used.get(&api) {
+            let (label, tier) = match used.get(&api) {
                 Some(_) if emulator_running => return None,
-                Some(avds) => format!("{api} · used by {}", avds.join(", ")),
-                None => format!("{api} · no AVD uses it"),
+                Some(avds) => (format!("{api} · used by {}", avds.join(", ")), Tier::Global),
+                None => (format!("{api} · no AVD uses it"), Tier::Local),
             };
             Some(Candidate::new(
                 Category::Android,
@@ -130,7 +131,7 @@ fn system_images(sdk: &Path, avd_home: &Path, emulator_running: bool) -> Vec<Can
                 label,
                 Target::dir(dir),
                 Size::Unknown,
-                Tier::Global,
+                tier,
             ))
         })
         .collect()
@@ -257,20 +258,23 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let sdk = sdk_fixture(tmp.path());
         let avds = tmp.path().join(".android/avd");
-        let labels = |running: bool| -> Vec<String> {
+        let labels = |running: bool| -> Vec<(String, Tier)> {
             system_images(&sdk, &avds, running)
                 .into_iter()
-                .map(|c| {
-                    assert_eq!(c.tier, Tier::Global);
-                    c.label
-                })
+                .map(|c| (c.label, c.tier))
                 .collect()
         };
         assert_eq!(
             labels(false),
-            vec!["android-27 · no AVD uses it", "android-35 · used by Pixel"]
+            vec![
+                ("android-27 · no AVD uses it".into(), Tier::Local),
+                ("android-35 · used by Pixel".into(), Tier::Global),
+            ]
         );
-        assert_eq!(labels(true), vec!["android-27 · no AVD uses it"]);
+        assert_eq!(
+            labels(true),
+            vec![("android-27 · no AVD uses it".into(), Tier::Local)]
+        );
         let ndk: Vec<String> = ndks(&sdk).into_iter().map(|c| c.label).collect();
         assert_eq!(ndk, vec!["27.0.1", "28.2.1"]);
     }

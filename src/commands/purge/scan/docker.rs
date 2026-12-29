@@ -1,14 +1,18 @@
-//! Docker reclaimable space, measured with `docker system df` and freed
-//! through prune commands.
+//! Docker reclaimable space (`docker system df` + prune commands), plus
+//! Docker Desktop installer caches and the stopped VM disk image (`Docker.raw`).
 
 use std::path::{Path, PathBuf};
 
 use crate::fs_size::{dir_size, human_size};
 
 use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
-use super::{ScanContext, Scanner};
+use super::{existing, process_running, tier_unless_busy, ScanContext, Scanner};
 
 pub struct DockerScanner;
+
+const DOCKER_INSTALL_PROCESS: &str = "[c]om\\.docker\\.install|[D]ocker\\.app";
+const DOCKER_VM_PROCESS: &str =
+    "[c]om\\.docker\\.(backend|virtualization|vmnetd|vpnkit)|[D]ocker\\.app";
 
 impl Scanner for DockerScanner {
     fn category(&self) -> Category {
@@ -16,8 +20,11 @@ impl Scanner for DockerScanner {
     }
 
     fn scan(&self, ctx: &ScanContext) -> Vec<Candidate> {
+        let mut out = desktop_caches(ctx);
+
         if ctx.runner.which("docker").is_none() {
-            return Vec::new();
+            maybe_push_stopped_disk_image(ctx, &mut out);
+            return out;
         }
         ctx.note("docker system df");
         let df = ctx
@@ -25,43 +32,96 @@ impl Scanner for DockerScanner {
             .run("docker", &["system", "df", "--format", "{{json .}}"], None);
         if !df.is_success() {
             ctx.warn(daemon_down_message(&ctx.home, ctx.size_mode));
-            return Vec::new();
+            maybe_push_stopped_disk_image(ctx, &mut out);
+            return out;
         }
         let usage = parse_system_df(&df.stdout);
         // Stopped containers may hold state (e.g. a dev DB): never by default.
-        [
-            (
-                usage.build_cache,
-                "build cache",
-                &["builder", "prune", "-f"][..],
-                Tier::Local,
-            ),
-            (
-                usage.containers,
-                "stopped containers",
-                &["container", "prune", "-f"],
-                Tier::Global,
-            ),
-            (
-                usage.images,
-                "all unused images",
-                &["image", "prune", "-af"],
-                Tier::Global,
-            ),
-        ]
+        out.extend(
+            [
+                (
+                    usage.build_cache,
+                    "build cache",
+                    &["builder", "prune", "-f"][..],
+                    Tier::Local,
+                ),
+                (
+                    usage.containers,
+                    "stopped containers",
+                    &["container", "prune", "-f"],
+                    Tier::Global,
+                ),
+                (
+                    usage.images,
+                    "all unused images",
+                    &["image", "prune", "-af"],
+                    Tier::Global,
+                ),
+            ]
+            .into_iter()
+            .filter(|(bytes, ..)| *bytes > 0)
+            .map(|(bytes, label, args, tier)| {
+                Candidate::new(
+                    Category::Docker,
+                    "docker",
+                    label,
+                    Target::action("docker", args, None, Freed::Reported),
+                    Size::Bytes(bytes),
+                    tier,
+                )
+            }),
+        );
+        out
+    }
+}
+
+/// Docker Desktop update/installer caches (`com.docker.install`, `Caches/com.docker.docker`).
+fn desktop_caches(ctx: &ScanContext) -> Vec<Candidate> {
+    let home = &ctx.home;
+    let paths = existing(vec![
+        home.join("Library/Application Support/com.docker.install"),
+        home.join("Library/Caches/com.docker.docker"),
+    ]);
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let tier = tier_unless_busy(process_running(ctx, DOCKER_INSTALL_PROCESS));
+    paths
         .into_iter()
-        .filter(|(bytes, ..)| *bytes > 0)
-        .map(|(bytes, label, args, tier)| {
+        .map(|p| {
             Candidate::new(
                 Category::Docker,
-                "docker",
-                label,
-                Target::action("docker", args, None, Freed::Reported),
-                Size::Bytes(bytes),
+                "Docker Desktop",
+                display_path(&p, home),
+                Target::dir(p),
+                Size::Unknown,
                 tier,
             )
         })
         .collect()
+}
+
+/// When the daemon is down and `pgrep` confirms no Docker Desktop VM process
+/// is running, offer `Docker.raw` as a held opt-in wipe.
+fn maybe_push_stopped_disk_image(ctx: &ScanContext, out: &mut Vec<Candidate>) {
+    let raw = desktop_disk_image(&ctx.home);
+    if std::fs::symlink_metadata(&raw).is_ok_and(|m| m.is_file())
+        && !process_running(ctx, DOCKER_VM_PROCESS)
+    {
+        out.push(
+            Candidate::new(
+                Category::Docker,
+                "Docker Desktop",
+                format!(
+                    "{} (stopped VM disk: all images, containers & volumes)",
+                    display_path(&raw, &ctx.home)
+                ),
+                Target::file(raw),
+                Size::Unknown,
+                Tier::Global,
+            )
+            .with_hold("wipes all Docker images, containers and volumes"),
+        );
     }
 }
 
@@ -255,5 +315,34 @@ mod tests {
         assert!(DockerScanner
             .scan(&ctx(&roots, &[], tmp.path(), vec![], &dead))
             .is_empty());
+    }
+
+    #[test]
+    fn scans_docker_installer_cache_and_offers_stopped_disk_image_when_idle() {
+        let tmp = TempDir::new().unwrap();
+        let home = tmp.path();
+        let installer = home.join("Library/Application Support/com.docker.install");
+        std::fs::create_dir_all(&installer).unwrap();
+        let raw = desktop_disk_image(home);
+        std::fs::create_dir_all(raw.parent().unwrap()).unwrap();
+        std::fs::write(&raw, vec![0u8; 4096]).unwrap();
+
+        let idle_dead = FakeRunner::new(&["docker", "pgrep"])
+            .respond("docker", RunResult::failure(1, "Cannot connect".into()))
+            .respond("pgrep", RunResult::failure(1, String::new()));
+        let roots: Vec<PathBuf> = vec![];
+        let found = DockerScanner.scan(&ctx(&roots, &[], home, vec![], &idle_dead));
+        assert_eq!(found.len(), 2, "{found:?}");
+        let inst = found
+            .iter()
+            .find(|c| c.label.contains("com.docker.install"))
+            .unwrap();
+        assert_eq!(inst.tier, Tier::Local);
+        let vm = found
+            .iter()
+            .find(|c| c.label.contains("Docker.raw"))
+            .unwrap();
+        assert_eq!(vm.tier, Tier::Global);
+        assert!(vm.hold.is_some());
     }
 }

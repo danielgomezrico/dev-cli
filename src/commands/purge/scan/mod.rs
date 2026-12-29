@@ -16,9 +16,11 @@ use super::safety::{assert_deletable, SafetyCtx};
 
 pub mod agents;
 pub mod android_sdk;
+pub mod apps;
 pub mod docker;
 pub mod emulators;
 pub mod extras;
+pub mod jetbrains;
 pub mod logs;
 pub mod package_caches;
 pub mod projects;
@@ -61,6 +63,9 @@ pub struct ScanContext<'a> {
     pub projects: &'a [(ProjectType, PathBuf)],
     pub home: PathBuf,
     pub tmp_roots: Vec<PathBuf>,
+    /// System app directories (e.g. `/Applications`) for verified JetBrains
+    /// `.app` uninstall targets.
+    pub app_roots: Vec<PathBuf>,
     pub tmp_age: Duration,
     /// Worktrees whose git state changed more recently are held.
     pub worktree_active: Duration,
@@ -91,6 +96,7 @@ impl<'a> ScanContext<'a> {
             scan_roots: self.roots.to_vec(),
             project_roots: self.projects.iter().map(|(_, r)| r.clone()).collect(),
             tmp_roots: self.tmp_roots.clone(),
+            app_roots: self.app_roots.clone(),
         }
     }
 }
@@ -108,6 +114,7 @@ pub fn all_scanners() -> Vec<Box<dyn Scanner>> {
         Box::new(temp::TempScanner),
         Box::new(logs::LogsScanner),
         Box::new(agents::AgentsScanner),
+        Box::new(apps::AppsScanner),
         Box::new(xcode::XcodeScanner),
         Box::new(android_sdk::AndroidSdkScanner),
         Box::new(emulators::EmulatorsScanner),
@@ -255,6 +262,15 @@ pub fn tier_unless_busy(busy: bool) -> Tier {
     }
 }
 
+/// System app roots (`/Applications` on macOS when present).
+pub fn default_app_roots() -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        existing(vec![PathBuf::from("/Applications")])
+    } else {
+        Vec::new()
+    }
+}
+
 /// Keep only paths that exist (without following a dangling symlink).
 pub fn existing(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     paths
@@ -364,6 +380,7 @@ pub(crate) mod test_support {
             projects,
             home: home.to_path_buf(),
             tmp_roots,
+            app_roots: Vec::new(),
             tmp_age: Duration::from_secs(3 * 24 * 3600),
             worktree_active: Duration::from_secs(24 * 3600),
             now: SystemTime::now(),

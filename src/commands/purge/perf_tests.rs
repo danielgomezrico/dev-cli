@@ -124,6 +124,7 @@ fn run_scan(home: &Path, dirs: Vec<PathBuf>) -> Vec<Candidate> {
         projects: &[],
         home: home.to_path_buf(),
         tmp_roots: Vec::new(),
+        app_roots: Vec::new(),
         tmp_age: Duration::ZERO,
         worktree_active: Duration::ZERO,
         now: SystemTime::now(),

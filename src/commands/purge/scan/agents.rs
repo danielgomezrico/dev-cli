@@ -22,6 +22,9 @@ pub struct AgentsScanner;
 enum Unit {
     /// Old direct children, gathered into one item.
     Children,
+    /// All direct children (pure cache/VM folders where active apps touch
+    /// timestamps daily, so `tmp_age` would hide them).
+    CacheChildren,
     /// Claude Code `projects/<project>/<id>.jsonl` + `<id>/`, one item per
     /// project folder (its `memory/` and other files stay).
     ClaudeTranscripts,
@@ -54,12 +57,16 @@ struct Source {
 }
 
 const CLAUDE: &str = "Claude Code";
+const CLAUDE_DESKTOP: &str = "Claude Desktop";
+const CLAUDE_DESKTOP_PROCESS: &str = "[C]laude\\.app|/[c]laude-desktop";
+const CODEX_PROCESS: &str = "(^|/)[c]odex( |$)";
 
 /// Editors sharing the VS Code layout: (tree group, folder, process).
 const EDITORS: &[(&str, &str, &str)] = &[
     ("VS Code", "Code", "[V]isual Studio Code|/[c]ode( |$)"),
     ("Cursor", "Cursor", "[C]ursor\\.app|/[c]ursor( |$)"),
     ("Windsurf", "Windsurf", "[W]indsurf"),
+    ("Antigravity", "Antigravity", "[A]ntigravity"),
 ];
 
 fn sources() -> Vec<Source> {
@@ -74,6 +81,15 @@ fn sources() -> Vec<Source> {
         tier,
         busy: None,
         claude,
+    };
+    let busy_src = |app, base, rel: &str, unit, tier, proc_pat| Source {
+        app,
+        base,
+        rel: rel.to_string(),
+        unit,
+        tier,
+        busy: Some(proc_pat),
+        claude: false,
     };
     let mut out = vec![
         src(
@@ -100,11 +116,109 @@ fn sources() -> Vec<Source> {
         src(CLAUDE, Home, ".claude/paste-cache", Children, Local, true),
         src(CLAUDE, Home, ".claude/telemetry", Children, Local, true),
         src(CLAUDE, Home, ".claude/statsig", Children, Local, true),
+        // Claude Desktop (Cowork VM bundle, local agent sessions, Chromium caches)
+        busy_src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/vm_bundles",
+            CacheChildren,
+            Global,
+            CLAUDE_DESKTOP_PROCESS,
+        ),
+        src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/local-agent-mode-sessions",
+            Children,
+            Global,
+            false,
+        ),
+        busy_src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/Cache.noindex",
+            CacheChildren,
+            Local,
+            CLAUDE_DESKTOP_PROCESS,
+        ),
+        busy_src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/Cache",
+            CacheChildren,
+            Local,
+            CLAUDE_DESKTOP_PROCESS,
+        ),
+        busy_src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/Code Cache",
+            CacheChildren,
+            Local,
+            CLAUDE_DESKTOP_PROCESS,
+        ),
+        busy_src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/GPUCache",
+            CacheChildren,
+            Local,
+            CLAUDE_DESKTOP_PROCESS,
+        ),
+        busy_src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/DawnGraphiteCache",
+            CacheChildren,
+            Local,
+            CLAUDE_DESKTOP_PROCESS,
+        ),
+        busy_src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/DawnWebGPUCache",
+            CacheChildren,
+            Local,
+            CLAUDE_DESKTOP_PROCESS,
+        ),
+        src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/logs",
+            Children,
+            Local,
+            false,
+        ),
+        src(
+            CLAUDE_DESKTOP,
+            AppSupport,
+            "Claude/Crashpad/completed",
+            Children,
+            Local,
+            false,
+        ),
+        busy_src(
+            CLAUDE_DESKTOP,
+            UserCache,
+            "com.anthropic.claudefordesktop",
+            CacheChildren,
+            Local,
+            CLAUDE_DESKTOP_PROCESS,
+        ),
+        // Codex CLI & runtimes
         src(
             "Codex",
             Home,
             ".codex/sessions",
             CodexRollouts,
+            Global,
+            false,
+        ),
+        src(
+            "Codex",
+            Home,
+            ".codex/archived_sessions",
+            Children,
             Global,
             false,
         ),
@@ -118,7 +232,80 @@ fn sources() -> Vec<Source> {
             false,
         ),
         src("Codex", Home, ".codex/tmp", Children, Local, false),
+        src("Codex", Home, ".codex/.tmp", Children, Local, false),
+        busy_src(
+            "Codex",
+            Home,
+            ".cache/codex-runtimes",
+            CacheChildren,
+            Global,
+            CODEX_PROCESS,
+        ),
+        // Grok CLI
+        src("Grok", Home, ".grok/sessions", Children, Global, false),
+        src("Grok", Home, ".grok/downloads", Children, Global, false),
+        src("Grok", Home, ".grok/logs", Children, Local, false),
+        src("Grok", Home, ".grok/tmp", Children, Local, false),
+        src("Grok", Home, ".grok/.tmp", Children, Local, false),
+        // Gemini CLI & Antigravity
         src("Gemini CLI", Home, ".gemini/tmp", Children, Local, false),
+        src("Gemini CLI", Home, ".gemini/chats", Children, Global, false),
+        src(
+            "Antigravity",
+            Home,
+            ".gemini/antigravity/brain",
+            Children,
+            Global,
+            false,
+        ),
+        src(
+            "Antigravity",
+            Home,
+            ".gemini/antigravity/conversations",
+            Children,
+            Global,
+            false,
+        ),
+        src(
+            "Antigravity",
+            Home,
+            ".gemini/antigravity/browser_recordings",
+            Children,
+            Local,
+            false,
+        ),
+        src(
+            "Antigravity",
+            Home,
+            ".gemini/antigravity/code_tracker",
+            Children,
+            Global,
+            false,
+        ),
+        src(
+            "Antigravity",
+            Home,
+            ".gemini/antigravity/implicit",
+            Children,
+            Local,
+            false,
+        ),
+        src(
+            "Antigravity",
+            Home,
+            ".gemini/antigravity/html_artifacts",
+            Children,
+            Global,
+            false,
+        ),
+        src(
+            "Antigravity",
+            Home,
+            ".gemini/antigravity-cli/brain",
+            Children,
+            Global,
+            false,
+        ),
         src(
             "Continue",
             Home,
@@ -137,7 +324,6 @@ fn sources() -> Vec<Source> {
             false,
         ),
         src("Ollama", Home, ".ollama/logs", Children, Local, false),
-        src("JetBrains", UserCache, "JetBrains", Children, Global, false),
     ];
     for (app, dir, process) in EDITORS {
         let at = |rel: &str| format!("{dir}/{rel}");
@@ -146,6 +332,22 @@ fn sources() -> Vec<Source> {
             busy: Some(process),
             ..src(app, AppSupport, &at("CachedData"), Children, Local, false)
         });
+        for cache_sub in [
+            "Cache",
+            "Code Cache",
+            "GPUCache",
+            "DawnGraphiteCache",
+            "DawnWebGPUCache",
+        ] {
+            out.push(busy_src(
+                app,
+                AppSupport,
+                &at(cache_sub),
+                CacheChildren,
+                Local,
+                process,
+            ));
+        }
         out.push(src(
             app,
             AppSupport,
@@ -217,10 +419,36 @@ impl Guard {
         }
         newest < cutoff
     }
+
+    /// Transcript items carry their exact session id in their filename, so an
+    /// unrelated long-running Claude tab in another terminal does not hide
+    /// closed sessions' transcripts unless a live session omitted `sessionId`.
+    fn allows_transcript(&self, path: &Path, name: &str, depth: usize) -> bool {
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            return false;
+        };
+        let ft = meta.file_type();
+        if ft.is_symlink() || is_special(&ft) || is_protected_name(name) {
+            return false;
+        }
+        if self.claude.ids.iter().any(|id| name.contains(id.as_str())) {
+            return false;
+        }
+        let Some(newest) = newest_mtime(path, &meta, depth) else {
+            return false;
+        };
+        let mut cutoff = self.cutoff;
+        if self.claude.unnamed_live {
+            if let Some(since) = self.claude.since {
+                cutoff = cutoff.min(since);
+            }
+        }
+        newest < cutoff
+    }
 }
 
 /// Levels below a listed entry whose mtimes count toward its age.
-const AGE_DEPTH: usize = 3;
+const AGE_DEPTH: usize = 4;
 
 impl Scanner for AgentsScanner {
     fn category(&self) -> Category {
@@ -242,8 +470,10 @@ impl Scanner for AgentsScanner {
                 continue;
             }
             ctx.note(format!("listing {}", display_path(&dir, &ctx.home)));
+            let is_cache = s.unit == Unit::CacheChildren;
             let items = match s.unit {
                 Unit::Children => vec![(dir.clone(), old_children(&dir, &guard, s.claude))],
+                Unit::CacheChildren => vec![(dir.clone(), cache_children(&dir))],
                 Unit::ClaudeTranscripts => claude_transcripts(&dir, &guard),
                 Unit::CodexRollouts => codex_rollouts(&dir, &guard),
             };
@@ -253,18 +483,47 @@ impl Scanner for AgentsScanner {
             };
             for (at, paths) in items.into_iter().filter(|(_, p)| !p.is_empty()) {
                 let n = paths.len();
+                let unit_note = if is_cache {
+                    format!("{n} item{}", if n == 1 { "" } else { "s" })
+                } else {
+                    format!("{n} old")
+                };
                 out.push(Candidate::new(
                     Category::AgentData,
                     s.app,
-                    format!("{} ({n} old)", display_path(&at, &ctx.home)),
+                    format!("{} ({unit_note})", display_path(&at, &ctx.home)),
                     Target::Paths(paths),
                     Size::Unknown,
                     tier,
                 ));
             }
         }
+        out.extend(super::jetbrains::scan(ctx));
         out
     }
+}
+
+/// Direct children of a pure cache/VM directory (no age filter), skipping
+/// symlinks, special files and protected/lock names.
+fn cache_children(dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                return false;
+            };
+            let Ok(meta) = std::fs::symlink_metadata(p) else {
+                return false;
+            };
+            let ft = meta.file_type();
+            !ft.is_symlink() && !is_special(&ft) && !is_protected_name(name)
+        })
+        .collect();
+    out.sort();
+    out
 }
 
 /// Direct children of `dir` the guard allows, sorted.
@@ -293,32 +552,55 @@ fn is_session_id(s: &str) -> bool {
             .all(|p| p.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// Per project folder: old session transcripts and their sibling folders
-/// (tool results, subagents). A session counts as old only when both are.
+/// Per project folder: old session transcripts (`<uuid>.jsonl` and
+/// `agent-*.jsonl`) plus their sibling `<uuid>/` folders (tool results,
+/// subagents) and orphaned `<uuid>/` folders. `memory/` and other files stay.
 fn claude_transcripts(dir: &Path, guard: &Guard) -> Vec<(PathBuf, Vec<PathBuf>)> {
     child_dirs(dir)
         .into_iter()
         .map(|project| {
             let mut paths = Vec::new();
+            let mut claimed_dirs = std::collections::HashSet::new();
             for e in std::fs::read_dir(&project).into_iter().flatten().flatten() {
                 let p = e.path();
                 let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
                     continue;
                 };
-                let Some(id) = name.strip_suffix(".jsonl") else {
+                if let Some(id) = name.strip_suffix(".jsonl") {
+                    let is_subagent = id.starts_with("agent-")
+                        && id.len() > 6
+                        && id[6..]
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '-');
+                    if (!is_session_id(id) && !is_subagent) || !guard.allows_transcript(&p, name, 0)
+                    {
+                        continue;
+                    }
+                    let side = project.join(id);
+                    let side_exists = std::fs::symlink_metadata(&side).is_ok();
+                    if side_exists && !guard.allows_transcript(&side, id, AGE_DEPTH) {
+                        continue;
+                    }
+                    paths.push(p);
+                    if side_exists {
+                        claimed_dirs.insert(side.clone());
+                        paths.push(side);
+                    }
+                }
+            }
+            // Orphan `<uuid>/` sidecar dirs whose `.jsonl` was already removed.
+            for d in child_dirs(&project) {
+                if claimed_dirs.contains(&d) {
+                    continue;
+                }
+                let Some(name) = d.file_name().and_then(|n| n.to_str()) else {
                     continue;
                 };
-                if !is_session_id(id) || !guard.allows(&p, name, 0, true) {
-                    continue;
-                }
-                let side = project.join(id);
-                let side_exists = std::fs::symlink_metadata(&side).is_ok();
-                if side_exists && !guard.allows(&side, id, AGE_DEPTH, true) {
-                    continue;
-                }
-                paths.push(p);
-                if side_exists {
-                    paths.push(side);
+                if is_session_id(name)
+                    && std::fs::symlink_metadata(project.join(format!("{name}.jsonl"))).is_err()
+                    && guard.allows_transcript(&d, name, AGE_DEPTH)
+                {
+                    paths.push(d);
                 }
             }
             paths.sort();
@@ -327,34 +609,56 @@ fn claude_transcripts(dir: &Path, guard: &Guard) -> Vec<(PathBuf, Vec<PathBuf>)>
         .collect()
 }
 
-/// Old `rollout-*.jsonl` files, one group per `YYYY/MM`.
+fn is_four_digits(s: &str) -> bool {
+    s.len() == 4 && s.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Old `YYYY/MM/DD/*.jsonl` rollouts (one group per `YYYY/MM`) plus any flat
+/// `.jsonl` files or non-year session folders directly under `sessions/`.
 fn codex_rollouts(dir: &Path, guard: &Guard) -> Vec<(PathBuf, Vec<PathBuf>)> {
     let mut months: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    for year in child_dirs(dir) {
-        for month in child_dirs(&year) {
-            for day in child_dirs(&month) {
-                for e in std::fs::read_dir(&day).into_iter().flatten().flatten() {
-                    let p = e.path();
-                    let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
-                        continue;
-                    };
-                    if name.starts_with("rollout-")
-                        && name.ends_with(".jsonl")
-                        && guard.allows(&p, name, 0, false)
-                    {
-                        months.entry(month.clone()).or_default().push(p);
+    let mut flat: Vec<PathBuf> = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let is_year_dir = is_four_digits(name)
+            && std::fs::symlink_metadata(&p)
+                .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+        if is_year_dir {
+            for month in child_dirs(&p) {
+                for day in child_dirs(&month) {
+                    for de in std::fs::read_dir(&day).into_iter().flatten().flatten() {
+                        let dp = de.path();
+                        let Some(dn) = dp.file_name().and_then(|n| n.to_str()) else {
+                            continue;
+                        };
+                        if dn.ends_with(".jsonl") && guard.allows(&dp, dn, 0, false) {
+                            months.entry(month.clone()).or_default().push(dp);
+                        }
                     }
                 }
             }
+        } else {
+            let is_jsonl = name.ends_with(".jsonl");
+            let is_dir = std::fs::symlink_metadata(&p)
+                .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+            if (is_jsonl || is_dir) && guard.allows(&p, name, AGE_DEPTH, false) {
+                flat.push(p);
+            }
         }
     }
-    months
-        .into_iter()
-        .map(|(m, mut ps)| {
-            ps.sort();
-            (m, ps)
-        })
-        .collect()
+    let mut out: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+    if !flat.is_empty() {
+        flat.sort();
+        out.push((dir.to_path_buf(), flat));
+    }
+    out.extend(months.into_iter().map(|(m, mut ps)| {
+        ps.sort();
+        (m, ps)
+    }));
+    out
 }
 
 #[cfg(test)]
@@ -694,5 +998,78 @@ mod tests {
         assert!(!is_session_id("agent-1234"));
         assert!(!is_session_id("143c0de4-e94b-4820-80e1-490ed94ed1aZ"));
         assert!(!is_session_id("memory"));
+    }
+
+    #[test]
+    fn long_running_live_session_does_not_hide_other_closed_transcripts() {
+        let tmp = TempDir::new().unwrap();
+        let h = tmp.path();
+        let me = std::process::id();
+        let proj = h.join(".claude/projects/-repo");
+        put(&proj.join(format!("{ID}.jsonl")));
+        put(&proj.join(format!("{ID2}.jsonl")));
+        put(&proj.join("agent-a1b2c3.jsonl"));
+        put(&h.join(".claude/sessions/1.json"));
+        fs::write(
+            h.join(".claude/sessions/1.json"),
+            format!(r#"{{"pid":{me},"sessionId":"{ID}","startedAt":0}}"#),
+        )
+        .unwrap();
+        let runner = FakeRunner::new(&[]);
+        let found = scan_at(h, later(), &runner);
+        let c = find(&found, "~/.claude/projects/-repo").unwrap();
+        assert_eq!(
+            paths(c, h),
+            vec![
+                format!("~/.claude/projects/-repo/{ID2}.jsonl"),
+                "~/.claude/projects/-repo/agent-a1b2c3.jsonl".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn scans_claude_desktop_grok_codex_dot_tmp_runtimes_and_gemini() {
+        let tmp = TempDir::new().unwrap();
+        let h = tmp.path();
+        let claude_desk = base_dir(h, Base::AppSupport).join("Claude");
+        put(&claude_desk.join("vm_bundles/cowork.img"));
+        put(&claude_desk.join("Cache.noindex/data_0"));
+        put(&claude_desk.join("local-agent-mode-sessions/sess-1/transcript.json"));
+        put(&h.join(".grok/sessions/s1.jsonl"));
+        put(&h.join(".grok/downloads/file.bin"));
+        put(&h.join(".codex/.tmp/work"));
+        put(&h.join(".cache/codex-runtimes/rt-1/rootfs"));
+        put(&h.join(".gemini/antigravity/brain/conv-1/plan.md"));
+        put(&h.join(".gemini/antigravity-cli/brain/conv-2/notes.md"));
+        let idle =
+            FakeRunner::new(&["pgrep"]).respond("pgrep", RunResult::failure(1, String::new()));
+
+        // Fresh run: CacheChildren (`vm_bundles`, `Cache.noindex`, `codex-runtimes`)
+        // appear immediately even when touched today; session/tmp folders wait for `tmp_age`.
+        let now_found = scan_at(h, SystemTime::now(), &idle);
+        assert!(now_found
+            .iter()
+            .any(|c| c.label.contains("vm_bundles") && c.tier == Tier::Global));
+        assert!(now_found
+            .iter()
+            .any(|c| c.label.contains("Cache.noindex") && c.tier == Tier::Local));
+        assert!(now_found
+            .iter()
+            .any(|c| c.label.contains("codex-runtimes") && c.tier == Tier::Global));
+
+        let old_found = scan_at(h, later(), &idle);
+        for needle in [
+            "local-agent-mode-sessions",
+            "~/.grok/sessions",
+            "~/.grok/downloads",
+            "~/.codex/.tmp",
+            "~/.gemini/antigravity/brain",
+            "~/.gemini/antigravity-cli/brain",
+        ] {
+            assert!(
+                old_found.iter().any(|c| c.label.contains(needle)),
+                "missing {needle} in {old_found:?}"
+            );
+        }
     }
 }

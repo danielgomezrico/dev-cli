@@ -92,7 +92,11 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
     let needs_projects = scanners.iter().any(|s| {
         matches!(
             s.category(),
-            Category::Projects | Category::Extras | Category::Worktrees
+            Category::Projects
+                | Category::Extras
+                | Category::Worktrees
+                | Category::Apps
+                | Category::PackageCaches
         )
     });
 
@@ -131,6 +135,7 @@ pub fn run(args: &PurgeArgs, runner: &(dyn Runner + Sync)) -> i32 {
         projects: &projects,
         home,
         tmp_roots: scan::tmp_roots(),
+        app_roots: scan::default_app_roots(),
         tmp_age: Duration::from_secs(args.tmp_age * 24 * 3600),
         worktree_active: worktree_active(),
         now: SystemTime::now(),
@@ -379,7 +384,11 @@ pub fn collect(req: &ScanRequest, runner: &(dyn Runner + Sync)) -> Collected {
     let needs_projects = scanners.iter().any(|s| {
         matches!(
             s.category(),
-            Category::Projects | Category::Extras | Category::Worktrees
+            Category::Projects
+                | Category::Extras
+                | Category::Worktrees
+                | Category::Apps
+                | Category::PackageCaches
         )
     });
     let projects: Vec<(ProjectType, PathBuf)> = if needs_projects {
@@ -395,6 +404,7 @@ pub fn collect(req: &ScanRequest, runner: &(dyn Runner + Sync)) -> Collected {
         projects: &projects,
         home,
         tmp_roots: scan::tmp_roots(),
+        app_roots: scan::default_app_roots(),
         tmp_age: Duration::from_secs(req.tmp_age_days * 24 * 3600),
         worktree_active: worktree_active(),
         now: SystemTime::now(),

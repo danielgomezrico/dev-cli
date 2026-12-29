@@ -30,6 +30,7 @@ dev agent plan                   # TOON list: id,size,path,status (safe | global
 dev agent plan --status blocked  # why things are kept
 dev agent clean <id> <id>        # delete chosen ids (re-checked first; gone = no-op)
 dev agent clean --safe           # fresh scan, delete every safe item
+dev agent clean --safe --global  # also clean shared global caches when asked
 dev config set disk.warn_free 30GB
 ```
 
@@ -38,5 +39,5 @@ dev config set disk.warn_free 30GB
 - Disk low, `No space left on device`/ENOSPC, or before big builds: run `dev agent plan`, then `dev agent clean <id>...` (or `dev agent clean --safe`).
 - Never `rm -rf` build dirs, caches or worktrees by hand: dev skips anything in use, uncommitted, recent or part of another session.
 - Thresholds: `dev config`.
-- `global` items are shared caches (Gradle, Cargo, npm…): agents may delete them only at critical disk level with no build running.
+- `global` items are shared caches (Gradle, Cargo, npm…): agents may delete them only at critical disk level (or with `--global` when asked) with no build running.
 - Exit codes: 0 done or no-op, 1 nothing could be done, 2 usage error. Errors print `error:` and `help:` on stdout.

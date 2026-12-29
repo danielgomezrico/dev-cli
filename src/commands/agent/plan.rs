@@ -283,7 +283,7 @@ pub fn run(a: &PlanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         && super::worst(&vols) < crate::disk::Level::Critical
     {
         help.push(
-            "global = shared caches: agents may delete them only at critical disk level"
+            "global = shared caches: pass `--global` to `dev agent clean` when explicitly cleaning shared caches below critical disk level"
                 .to_string(),
         );
     }

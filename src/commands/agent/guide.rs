@@ -47,12 +47,13 @@ pub fn skill_md() -> String {
         "dev agent clean <id> <id>        # delete chosen ids (re-checked first; gone = no-op)\n",
     );
     s.push_str("dev agent clean --safe           # fresh scan, delete every safe item\n");
+    s.push_str("dev agent clean --safe --global  # also clean shared global caches when asked\n");
     s.push_str("dev config set disk.warn_free 30GB\n```\n\n## Rules\n\n");
     for l in instructions("dev").iter().skip(1) {
         s.push_str(l);
         s.push('\n');
     }
-    s.push_str("- `global` items are shared caches (Gradle, Cargo, npm…): agents may delete them only at critical disk level with no build running.\n");
+    s.push_str("- `global` items are shared caches (Gradle, Cargo, npm…): agents may delete them only at critical disk level (or with `--global` when asked) with no build running.\n");
     s.push_str("- Exit codes: 0 done or no-op, 1 nothing could be done, 2 usage error. Errors print `error:` and `help:` on stdout.\n");
     s
 }

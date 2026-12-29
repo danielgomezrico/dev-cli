@@ -57,6 +57,9 @@ pub struct ClaudeLive {
     /// Anything an agent wrote after this may belong to a live session.
     /// `UNIX_EPOCH` when a live session's start is unreadable (fail closed).
     pub since: Option<SystemTime>,
+    /// A live session file omitted `sessionId`, so we cannot tell which
+    /// transcript UUID it owns and must guard transcripts by `since` too.
+    pub unnamed_live: bool,
 }
 
 /// `~/.claude/sessions/<pid>.json` whose pid is alive.
@@ -75,17 +78,72 @@ pub fn claude_live(home: &Path, alive: &dyn Fn(i32) -> bool) -> ClaudeLive {
         if !alive(pid) {
             continue;
         }
-        if let Some(id) = v.get("sessionId").and_then(|i| i.as_str()) {
-            live.ids.push(id.to_string());
+        match v
+            .get("sessionId")
+            .and_then(|i| i.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            Some(id) => live.ids.push(id.to_string()),
+            None => live.unnamed_live = true,
         }
         let start = v
             .get("startedAt")
-            .and_then(|s| s.as_u64())
-            .map(|ms| SystemTime::UNIX_EPOCH + Duration::from_millis(ms))
+            .and_then(parse_started_at)
             .unwrap_or(SystemTime::UNIX_EPOCH);
         live.since = Some(live.since.map_or(start, |s| s.min(start)));
     }
     live
+}
+
+fn parse_started_at(v: &serde_json::Value) -> Option<SystemTime> {
+    if let Some(ms) = v.as_u64() {
+        return Some(SystemTime::UNIX_EPOCH + Duration::from_millis(ms));
+    }
+    let s = v.as_str()?.trim();
+    if let Ok(ms) = s.parse::<u64>() {
+        return Some(SystemTime::UNIX_EPOCH + Duration::from_millis(ms));
+    }
+    parse_iso8601_utc(s)
+}
+
+/// Minimal RFC-3339 / ISO-8601 UTC timestamp parser (`YYYY-MM-DDTHH:MM:SS[.sss]Z`).
+fn parse_iso8601_utc(s: &str) -> Option<SystemTime> {
+    let (date, rest) = s.split_once('T')?;
+    let mut d = date.split('-');
+    let y: i64 = d.next()?.parse().ok()?;
+    let m: u32 = d.next()?.parse().ok()?;
+    let day: u32 = d.next()?.parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&day) || y < 1970 {
+        return None;
+    }
+    let time = rest
+        .strip_suffix('Z')
+        .unwrap_or_else(|| rest.split(['+', '-']).next().unwrap_or(rest));
+    let mut t = time.split(':');
+    let hh: u64 = t.next()?.parse().ok()?;
+    let mm: u64 = t.next()?.parse().ok()?;
+    let sec_part = t.next()?;
+    let ss: u64 = sec_part.split('.').next()?.parse().ok()?;
+    if hh > 23 || mm > 59 || ss > 60 {
+        return None;
+    }
+    let days = days_from_civil(y, m, day)?;
+    let secs = (days as u64)
+        .checked_mul(86_400)?
+        .checked_add(hh * 3600 + mm * 60 + ss)?;
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(secs))
+}
+
+/// Howard Hinnant's civil-from-epoch algorithm (days since 1970-01-01).
+fn days_from_civil(y: i64, m: u32, d: u32) -> Option<i64> {
+    let y = y - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400) as u32;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + i64::from(doe) - 719_468;
+    (days >= 0).then_some(days)
 }
 
 /// Tails of Claude Code and Codex transcripts written within `RECENT`.
@@ -227,7 +285,24 @@ mod tests {
         write(&h.path().join(".claude/sessions/11.json"), r#"{"pid":11}"#);
         let l = claude_live(h.path(), &|_| true);
         assert_eq!(l.since, Some(SystemTime::UNIX_EPOCH));
+        assert!(l.unnamed_live);
         assert!(claude_live(h.path(), &|_| false).since.is_none());
+    }
+
+    #[test]
+    fn claude_live_parses_iso8601_started_at() {
+        let h = TempDir::new().unwrap();
+        write(
+            &h.path().join(".claude/sessions/11.json"),
+            r#"{"pid":11,"sessionId":"s1","startedAt":"2026-12-28T00:00:00.000Z"}"#,
+        );
+        let l = claude_live(h.path(), &|_| true);
+        assert_eq!(l.ids, vec!["s1"]);
+        assert!(!l.unnamed_live);
+        assert_eq!(
+            l.since,
+            Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_416_000))
+        );
     }
 
     #[test]

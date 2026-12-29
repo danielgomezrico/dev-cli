@@ -46,6 +46,10 @@ pub struct CleanArgs {
     /// With --safe: skip these categories (comma separated)
     #[arg(long, value_enum, value_delimiter = ',', requires = "safe")]
     pub skip: Vec<Category>,
+    /// Also allow cleaning global shared caches below critical disk level
+    /// (still requires no build running; never cleans blocked/held items)
+    #[arg(long)]
+    pub global: bool,
     /// Re-check and report, delete nothing
     #[arg(short = 'n', long)]
     pub dry_run: bool,
@@ -121,12 +125,14 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
     let (roots, projects, chosen) = if a.safe {
         match super::plan::build(&a.path, &a.only, &a.skip, 3, runner) {
             Ok((p, _)) => {
-                let safe = p
+                let selected = p
                     .items
                     .into_iter()
-                    .filter(|i| i.status == Status::Safe)
+                    .filter(|i| {
+                        i.status == Status::Safe || (a.global && i.status == Status::Global)
+                    })
                     .collect();
-                (p.roots, p.projects, safe)
+                (p.roots, p.projects, selected)
             }
             Err(e) => return output::error(&e, vec![], output::EXIT_ERROR),
         }
@@ -176,6 +182,7 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         scan_roots: roots.clone(),
         project_roots: projects.clone(),
         tmp_roots: scan::tmp_roots(),
+        app_roots: scan::default_app_roots(),
     };
     let active = Duration::from_secs(cfg.get("worktree.active_hours") * 3600);
     let ctx = Ctx {
@@ -183,6 +190,7 @@ pub fn run(a: &CleanArgs, runner: &(dyn Runner + Sync)) -> i32 {
         safety: &safety,
         runner,
         active,
+        allow_global: a.global,
     };
 
     for (n, mut item) in chosen.into_iter().enumerate() {
@@ -353,6 +361,9 @@ fn rerun(a: &CleanArgs) -> String {
         s.push(' ');
         s.push_str(&a.ids.join(" "));
     }
+    if a.global {
+        s.push_str(" --global");
+    }
     if a.dry_run {
         s.push_str(" --dry-run");
     }
@@ -376,6 +387,7 @@ pub struct Ctx<'a> {
     pub safety: &'a SafetyCtx,
     pub runner: &'a dyn Runner,
     pub active: Duration,
+    pub allow_global: bool,
 }
 
 /// Re-check one saved item against the present: gone → no-op; in use,
@@ -413,7 +425,7 @@ pub fn recheck(item: &Item, act: &Activity, level: Level, ctx: &Ctx) -> Verdict 
     match classify::classify(c, act, ctx.projects) {
         Status::Blocked(r) => return Verdict::Refused(r),
         Status::Global => {
-            if let Err(e) = classify::global_allowed(level, act, ctx.projects) {
+            if let Err(e) = classify::global_allowed(level, ctx.allow_global, act, ctx.projects) {
                 return Verdict::Refused(e);
             }
         }
@@ -569,6 +581,7 @@ mod tests {
                 safety: &s,
                 runner,
                 active: DAY,
+                allow_global: false,
             },
         )
     }
@@ -669,13 +682,47 @@ mod tests {
         assert!(matches!(v, Verdict::Refused(r) if r.contains("critical")));
         assert!(matches!(
             check(
-                &item(c),
+                &item(c.clone()),
                 &idle(),
                 Level::Critical,
                 d.path(),
                 &FakeRunner::new(&[])
             ),
             Verdict::Go { .. }
+        ));
+        let s = safety(d.path());
+        let r = FakeRunner::new(&[]);
+        assert!(matches!(
+            recheck(
+                &item(c.clone()),
+                &idle(),
+                Level::Ok,
+                &Ctx {
+                    projects: &[],
+                    safety: &s,
+                    runner: &r,
+                    active: DAY,
+                    allow_global: true,
+                },
+            ),
+            Verdict::Go { .. }
+        ));
+        // Held items stay refused even when `allow_global` is true.
+        let held = item(c.with_hold("uninstalls IDE application"));
+        assert!(matches!(
+            recheck(
+                &held,
+                &idle(),
+                Level::Critical,
+                &Ctx {
+                    projects: &[],
+                    safety: &s,
+                    runner: &r,
+                    active: DAY,
+                    allow_global: true,
+                },
+            ),
+            Verdict::Refused(_)
         ));
     }
 
@@ -799,6 +846,7 @@ mod tests {
                 safety: &s,
                 runner: &r,
                 active: Duration::ZERO,
+                allow_global: false,
             },
         )
     }

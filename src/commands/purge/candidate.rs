@@ -18,6 +18,7 @@ pub enum Category {
     Temp,
     Logs,
     AgentData,
+    Apps,
     Xcode,
     Android,
     Emulators,
@@ -26,13 +27,14 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 11] = [
+    pub const ALL: [Category; 12] = [
         Category::Projects,
         Category::Extras,
         Category::Worktrees,
         Category::Temp,
         Category::Logs,
         Category::AgentData,
+        Category::Apps,
         Category::Xcode,
         Category::Android,
         Category::Emulators,
@@ -55,6 +57,7 @@ impl Category {
             Category::Temp => "Temp dirs",
             Category::Logs => "Logs",
             Category::AgentData => "AI agents & editors",
+            Category::Apps => "Apps & browsers",
             Category::Xcode => "Xcode",
             Category::Android => "Android SDK",
             Category::Emulators => "Emulators",
@@ -72,6 +75,7 @@ impl Category {
             Category::Temp => "nothing — leftover temporary files",
             Category::Logs => "nothing — old log output",
             Category::AgentData => "past sessions and logs are gone; the tools work the same",
+            Category::Apps => "re-downloaded or rebuilt by the app on next launch",
             Category::Xcode => "rebuilt or re-downloaded by Xcode on demand",
             Category::Android => "re-downloaded by the Android SDK manager",
             Category::Emulators => "device and its data are gone; recreate it to use again",
@@ -429,8 +433,8 @@ mod tests {
     #[test]
     fn category_all_is_in_declaration_order() {
         assert_eq!(Category::ALL[0], Category::Projects);
-        assert_eq!(Category::ALL[10], Category::Docker);
-        assert_eq!(Category::ALL.len(), 11);
+        assert_eq!(Category::ALL[11], Category::Docker);
+        assert_eq!(Category::ALL.len(), 12);
     }
 
     mod props {

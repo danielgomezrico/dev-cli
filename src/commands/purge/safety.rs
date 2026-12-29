@@ -9,6 +9,9 @@ pub struct SafetyCtx {
     pub scan_roots: Vec<PathBuf>,
     pub project_roots: Vec<PathBuf>,
     pub tmp_roots: Vec<PathBuf>,
+    /// System app directories (e.g. `/Applications`) where verified
+    /// JetBrains `.app` bundles may be uninstalled.
+    pub app_roots: Vec<PathBuf>,
 }
 
 const FORBIDDEN: &[&str] = &[
@@ -49,10 +52,14 @@ pub fn assert_deletable(path: &Path, ctx: &SafetyCtx) -> Result<(), String> {
         ("scan root", &ctx.scan_roots),
         ("project root", &ctx.project_roots),
         ("temp root", &ctx.tmp_roots),
+        ("applications root", &ctx.app_roots),
     ] {
         if roots.iter().any(|r| r == path) {
             return Err(format!("{}: is a {}", path.display(), what));
         }
+    }
+    if std::fs::symlink_metadata(path).is_err() {
+        return Err(format!("{}: does not exist", path.display()));
     }
     // Resolve the parent so a symlinked ancestor cannot lead outside the roots.
     let resolved = path
@@ -61,7 +68,7 @@ pub fn assert_deletable(path: &Path, ctx: &SafetyCtx) -> Result<(), String> {
         .zip(path.file_name())
         .map(|(parent, name)| parent.join(name))
         .ok_or_else(|| format!("{}: cannot resolve parent directory", path.display()))?;
-    let allowed = std::iter::once(&ctx.home)
+    let under_roots = std::iter::once(&ctx.home)
         .chain(ctx.scan_roots.iter())
         .chain(ctx.tmp_roots.iter())
         .filter(|root| !root.as_os_str().is_empty())
@@ -70,16 +77,49 @@ pub fn assert_deletable(path: &Path, ctx: &SafetyCtx) -> Result<(), String> {
                 && resolved
                     .starts_with(std::fs::canonicalize(root).unwrap_or_else(|_| root.clone()))
         });
-    if !allowed {
+    let under_apps = is_allowed_system_app(path, &resolved, &ctx.app_roots);
+    if !under_roots && !under_apps {
         return Err(format!(
             "{}: outside home, scan roots and temp roots",
             path.display()
         ));
     }
-    if std::fs::symlink_metadata(path).is_err() {
-        return Err(format!("{}: does not exist", path.display()));
-    }
     Ok(())
+}
+
+/// Verified JetBrains `.app` bundle sitting directly inside an `app_root`
+/// (e.g. `/Applications/IntelliJ IDEA.app`), never a symlink.
+pub fn is_jetbrains_app_bundle(path: &Path) -> bool {
+    if path.extension().and_then(|e| e.to_str()) != Some("app") {
+        return false;
+    }
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return false;
+    }
+    std::fs::read_to_string(path.join("Contents/Info.plist"))
+        .is_ok_and(|plist| plist.contains("<string>com.jetbrains."))
+}
+
+fn is_allowed_system_app(path: &Path, resolved: &Path, app_roots: &[PathBuf]) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    app_roots
+        .iter()
+        .filter(|r| !r.as_os_str().is_empty())
+        .any(|root| {
+            parent == root
+                && resolved.parent()
+                    == Some(
+                        std::fs::canonicalize(root)
+                            .unwrap_or_else(|_| root.clone())
+                            .as_path(),
+                    )
+                && is_jetbrains_app_bundle(path)
+        })
 }
 
 /// `/Volumes/<name>` exactly.
@@ -99,6 +139,7 @@ mod tests {
             scan_roots: vec![scan.to_path_buf()],
             project_roots: vec![scan.join("proj")],
             tmp_roots: vec![tmp.to_path_buf()],
+            app_roots: Vec::new(),
         }
     }
 
@@ -167,5 +208,34 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let c = ctx(home.path(), scan.path(), tmp.path());
         assert!(assert_deletable(&scan.path().join("gone/x"), &c).is_err());
+    }
+
+    #[test]
+    fn allows_only_verified_jetbrains_app_bundles_in_app_roots() {
+        let home = TempDir::new().unwrap();
+        let scan = TempDir::new().unwrap();
+        let tmp = TempDir::new().unwrap();
+        let apps = TempDir::new().unwrap();
+        let mut c = ctx(home.path(), scan.path(), tmp.path());
+        c.app_roots = vec![apps.path().to_path_buf()];
+
+        let idea = apps.path().join("IntelliJ IDEA.app");
+        std::fs::create_dir_all(idea.join("Contents")).unwrap();
+        std::fs::write(
+            idea.join("Contents/Info.plist"),
+            "<plist><dict><key>CFBundleIdentifier</key><string>com.jetbrains.intellij</string></dict></plist>",
+        )
+        .unwrap();
+        assert!(assert_deletable(&idea, &c).is_ok());
+
+        let safari = apps.path().join("Safari.app");
+        std::fs::create_dir_all(safari.join("Contents")).unwrap();
+        std::fs::write(
+            safari.join("Contents/Info.plist"),
+            "<plist><dict><key>CFBundleIdentifier</key><string>com.apple.Safari</string></dict></plist>",
+        )
+        .unwrap();
+        assert!(assert_deletable(&safari, &c).is_err());
+        assert!(assert_deletable(apps.path(), &c).is_err());
     }
 }

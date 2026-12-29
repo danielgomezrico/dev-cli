@@ -89,6 +89,10 @@ fn is_skip_dir(name: &str) -> bool {
         || matches!(
             name,
             "Library"
+                | ".claude"
+                | ".worktrees"
+                | ".worktree"
+                | ".agents"
                 | ".next"
                 | ".nuxt"
                 | ".turbo"
@@ -114,6 +118,12 @@ const MAX_DEPTH: usize = 6;
 pub fn find_extras(root: &Path) -> Vec<(PathBuf, bool)> {
     let mut found = Vec::new();
     walk(root, 0, &mut found);
+    for sub in [".claude/tmp", ".claude/cache"] {
+        let p = root.join(sub);
+        if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+            found.push((p, true));
+        }
+    }
     found.sort();
     found
 }
