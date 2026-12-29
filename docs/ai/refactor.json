@@ -210,10 +210,13 @@
       "files": [
         "src/commands/config*",
         "src/commands/install/*",
+        "src/commands/agent/*",
         "src/engine/config.rs",
         "src/engine/disk.rs",
         "src/engine/install_edit.rs",
         "src/engine/install_service.rs",
+        "src/engine/output.rs",
+        "src/engine/agent_service.rs",
         "docs/specs/*"
       ],
       "moves": {},
@@ -222,7 +225,7 @@
       "deletes": [],
       "breaks": [],
       "unaffected": {},
-      "done": false
+      "done": true
     },
     {
       "id": "agent-slice-and-wire",

@@ -1,6 +1,4 @@
-use serde_json::{Map, Value};
-
-use crate::wrappers::json;
+pub use crate::wrappers::json::{obj, JsonVal};
 use crate::wrappers::stdio::println_out;
 use crate::wrappers::toon;
 
@@ -10,7 +8,7 @@ pub const EXIT_USAGE: i32 = 2;
 
 #[derive(Debug, Default, Clone)]
 pub struct Doc {
-    fields: Map<String, Value>,
+    fields: Vec<(String, JsonVal)>,
 }
 
 impl Doc {
@@ -18,30 +16,29 @@ impl Doc {
         Self::default()
     }
 
-    pub fn set(mut self, key: &str, value: impl Into<Value>) -> Self {
-        self.fields.insert(key.to_string(), value.into());
+    pub fn set(mut self, key: &str, value: impl Into<JsonVal>) -> Self {
+        self.put(key, value);
         self
     }
 
-    pub fn put(&mut self, key: &str, value: impl Into<Value>) {
-        self.fields.insert(key.to_string(), value.into());
+    pub fn put(&mut self, key: &str, value: impl Into<JsonVal>) {
+        let val = value.into();
+        if let Some((_, slot)) = self.fields.iter_mut().find(|(k, _)| k == key) {
+            *slot = val;
+        } else {
+            self.fields.push((key.to_string(), val));
+        }
     }
 
     pub fn help(mut self, hints: Vec<String>) -> Self {
         if !hints.is_empty() {
-            self.fields.insert(
-                "help".to_string(),
-                Value::Array(hints.into_iter().map(Value::String).collect()),
-            );
+            self.put("help", JsonVal::from(hints));
         }
         self
     }
 
     pub fn render(&self) -> String {
-        let raw_json =
-            serde_json::to_string(&Value::Object(self.fields.clone())).unwrap_or_default();
-        let val = json::parse_str(&raw_json).unwrap_or_default();
-        toon::encode(&val)
+        toon::encode(&JsonVal::Obj(self.fields.clone()))
     }
 
     pub fn print(&self) {
@@ -54,16 +51,10 @@ pub fn error(msg: &str, help: Vec<String>, code: i32) -> i32 {
     code
 }
 
-pub fn table(rows: Vec<Vec<(&str, Value)>>) -> Value {
-    Value::Array(
+pub fn table(rows: Vec<Vec<(&str, JsonVal)>>) -> JsonVal {
+    JsonVal::Arr(
         rows.into_iter()
-            .map(|r| {
-                Value::Object(
-                    r.into_iter()
-                        .map(|(k, v)| (k.to_string(), v))
-                        .collect::<Map<String, Value>>(),
-                )
-            })
+            .map(|r| JsonVal::Obj(r.into_iter().map(|(k, v)| (k.to_string(), v)).collect()))
             .collect(),
     )
 }
@@ -84,7 +75,6 @@ pub fn truncate_middle(s: &str, max: usize) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn doc_keeps_insertion_order() {
@@ -97,8 +87,8 @@ mod tests {
         let d = Doc::new().set(
             "items",
             table(vec![
-                vec![("id", json!("a1")), ("size", json!("1 GB"))],
-                vec![("id", json!("b2")), ("size", json!("2 GB"))],
+                vec![("id", JsonVal::from("a1")), ("size", JsonVal::from("1 GB"))],
+                vec![("id", JsonVal::from("b2")), ("size", JsonVal::from("2 GB"))],
             ]),
         );
         assert_eq!(d.render(), "items[2]{id,size}:\n  a1,1 GB\n  b2,2 GB");

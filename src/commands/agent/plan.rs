@@ -2,15 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use serde_json::{json, Value};
-
 use crate::engine::agent_service::{
     disk_table, home_dir, load_config, self_pid, watched_volumes, worst, CmdRunner,
 };
 use crate::engine::candidate::{display_path, Category, Size};
 use crate::engine::classify::{self, Item, Status};
 use crate::engine::fs_size::compact_size;
-use crate::engine::output::{self, Doc};
+use crate::engine::output::{self, Doc, JsonVal};
 use crate::engine::plan_cache::{self as cache, SavedPlan};
 use crate::engine::purge_service::{collect, ScanRequest};
 
@@ -153,14 +151,14 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
         .map(|v| (v.device, display_path(&v.mount, &home)))
         .collect();
 
-    let rows: Vec<Vec<(&str, Value)>> = shown
+    let rows: Vec<Vec<(&str, JsonVal)>> = shown
         .iter()
         .map(|i| {
             fields
                 .iter()
                 .map(|f| match f {
-                    Field::Id => ("id", json!(i.id)),
-                    Field::Size => ("size", json!(size_text(i.candidate.size))),
+                    Field::Id => ("id", JsonVal::from(i.id.as_str())),
+                    Field::Size => ("size", JsonVal::from(size_text(i.candidate.size))),
                     Field::Path => {
                         let p = classify::shown_path(&i.candidate, &home);
                         let p_len = p.chars().count();
@@ -172,20 +170,21 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
                         if cut {
                             longest_cut = longest_cut.max(p_len);
                         }
-                        ("path", json!(t))
+                        ("path", JsonVal::from(t))
                     }
-                    Field::Status => ("status", json!(i.status.text())),
-                    Field::Category => ("category", json!(i.candidate.category.slug())),
+                    Field::Status => ("status", JsonVal::from(i.status.text())),
+                    Field::Category => ("category", JsonVal::from(i.candidate.category.slug())),
                     Field::Tier => (
                         "tier",
-                        json!(format!("{:?}", i.candidate.tier).to_lowercase()),
+                        JsonVal::from(format!("{:?}", i.candidate.tier).to_lowercase()),
                     ),
                     Field::Volume => (
                         "volume",
-                        json!(i
-                            .device
-                            .and_then(|d| vol_name.get(&d).cloned())
-                            .unwrap_or_else(|| "?".into())),
+                        JsonVal::from(
+                            i.device
+                                .and_then(|d| vol_name.get(&d).cloned())
+                                .unwrap_or_else(|| "?".into()),
+                        ),
                     ),
                 })
                 .collect()
@@ -200,34 +199,34 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
         format!(" --status {}", filter_text(&wanted).replace('/', ","))
     };
     let mut doc = Doc::new()
-        .set("roots", json!(roots))
+        .set("roots", roots.clone())
         .set("disk", disk_table(&vols, &home))
         .set(
             "count",
-            json!(format!(
+            format!(
                 "{} of {} {}",
                 shown.len(),
                 matching.len(),
                 filter_text(&wanted)
-            )),
+            ),
         )
-        .set("safe_total", json!(compact_size(sum("safe"))))
-        .set("global_total", json!(compact_size(sum("global"))))
-        .set("blocked", json!(blocked));
+        .set("safe_total", compact_size(sum("safe")))
+        .set("global_total", compact_size(sum("global")))
+        .set("blocked", blocked);
     if shown.is_empty() {
         doc.put(
             "items",
-            json!(format!(
+            format!(
                 "0 {} candidates under {} (blocked: {blocked})",
                 filter_text(&wanted),
                 roots.join(", ")
-            )),
+            ),
         );
     } else {
         doc.put("items", output::table(rows));
     }
     if !warnings.is_empty() {
-        doc.put("warnings", json!(warnings));
+        doc.put("warnings", warnings);
     }
 
     let mut help = Vec::new();

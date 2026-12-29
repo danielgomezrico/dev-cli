@@ -4,15 +4,13 @@ pub mod plan;
 
 use std::path::PathBuf;
 
-use serde_json::json;
-
 use crate::engine::agent_service::{
     bin_display, disk_table, home_dir, load_config, read_file_text, watched_volumes, worst,
     write_stdout_raw,
 };
 use crate::engine::disk::Level;
 use crate::engine::guide;
-use crate::engine::output::{self, Doc};
+use crate::engine::output::{self, Doc, JsonVal};
 
 #[derive(Debug, Default, Clone)]
 pub struct StatusArgs {
@@ -34,8 +32,8 @@ pub fn status(a: &StatusArgs, identify: bool) -> i32 {
     let vols = watched_volumes(&cfg, &[]);
     let mut doc = Doc::new();
     if identify {
-        doc.put("bin", json!(bin_display(&home)));
-        doc.put("description", json!(guide::DESCRIPTION));
+        doc.put("bin", JsonVal::from(bin_display(&home)));
+        doc.put("description", JsonVal::from(guide::DESCRIPTION));
     }
     doc.put("disk", disk_table(&vols, &home));
     let mut hints = guide::home_hints();

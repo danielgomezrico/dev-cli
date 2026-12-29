@@ -2,8 +2,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use serde_json::json;
-
 use crate::engine::agent_service::{
     disk_table, home_dir, load_config, self_pid, watched_volumes, CmdRunner,
 };
@@ -13,7 +11,7 @@ use crate::engine::deletion_log::{self, DeletionLog, Entry, Status as LogStatus}
 use crate::engine::disk::Level;
 use crate::engine::executor::{self, ExecOptions};
 use crate::engine::fs_size::{compact_size, dir_size, SizeMode};
-use crate::engine::output::{self, Doc};
+use crate::engine::output::{self, Doc, JsonVal};
 use crate::engine::plan_cache::{self as cache, Loaded};
 use crate::engine::preview;
 use crate::engine::safety::{assert_deletable, SafetyCtx};
@@ -232,10 +230,7 @@ pub fn run(a: &CleanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
     let vols_after = watched_volumes(&cfg, &roots);
     let mut doc = Doc::new();
     if rows.is_empty() {
-        doc.put(
-            "cleaned",
-            json!("0 items: nothing safe to delete right now"),
-        );
+        doc.put("cleaned", "0 items: nothing safe to delete right now");
     } else {
         doc.put(
             "cleaned",
@@ -243,9 +238,9 @@ pub fn run(a: &CleanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
                 rows.iter()
                     .map(|r| {
                         vec![
-                            ("id", json!(r.id)),
-                            ("result", json!(r.result)),
-                            ("freed", json!(compact_size(r.freed))),
+                            ("id", JsonVal::from(r.id.as_str())),
+                            ("result", JsonVal::from(r.result.as_str())),
+                            ("freed", JsonVal::from(compact_size(r.freed))),
                         ]
                     })
                     .collect(),
@@ -254,11 +249,11 @@ pub fn run(a: &CleanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
     }
     doc.put(
         if a.dry_run { "would_free" } else { "freed" },
-        json!(compact_size(freed)),
+        compact_size(freed),
     );
     doc.put("disk", disk_table(&vols_after, &home));
     if let Some(p) = &log_path {
-        doc.put("log", json!(p.display().to_string()));
+        doc.put("log", p.display().to_string());
     }
     let mut help = Vec::new();
     if let Some(e) = log_error {

@@ -1,8 +1,6 @@
-//! Free-space status per volume and the ok/warn/critical level.
-
 use std::path::{Path, PathBuf};
 
-use crate::wrappers::sys;
+use crate::wrappers::{fs, sys};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Thresholds {
@@ -31,7 +29,6 @@ impl Level {
     }
 }
 
-/// Big disks don't warn forever: the % rule only applies under the cap.
 pub fn level(free: u64, total: u64, t: &Thresholds) -> Level {
     let pct = free.saturating_mul(100).checked_div(total).unwrap_or(100);
     let below = |abs: u64, p: u64, cap: u64| free < abs || (pct < p && free < cap);
@@ -63,7 +60,7 @@ impl Volume {
 }
 
 pub fn volume_of(path: &Path, t: &Thresholds) -> Option<Volume> {
-    let existing = path.ancestors().find(|p| p.exists())?;
+    let existing = path.ancestors().find(|p| fs::symlink_metadata(p).is_ok())?;
     let (total, free) = sys::fs_space(existing)?;
     Some(Volume {
         mount: sys::mount_point(existing),
@@ -74,7 +71,6 @@ pub fn volume_of(path: &Path, t: &Thresholds) -> Option<Volume> {
     })
 }
 
-/// Distinct volumes holding `paths`, in first-seen order.
 pub fn volumes(paths: &[PathBuf], t: &Thresholds) -> Vec<Volume> {
     let mut out: Vec<Volume> = Vec::new();
     for p in paths {
@@ -90,6 +86,7 @@ pub fn volumes(paths: &[PathBuf], t: &Thresholds) -> Vec<Volume> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::env;
 
     const GB: u64 = 1 << 30;
 
@@ -108,20 +105,16 @@ mod tests {
     fn levels_follow_thresholds() {
         assert_eq!(level(4 * GB, 1000 * GB, &t()), Level::Critical);
         assert_eq!(level(12 * GB, 200 * GB, &t()), Level::Warn);
-        // 1.2% free and under the critical cap → critical even with 12 GB.
         assert_eq!(level(12 * GB, 1000 * GB, &t()), Level::Critical);
         assert_eq!(level(180 * GB, 1000 * GB, &t()), Level::Ok);
-        // 4 TB disk, 500 GB free = 12.5%: above the cap, so no warning.
         assert_eq!(level(500 * GB, 4000 * GB, &t()), Level::Ok);
-        // 10% free and under the cap → warn.
         assert_eq!(level(50 * GB, 500 * GB, &t()), Level::Warn);
-        // 4% free, under the critical cap → critical.
         assert_eq!(level(20 * GB, 500 * GB, &t()), Level::Critical);
     }
 
     #[test]
     fn volume_of_tmp() {
-        let v = volume_of(&std::env::temp_dir(), &t()).unwrap();
+        let v = volume_of(&env::temp_dir(), &t()).unwrap();
         assert!(v.total > 0);
     }
 }

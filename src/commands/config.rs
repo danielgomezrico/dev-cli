@@ -1,6 +1,6 @@
 use crate::engine::agent_service::{disk_table, home_dir, watched_volumes, ConfigReq};
 use crate::engine::config::{self, Config, Source};
-use crate::engine::output::{self, Doc};
+use crate::engine::output::{self, Doc, JsonVal};
 
 pub fn run(req: &ConfigReq) -> i32 {
     let mut cfg = match config::load_repairable() {
@@ -117,10 +117,10 @@ fn list_keys(cfg: &Config) -> i32 {
         .map(|k| {
             let (v, src) = cfg.resolve(k.key);
             vec![
-                ("key", serde_json::json!(k.key)),
+                ("key", JsonVal::from(k.key)),
                 ("value", config::value_json(k.kind, v)),
                 ("default", config::value_json(k.kind, k.default)),
-                ("source", serde_json::json!(src.as_str())),
+                ("source", JsonVal::from(src.as_str())),
             ]
         })
         .collect();

@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 use crate::engine::config;
 use crate::engine::disk::{self, Level, Volume};
 use crate::engine::fs_size::compact_size;
-use crate::engine::output::{self, Doc};
+use crate::engine::output::{self, Doc, JsonVal};
 use crate::wrappers::env;
 use crate::wrappers::fs;
+use crate::wrappers::json;
 pub use crate::wrappers::process::Runner as CmdRunner;
 use crate::wrappers::stdio::{print_out, println_out, read_stdin_to_string};
 
@@ -54,18 +55,18 @@ pub fn watched_volumes(cfg: &config::Config, extra: &[PathBuf]) -> Vec<Volume> {
     disk::volumes(&paths, &cfg.thresholds())
 }
 
-pub fn disk_table(vols: &[Volume], home: &Path) -> serde_json::Value {
+pub fn disk_table(vols: &[Volume], home: &Path) -> JsonVal {
     output::table(
         vols.iter()
             .map(|v| {
                 vec![
                     (
                         "volume",
-                        serde_json::json!(crate::engine::candidate::display_path(&v.mount, home)),
+                        JsonVal::from(crate::engine::candidate::display_path(&v.mount, home)),
                     ),
-                    ("free", serde_json::json!(compact_size(v.free))),
-                    ("pct", serde_json::json!(format!("{}%", v.pct_free()))),
-                    ("level", serde_json::json!(v.level.as_str())),
+                    ("free", JsonVal::from(compact_size(v.free))),
+                    ("pct", JsonVal::from(format!("{}%", v.pct_free()))),
+                    ("level", JsonVal::from(v.level.as_str())),
                 ]
             })
             .collect(),
@@ -113,6 +114,14 @@ pub fn write_stdout_line(text: &str) {
 
 pub fn read_stdin_payload() -> String {
     read_stdin_to_string()
+}
+
+pub fn parse_hook_json(input: &str) -> Option<JsonVal> {
+    json::parse_str(input).ok()
+}
+
+pub fn minify_hook_json(val: &JsonVal) -> String {
+    json::to_minified_string(val)
 }
 
 pub fn emit_doc(doc: Doc) {

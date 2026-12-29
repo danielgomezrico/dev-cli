@@ -9,6 +9,9 @@ use crate::wrappers::stdio::eprintln_out;
 use crate::wrappers::sys;
 use crate::wrappers::tui;
 
+#[cfg(test)]
+pub use crate::wrappers::test_support::TempSandbox;
+
 pub fn is_interactive_terminal() -> bool {
     sys::stdin_is_tty() && tui::stdout_is_tty()
 }
@@ -81,4 +84,29 @@ pub fn apply_file_change(file: &Path, after: Option<&str>) -> Result<(), String>
         }
         Some(text) => fs::atomic_write(&target, "dev-tmp", text),
     }
+}
+
+#[cfg(test)]
+pub fn create_dir_all(path: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(path)
+}
+
+#[cfg(test)]
+pub fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    fs::write_string(path, text)
+}
+
+#[cfg(test)]
+pub fn read_text(path: &Path) -> std::io::Result<String> {
+    fs::read_to_string(path)
+}
+
+#[cfg(test)]
+pub fn is_symlink(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+#[cfg(all(test, unix))]
+pub fn make_unix_symlink(original: &Path, link: &Path) -> std::io::Result<()> {
+    fs::unix_symlink(original, link)
 }
