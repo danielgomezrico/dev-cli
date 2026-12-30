@@ -26,6 +26,8 @@ class Result:
     shown: tuple[str, ...]
     found: tuple[str, ...] = ()
     broken: str = ""
+    raw_lines: tuple[str, ...] = ()
+    exit_code: int = 0
 
 
 def run(command: str, root: Path) -> Run:
@@ -56,14 +58,28 @@ def _breakage(done: Run, sharing: list[Rule]) -> str:
 def result_of(rule: Rule, done: Run, sharing: list[Rule]) -> Result:
     broken = _breakage(done, sharing)
     if broken:
-        return Result(rule, 0, done.lines[-SHOWN:], broken=broken)
+        return Result(rule, 0, done.lines[-SHOWN:], broken=broken, raw_lines=done.lines[-SHOWN:], exit_code=done.code)
     if not rule.raw.get("finding"):
         failed = (f"exit {done.code}: {' / '.join(done.lines[-SHOWN:])}",) if done.code else ()
-        return Result(rule, len(failed), done.lines[-SHOWN:] if done.code else (), failed)
+        return Result(
+            rule,
+            len(failed),
+            done.lines[-SHOWN:] if done.code else (),
+            failed,
+            raw_lines=done.lines[-SHOWN:],
+            exit_code=done.code,
+        )
     found = _matches(rule, done)
     context = rule.raw.get("context", 0)
     shown = dict.fromkeys(at for start in found[:SHOWN] for at in range(start, min(start + context + 1, len(done.lines))))
-    return Result(rule, len(found), tuple(done.lines[at] for at in shown), tuple(done.lines[at] for at in found))
+    return Result(
+        rule,
+        len(found),
+        tuple(done.lines[at] for at in shown),
+        tuple(done.lines[at] for at in found),
+        raw_lines=done.lines[-SHOWN:],
+        exit_code=done.code,
+    )
 
 
 def evaluate(wanted: list[Rule], checks: list[Rule], root: Path) -> list[Result]:

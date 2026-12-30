@@ -78,6 +78,11 @@ def _result_with(rule: Rule, rules: list[Rule], root: Path, files: dict[str, str
         return evaluate([rule], rules, root)[0]
 
 
+def _snippet(lines: list[str] | tuple[str, ...]) -> str:
+    kept = [line.strip() for line in lines[:3] if line.strip()]
+    return f" [{' | '.join(kept)[:240]}]" if kept else ""
+
+
 def prove(rule: Rule, rules: list[Rule], root: Path, before: Result) -> str:
     probe = rule.raw["probe"]
     unsafe = [file for file in {**probe["bad"], **probe["good"]} if not _is_safe_to_change(root, file)]
@@ -94,7 +99,10 @@ def prove(rule: Rule, rules: list[Rule], root: Path, before: Result) -> str:
         return f"BROKEN: {broken}"
     if bad.count <= before.count:
         hint = "" if probe.get("fixed_names") else ". The new files got random names; set fixed_names when the name matters"
-        return f"DEAD: it does not see its planted violation{hint}"
+        unmatched = [line for line in bad.raw_lines if line not in before.raw_lines] or list(bad.raw_lines)
+        detail = f"; exit {bad.exit_code} output did not match finding:{_snippet(unmatched)}" if unmatched else ""
+        return f"DEAD: it does not see its planted violation{hint}{detail}"
     if good.count > before.count:
-        return "TOO STRICT: it refuses its correct sample"
+        added = [line for line in good.found if line not in before.found] or list(good.shown)
+        return f"TOO STRICT: it refuses its correct sample{_snippet(added)}"
     return ""

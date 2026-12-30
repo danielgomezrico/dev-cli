@@ -13,7 +13,7 @@ OFF_STATES = ("planned", "noSource", "notApplicable")
 ONLY = "state"
 ID = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z0-9][a-zA-Z0-9-]*)+$")
 STATE = re.compile(r"^([a-zA-Z]+)\s*(?::\s*(.*))?$")
-NAMED = re.compile(r'^`([^`]+)`\s+"(.+)"$')
+NAMED = re.compile(r'^`([^`]+)`\s+"([^"]+)"$')
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,40 @@ def variant_labels(config: Config) -> dict[str, str]:
     return config.variants or {ONLY: "State"}
 
 
+def split_test_refs(raw: str) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
+    in_quote = False
+    in_tick = False
+    escaped = False
+    for ch in raw:
+        if escaped:
+            current.append(ch)
+            escaped = False
+            continue
+        if ch == "\\" and in_quote:
+            current.append(ch)
+            escaped = True
+            continue
+        if ch == '"' and not in_tick:
+            in_quote = not in_quote
+            current.append(ch)
+        elif ch == "`" and not in_quote:
+            in_tick = not in_tick
+            current.append(ch)
+        elif ch in (",", ";") and not in_quote and not in_tick:
+            piece = "".join(current).strip()
+            if piece:
+                parts.append(piece)
+            current = []
+        else:
+            current.append(ch)
+    tail = "".join(current).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
 def _state_of(raw: str) -> State:
     text = raw.strip()
     if text == "ready":
@@ -55,7 +89,7 @@ def _state_of(raw: str) -> State:
     return State(None)
 
 
-def _test_problem(ref: str, config: Config) -> str | None:
+def _single_test_problem(ref: str, config: Config) -> str | None:
     if ref == "none" or ref in config.suites:
         return None
     match = NAMED.match(ref)
@@ -71,6 +105,13 @@ def _test_problem(ref: str, config: Config) -> str | None:
     return None
 
 
+def _test_problems(raw_ref: str, config: Config) -> list[str]:
+    refs = split_test_refs(raw_ref)
+    if len(refs) > 1 and "none" in refs:
+        return ['Tests: do not combine `none` with named test references']
+    return [problem for ref in refs if (problem := _single_test_problem(ref, config))]
+
+
 def _tests_of(raw: str, config: Config) -> tuple[dict[str, str], list[str]]:
     text = raw.strip()
     if not config.variants:
@@ -79,7 +120,7 @@ def _tests_of(raw: str, config: Config) -> tuple[dict[str, str], list[str]]:
     problems = []
     if text == "none":
         return tests, problems
-    for part in filter(None, (piece.strip() for piece in text.split(";"))):
+    for part in split_test_refs(text):
         key, _, ref = part.partition(" ")
         if key not in config.variants:
             problems.append(
@@ -120,7 +161,8 @@ def feature_of(section: Section, config: Config) -> Feature:
         problems.append(f"Id `{feature_id}` is not <area>.<feature>[.<part>] in lower case")
     for key, label in variants.items():
         problems += _state_problems(key, label, states[key], tests)
-    problems += filter(None, (_test_problem(ref, config) for ref in tests.values()))
+    for ref in tests.values():
+        problems += _test_problems(ref, config)
     if labels.get("Where", "").strip() and not where:
         problems.append("Where names no path in backticks")
     return Feature(
@@ -145,5 +187,3 @@ def feature_problems(features: list[Feature], config: Config) -> list[Problem]:
             messages.append(f"a second entry has the Id `{feature.id}`")
         problems += [Problem(feature.file, feature.line, message) for message in messages]
     return problems
-
-

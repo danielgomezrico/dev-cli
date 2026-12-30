@@ -16,6 +16,7 @@ PATH_WITH_SYMBOLS = re.compile(r"`([^`\n]+)`\s*\(([^()]*)\)")
 SYMBOL = re.compile(r"^[A-Za-z_$][\w$]*$")
 WHEN = re.compile(r"^\d{4}-\d{2}-\d{2}\b.*\b(accepted|proposed|recorded|replaced by)\b", re.I)
 WILDCARD = re.compile(r"[*<]")
+GUIDE_FILES = ("README.md", "tasks.md")
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,10 @@ class Problem:
     file: str
     line: int
     message: str
+
+
+def _is_guide_or_generated(file: str) -> bool:
+    return file.startswith("docs/ai/") or posixpath.basename(file) in GUIDE_FILES
 
 
 def labels_of(text: str) -> dict[str, str]:
@@ -49,14 +54,15 @@ def labels_of(text: str) -> dict[str, str]:
 
 def is_feature(section: Section, features_prefix: str) -> bool:
     return (
-        section.file.startswith(features_prefix)
+        not _is_guide_or_generated(section.file)
+        and section.file.startswith(features_prefix)
         and section.level == 2
         and "Id" in labels_of(section.text)
     )
 
 
 def is_decision(section: Section) -> bool:
-    return len(set(LABELS) & set(labels_of(section.text))) >= 3
+    return not _is_guide_or_generated(section.file) and len(set(LABELS) & set(labels_of(section.text))) >= 3
 
 
 def _unique(values: Iterable[str]) -> list[str]:

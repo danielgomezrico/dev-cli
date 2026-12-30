@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +18,8 @@ CONTROL_FILES = (".gitignore", ".gitnexusignore")
 UNFINISHED = ("incrementalInProgress", "embeddingCheckpoint")
 CODE = "['Function', 'Method', 'Class', 'Constructor', 'Interface', 'Struct', 'Enum', 'Trait', 'TypeAlias', 'Const', 'Variable']"
 EDGES = "['IMPORTS', 'CALLS', 'EXTENDS', 'IMPLEMENTS', 'INHERITS', 'USES', 'ACCESSES', 'METHOD_IMPLEMENTS', 'METHOD_OVERRIDES']"
+TRANSIENT_ERRORS = ("ladybugdb unavailable", "another process may be rebuilding", "database is locked", "std::bad_alloc")
+RETRY_DELAYS = (0.2, 0.5, 1.0)
 
 
 @dataclass(frozen=True)
@@ -47,20 +51,38 @@ class GitNexus:
             raise SystemExit(f"THE GRAPH IS UNFINISHED ({', '.join(unfinished)}). Run in {primary}: gitnexus analyze --index-only")
         self.commit: str = facts.get("lastCommit", "")
 
+    def _cli_prefix(self) -> list[str]:
+        if shutil.which("gitnexus"):
+            return ["gitnexus"]
+        local_runner = self.primary / ".gitnexus/run.cjs"
+        if local_runner.is_file() and shutil.which("node"):
+            return ["node", str(local_runner)]
+        return ["gitnexus"]
+
+    def _exec_cypher(self, query: str) -> tuple[int, str, str]:
+        command = [*self._cli_prefix(), "cypher", "-r", str(self.primary), "-l", ALL_ROWS, query]
+        for attempt in range(len(RETRY_DELAYS) + 1):
+            # A pipe loses everything after 64 KB, because the CLI exits before it is drained. A file does not.
+            with tempfile.TemporaryFile("w+", encoding="utf-8") as out:
+                try:
+                    done = subprocess.run(command, stdout=out, stderr=subprocess.PIPE, text=True, check=False)
+                except FileNotFoundError:
+                    raise SystemExit("gitnexus is not installed.") from None
+                out.seek(0)
+                printed = out.read().strip()
+            combined = f"{printed}\n{done.stderr}".lower()
+            if done.returncode != 0 and attempt < len(RETRY_DELAYS) and any(t in combined for t in TRANSIENT_ERRORS):
+                time.sleep(RETRY_DELAYS[attempt])
+                continue
+            return done.returncode, printed, done.stderr
+        return 1, "", ""
+
     def _rows(self, query: str, columns: int) -> list[list[str]]:
-        # A pipe loses everything after 64 KB, because the CLI exits before it is drained. A file does not.
-        with tempfile.TemporaryFile("w+", encoding="utf-8") as out:
-            command = ["gitnexus", "cypher", "-r", str(self.primary), "-l", ALL_ROWS, query]
-            try:
-                done = subprocess.run(command, stdout=out, stderr=subprocess.PIPE, text=True, check=False)
-            except FileNotFoundError:
-                raise SystemExit("gitnexus is not installed.") from None
-            out.seek(0)
-            printed = out.read().strip()
+        code, printed, stderr = self._exec_cypher(query)
         try:
             answer = json.loads(printed)
         except ValueError:
-            raise SystemExit(f"gitnexus gave no answer (exit {done.returncode}): {(printed or done.stderr)[:400]}") from None
+            raise SystemExit(f"gitnexus gave no answer (exit {code}): {(printed or stderr)[:400]}") from None
         if answer == []:
             return []
         if not isinstance(answer, dict) or "markdown" not in answer:
@@ -131,7 +153,13 @@ class GitNexus:
             return False
         command = ["git", "diff", "--name-only", "--diff-filter=ADR", self.commit, "--"]
         done = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
-        return done.returncode == 0 and not done.stdout.strip()
+        if done.returncode != 0 or done.stdout.strip():
+            return False
+        try:
+            self._rows("MATCH (f:File) RETURN f.filePath AS file LIMIT 1", 1)
+        except SystemExit:
+            return False
+        return True
 
 
 def main() -> int:

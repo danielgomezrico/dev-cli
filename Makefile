@@ -11,7 +11,7 @@ SPEC ?=
 SET ?= default
 CMD ?= cargo run -q -- agent status
 
-.PHONY: help setup clean run build build_release build_install build_uninstall build_skill build_site \
+.PHONY: help setup install clean run build build_release build_install build_uninstall build_skill build_site \
 	test test_unit test_e2e test_e2e_real test_mutation \
 	format lint lint_fmt lint_clippy lint_skill lint_rules lint_specs lint_ignores \
 	check check_quick check_change \
@@ -26,6 +26,8 @@ help: ## list all commands
 
 setup: ## configure hooks, fetch dependencies, verify secrets and tests
 	@bash tools/scripts/setup.sh
+
+install: build_install ## install dev binary locally via cargo
 
 clean: ## remove build artifacts and local spec index
 	@cargo clean

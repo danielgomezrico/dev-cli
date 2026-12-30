@@ -4,7 +4,7 @@ import subprocess
 from dataclasses import dataclass
 
 from config import Config
-from features import Feature
+from features import Feature, split_test_refs
 from graph import governs
 
 SHOW_LIMIT = 80_000
@@ -49,7 +49,15 @@ def sources_of(feature: Feature, config: Config) -> list[Source]:
 
 
 def tests_of(features: list[Feature]) -> list[str]:
-    return sorted({ref for feature in features for ref in feature.tests.values() if ref != "none"})
+    return sorted(
+        {
+            item
+            for feature in features
+            for raw in feature.tests.values()
+            for item in split_test_refs(raw)
+            if item != "none"
+        }
+    )
 
 
 def untested(features: list[Feature]) -> list[str]:

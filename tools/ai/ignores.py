@@ -153,7 +153,7 @@ def reader_problems(root: Path, tracked: set[str], noise: list[str], name: str, 
     ]
 
 
-def check(root: Path, everything: bool) -> int:
+def check(root: Path, everything: bool, strict: bool = False) -> int:
     path = root / TABLE
     if not path.is_file():
         print(f"{TABLE} does not exist. The skill ai-architecture:configure-ignores writes it.")
@@ -177,7 +177,7 @@ def check(root: Path, everything: bool) -> int:
         print(f"Not looked at on this machine, so not known: {', '.join(skipped)}")
     elif not problems:
         print("Each reader sees the source and nothing else.")
-    return 1 if problems else 0
+    return 1 if problems or (strict and skipped) else 0
 
 
 def _print_some(lines: list[str], everything: bool, indent: str = "") -> None:
@@ -242,11 +242,14 @@ def main() -> int:
         ("facts", "what looks wrong, before there is a table"),
         ("check", f"compare each reader with {TABLE}. 0: right, 1: findings, 2: it could not look"),
     ):
-        commands.add_parser(name, help=text).add_argument("--all", action="store_true", help="show every line")
+        sub = commands.add_parser(name, help=text)
+        sub.add_argument("--all", action="store_true", help="show every line")
+        if name == "check":
+            sub.add_argument("--strict", action="store_true", help="exit 1 if any reader was skipped on this machine")
     args = parser.parse_args()
     try:
         root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-        return check(root, args.all) if args.command == "check" else print_facts(root, args.all)
+        return check(root, args.all, getattr(args, "strict", False)) if args.command == "check" else print_facts(root, args.all)
     except (Unreadable, ValueError, TypeError, AttributeError) as error:
         print(f"BROKEN {error}")
         return 2

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import re
 import shlex
 import signal
+import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from fnmatch import fnmatch
 from pathlib import Path
@@ -20,6 +24,30 @@ from runner import Run, evaluate, last_line, report, run  # noqa: E402
 
 RENDERED = "docs/ai/rules.md"
 EXAMPLE_LINES = 25
+
+
+@contextmanager
+def _prove_lock(root: Path) -> Iterator[None]:
+    done = subprocess.run(
+        ["git", "rev-parse", "--git-dir"], cwd=root, capture_output=True, text=True, check=False
+    )
+    git_dir = (root / done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else None
+    if git_dir is None or not git_dir.is_dir():
+        yield
+        return
+    try:
+        handle = (git_dir / "ai-rules-prove.lock").open("w")
+    except OSError:
+        yield
+        return
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
 
 
 def _example(title: str, files: dict[str, str | dict]) -> list[str]:
@@ -164,10 +192,11 @@ def tighten(ledger: Ledger, _args: argparse.Namespace) -> int:
 def prove_all(ledger: Ledger, args: argparse.Namespace) -> int:
     rules = _chosen(ledger, args.ids)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    before = evaluate(rules, ledger.checks(), ledger.root)
-    found = {result.rule.id: prove(result.rule, ledger.checks(), ledger.root, result) for result in before}
-    problems = {name: problem for name, problem in found.items() if problem}
-    save_proofs(ledger, [r for r in rules if r.id not in problems], [r for r in rules if r.id in problems])
+    with _prove_lock(ledger.root):
+        before = evaluate(rules, ledger.checks(), ledger.root)
+        found = {result.rule.id: prove(result.rule, ledger.checks(), ledger.root, result) for result in before}
+        problems = {name: problem for name, problem in found.items() if problem}
+        save_proofs(ledger, [r for r in rules if r.id not in problems], [r for r in rules if r.id in problems])
     print("\n".join(f"{name}: {problem}" for name, problem in problems.items()) or f"{len(rules)} rules see their planted violation and accept their correct sample.")
     return 1 if problems else 0
 
