@@ -66,6 +66,7 @@ impl Monitoring {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
     use std::sync::Mutex;
 
     struct FakeMonitoring {
@@ -146,5 +147,46 @@ mod tests {
         let mon = subject(Vec::new());
         mon.report_error("none", "ignored");
         assert_eq!(mon.measure("noop", || 7), 7);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn fan_out_isolates_panics_and_preserves_measured_return_value(
+            topology in collection::vec(any::<bool>(), 0..10),
+            errors in collection::vec(("[a-z_]{1,12}", "[A-Za-z0-9 _:-]{0,24}"), 0..12),
+            ops in collection::vec(("[a-z_]{1,12}", any::<u64>()), 0..12),
+            measured_name in "[a-z_]{1,12}",
+            measured_result in any::<i64>(),
+        ) {
+            let mut healthy_sinks: Vec<Arc<FakeMonitoring>> = Vec::new();
+            let mut services: Vec<Arc<dyn MonitoringService>> = Vec::with_capacity(topology.len());
+            for is_healthy in topology {
+                if is_healthy {
+                    let sink = Arc::new(FakeMonitoring::new());
+                    healthy_sinks.push(sink.clone());
+                    services.push(sink);
+                } else {
+                    services.push(Arc::new(ThrowingMonitoring));
+                }
+            }
+            let mon = subject(services);
+            for (scope, msg) in &errors {
+                mon.report_error(scope, msg);
+            }
+            for (op, dur) in &ops {
+                mon.record_operation(op, *dur);
+            }
+            let got = mon.measure(&measured_name, || measured_result);
+            prop_assert_eq!(got, measured_result);
+            for sink in healthy_sinks {
+                prop_assert_eq!(&*sink.errors.lock().unwrap(), &errors);
+                let timings = sink.timings.lock().unwrap();
+                prop_assert_eq!(timings.len(), ops.len() + 1);
+                prop_assert_eq!(&timings[..ops.len()], ops.as_slice());
+                prop_assert_eq!(&timings[ops.len()].0, &measured_name);
+            }
+        }
     }
 }

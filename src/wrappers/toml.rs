@@ -11,6 +11,22 @@ impl Default for TomlDoc {
     }
 }
 
+fn upsert_in_table(doc: &mut DocumentMut, table: &str, key: &str, val: Item) {
+    if doc.get(table).and_then(Item::as_table_like).is_none() {
+        let mut tbl = Table::new();
+        if doc.as_table().is_empty() {
+            if let Some(leading) = doc.trailing().as_str().filter(|s| !s.is_empty()) {
+                tbl.decor_mut().set_prefix(leading.to_string());
+                doc.set_trailing("");
+            }
+        }
+        doc.insert(table, Item::Table(tbl));
+    }
+    if let Some(tbl) = doc.get_mut(table).and_then(Item::as_table_like_mut) {
+        tbl.insert(key, val);
+    }
+}
+
 impl TomlDoc {
     pub fn new() -> Self {
         Self {
@@ -52,19 +68,13 @@ impl TomlDoc {
 
     pub fn set_int(&mut self, dotted_key: &str, value: i64) {
         if let Some((table, name)) = dotted_key.split_once('.') {
-            if self.doc.get(table).and_then(Item::as_table).is_none() {
-                self.doc.insert(table, Item::Table(Table::new()));
-            }
-            self.doc[table][name] = toml_edit::value(value);
+            upsert_in_table(&mut self.doc, table, name, toml_edit::value(value));
         }
     }
 
     pub fn set_str(&mut self, dotted_key: &str, value: &str) {
         if let Some((table, name)) = dotted_key.split_once('.') {
-            if self.doc.get(table).and_then(Item::as_table).is_none() {
-                self.doc.insert(table, Item::Table(Table::new()));
-            }
-            self.doc[table][name] = toml_edit::value(value);
+            upsert_in_table(&mut self.doc, table, name, toml_edit::value(value));
         }
     }
 
@@ -90,38 +100,117 @@ pub fn ensure_bool(text: &str, table: &str, key: &str) -> Result<Option<String>,
         .map_err(|e| e.to_string().lines().next().unwrap_or("").to_string())?;
     if doc
         .get(table)
+        .and_then(Item::as_table_like)
         .and_then(|t| t.get(key))
         .and_then(Item::as_bool)
         == Some(true)
     {
         return Ok(None);
     }
-    if doc.get(table).and_then(Item::as_table_like).is_none() {
-        doc.insert(table, Item::Table(Table::new()));
-    }
-    doc[table][key] = toml_edit::value(true);
+    upsert_in_table(&mut doc, table, key, toml_edit::value(true));
     Ok(Some(doc.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
+    use std::collections::BTreeMap;
 
     fn subject(raw: &str) -> TomlDoc {
         TomlDoc::parse(raw).unwrap()
     }
 
     #[test]
-    fn preserves_comments_and_updates_keys() {
-        let mut doc = subject("# user comment\n[disk]\nwarn_pct = \"10%\"\n");
+    fn preserves_comments_and_inline_tables_and_updates_keys() {
+        let mut doc = subject("# user comment\ndisk = { warn_pct = \"10%\" }\n");
         doc.set_str("disk.warn_free", "25GB");
         doc.set_int("plan.limit", 40);
+        assert_eq!(
+            doc.get_scalar_text("disk.warn_pct"),
+            Some(Ok("10%".to_string()))
+        );
+        assert_eq!(
+            doc.get_scalar_text("disk.warn_free"),
+            Some(Ok("25GB".to_string()))
+        );
         assert_eq!(
             doc.get_scalar_text("plan.limit"),
             Some(Ok("40".to_string()))
         );
-        assert!(doc.render().starts_with("# user comment\n[disk]"));
+        assert!(doc.render().starts_with("# user comment\n"));
         assert!(doc.remove_key("plan.limit"));
         assert!(!doc.has_key("plan.limit"));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        fn crud_operations_round_trip_through_render_and_preserve_header_comments(
+            comment in "[A-Za-z0-9 _.-]{1,32}",
+            ops in collection::vec(
+                (
+                    0u8..3,
+                    arb_dotted_toml_key(),
+                    any::<i64>(),
+                    "[A-Za-z0-9_ ./:\"\\\\-]{0,24}",
+                ),
+                0..24
+            )
+        ) {
+            let header = format!("# {comment}\n");
+            let mut doc = subject(&header);
+            let mut expected: BTreeMap<String, String> = BTreeMap::new();
+            for (kind, dotted, num, text) in ops {
+                match kind {
+                    0 => {
+                        doc.set_int(&dotted, num);
+                        expected.insert(dotted, num.to_string());
+                    }
+                    1 => {
+                        doc.set_str(&dotted, &text);
+                        expected.insert(dotted, text);
+                    }
+                    _ => {
+                        let existed = expected.remove(&dotted).is_some();
+                        prop_assert_eq!(doc.remove_key(&dotted), existed);
+                        prop_assert!(!doc.remove_key(&dotted));
+                    }
+                }
+            }
+            let rendered = doc.render();
+            prop_assert!(rendered.starts_with(&header), "rendered={rendered:?}");
+            let reparsed = subject(&rendered);
+            for (k, exp) in &expected {
+                prop_assert!(doc.has_key(k));
+                prop_assert!(reparsed.has_key(k));
+                prop_assert_eq!(doc.get_scalar_text(k), Some(Ok(exp.clone())));
+                prop_assert_eq!(reparsed.get_scalar_text(k), Some(Ok(exp.clone())));
+            }
+        }
+
+        #[test]
+        fn ensure_bool_is_idempotent_across_standard_and_inline_tables(
+            table in arb_toml_ident(),
+            key in arb_toml_ident(),
+            inline in any::<bool>(),
+            sibling_val in 0i64..10_000,
+        ) {
+            prop_assume!(key != "keep");
+            let seed = if inline {
+                format!("# keep\n{table} = {{ keep = {sibling_val} }}\n")
+            } else {
+                format!("# keep\n[{table}]\nkeep = {sibling_val}\n")
+            };
+            let first = ensure_bool(&seed, &table, &key).unwrap().unwrap();
+            prop_assert!(first.starts_with("# keep\n"), "{first}");
+            prop_assert_eq!(ensure_bool(&first, &table, &key).unwrap(), None);
+            let parsed = subject(&first);
+            prop_assert_eq!(
+                parsed.get_scalar_text(&format!("{table}.keep")),
+                Some(Ok(sibling_val.to_string()))
+            );
+        }
     }
 }

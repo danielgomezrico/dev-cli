@@ -72,29 +72,49 @@ pub fn reset_sink() {
     set_sink(Arc::new(StderrSink));
 }
 
+fn is_secret_key(key: &str) -> bool {
+    let upper = key.to_ascii_uppercase();
+    upper.contains("KEY")
+        || upper.contains("TOKEN")
+        || upper.contains("SECRET")
+        || upper.contains("PASSWORD")
+}
+
+fn scrub_token(token: &str, out: &mut String) {
+    for sep in ['=', ':'] {
+        if let Some((k, v)) = token.split_once(sep) {
+            if is_secret_key(k) && !v.is_empty() {
+                out.push_str(k);
+                out.push(sep);
+                out.push_str("[REDACTED]");
+                return;
+            }
+            if sep == '=' {
+                if let Some(pos) = v.find("op://") {
+                    out.push_str(k);
+                    out.push('=');
+                    out.push_str(&v[..pos]);
+                    out.push_str("op://[REDACTED]");
+                    return;
+                }
+            }
+        }
+    }
+    if let Some(pos) = token.find("op://") {
+        out.push_str(&token[..pos]);
+        out.push_str("op://[REDACTED]");
+    } else {
+        out.push_str(token);
+    }
+}
+
 pub fn scrub_secrets(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for (idx, token) in raw.split_whitespace().enumerate() {
         if idx > 0 {
             out.push(' ');
         }
-        if token.starts_with("op://") {
-            out.push_str("op://[REDACTED]");
-        } else if let Some((k, _)) = token.split_once('=') {
-            let upper = k.to_ascii_uppercase();
-            if upper.contains("KEY")
-                || upper.contains("TOKEN")
-                || upper.contains("SECRET")
-                || upper.contains("PASSWORD")
-            {
-                out.push_str(k);
-                out.push_str("=[REDACTED]");
-            } else {
-                out.push_str(token);
-            }
-        } else {
-            out.push_str(token);
-        }
+        scrub_token(token, &mut out);
     }
     out
 }

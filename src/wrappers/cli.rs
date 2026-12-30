@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, Command, CommandFactory, Parser, Subcommand, ValueEnum};
 
+use super::cli_types::parse_size_arg;
 pub use super::cli_types::{
     CliAction, CliAgent, CliCategory, CliCleanReq, CliConfigAction, CliField, CliHookKind,
     CliInstallReq, CliParseOutcome, CliPlanReq, CliPurgeReq, CliSkillReq, CliStatusFilter,
@@ -132,29 +133,6 @@ impl From<RawAgent> for CliAgent {
             RawAgent::Copilot => Self::Copilot,
         }
     }
-}
-
-fn parse_size_arg(text: &str) -> Result<u64, String> {
-    let t = text.trim().to_ascii_uppercase();
-    let split = t
-        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-        .unwrap_or(t.len());
-    let (num, unit) = t.split_at(split);
-    let n: f64 = num
-        .parse()
-        .map_err(|_| format!("`{text}` is not a size (e.g. 20GB)"))?;
-    let mult: u64 = match unit.trim() {
-        "" | "B" => 1,
-        "K" | "KB" => 1 << 10,
-        "M" | "MB" => 1 << 20,
-        "G" | "GB" => 1 << 30,
-        "T" | "TB" => 1 << 40,
-        _ => return Err(format!("`{text}` is not a size (e.g. 20GB)")),
-    };
-    if n < 0.0 || !n.is_finite() {
-        return Err(format!("`{text}` is not a size (e.g. 20GB)"));
-    }
-    Ok((n * mult as f64).round() as u64)
 }
 
 #[derive(Parser)]
@@ -587,6 +565,7 @@ fn usage(cmd: &Command, path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
 
     fn parse_err(args: &[&str]) -> String {
         let argv: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
@@ -624,5 +603,39 @@ mod tests {
             parse_argv(&["dev".into(), "--version".into()]),
             CliParseOutcome::Version
         );
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        fn unknown_flags_across_subcommands_always_emit_structured_toon_errors(
+            sub_idx in 0usize..6,
+            flag_name in "[a-z]{4,10}",
+        ) {
+            let prefix: &[&str] = match sub_idx {
+                0 => &["dev"],
+                1 => &["dev", "purge"],
+                2 => &["dev", "agent", "status"],
+                3 => &["dev", "agent", "plan"],
+                4 => &["dev", "agent", "clean"],
+                _ => &["dev", "install"],
+            };
+            let bogus = format!("--zz-{flag_name}");
+            let mut argv: Vec<String> = prefix.iter().map(|s| (*s).to_string()).collect();
+            argv.push(bogus.clone());
+            match parse_argv(&argv) {
+                CliParseOutcome::UsageError(doc) => {
+                    let expected_path = prefix.join(" ");
+                    prop_assert!(
+                        doc.contains(&format!("error: unknown flag {bogus} for `{expected_path}`")),
+                        "{doc}"
+                    );
+                    let is_json = doc.trim_start().starts_with('{');
+                    prop_assert!(!is_json);
+                }
+                other => prop_assert!(false, "expected UsageError, got {other:?}"),
+            }
+        }
     }
 }

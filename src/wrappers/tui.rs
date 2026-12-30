@@ -474,9 +474,39 @@ pub fn terminal_width() -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
+
+    fn subject() -> TuiCursor {
+        TuiCursor::new()
+    }
 
     fn press(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn arb_tui_style() -> impl Strategy<Value = TuiStyle> {
+        let colors = prop_sample::select(vec![
+            TuiColor::Green,
+            TuiColor::Yellow,
+            TuiColor::Red,
+            TuiColor::Blue,
+            TuiColor::Cyan,
+            TuiColor::Magenta,
+            TuiColor::DarkGray,
+        ]);
+        (
+            prop_option::of(colors.clone()),
+            prop_option::of(colors),
+            any::<bool>(),
+            any::<bool>(),
+        )
+            .prop_map(|(fg, bg, bold, dim)| TuiStyle { fg, bg, bold, dim })
+    }
+
+    fn arb_tui_line() -> impl Strategy<Value = TuiLine> {
+        let span = ("[A-Za-z0-9_✓▸▾/ .-]{0,20}", arb_tui_style())
+            .prop_map(|(text, style)| TuiSpan::styled(text, style));
+        collection::vec(span, 0..5).prop_map(TuiLine::from_spans)
     }
 
     #[test]
@@ -515,5 +545,89 @@ mod tests {
         );
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(key_from_event(&ctrl_c, TuiInputMode::FilterText), Key::Quit);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        fn layout_widths_respect_pane_thresholds_and_monotonic_modal_clamps(
+            w1 in 0u16..400,
+            w2 in 0u16..400,
+            h in 0u16..200,
+        ) {
+            let tw = tree_width_for(w1, h);
+            if w1 >= WIDE {
+                prop_assert!(tw >= 40 && tw <= w1);
+                prop_assert_eq!(tw, (w1 - SIDE_PANE).max(40));
+            } else {
+                prop_assert_eq!(tw, w1);
+            }
+            let c1 = confirm_inner_width_for(w1);
+            let c2 = confirm_inner_width_for(w2);
+            prop_assert!((28..=94).contains(&c1));
+            if w1 <= w2 {
+                prop_assert!(c1 <= c2);
+            }
+        }
+
+        #[test]
+        fn filter_mode_passes_every_printable_char_while_ctrl_c_always_quits(
+            ch in any::<char>(),
+            nav_mode in any::<bool>(),
+        ) {
+            let mode = if nav_mode {
+                TuiInputMode::Navigate
+            } else {
+                TuiInputMode::FilterText
+            };
+            let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+            prop_assert_eq!(key_from_event(&ctrl_c, mode), Key::Quit);
+
+            let plain = press(KeyCode::Char(ch));
+            prop_assert_eq!(
+                key_from_event(&plain, TuiInputMode::FilterText),
+                Key::Char(ch)
+            );
+            if !matches!(ch, ' ' | 'a' | 'n' | '/' | 'q' | 'h' | 'j' | 'k' | 'l') {
+                prop_assert_eq!(
+                    key_from_event(&plain, TuiInputMode::Navigate),
+                    Key::Char(ch)
+                );
+            }
+        }
+
+        #[test]
+        fn span_char_counts_and_headless_frame_buffer_dimensions_hold(
+            header in arb_tui_line(),
+            leaf_lines in collection::vec(arb_tui_line(), 0..8),
+            confirm in prop_option::of(collection::vec(arb_tui_line(), 1..4)),
+            width in 40u16..150,
+            height in 10u16..40,
+        ) {
+            for sp in &header.spans {
+                prop_assert_eq!(sp.char_count(), sp.text.chars().count());
+            }
+            let items: Vec<TuiTreeNode> = leaf_lines
+                .into_iter()
+                .enumerate()
+                .map(|(id, line)| TuiTreeNode {
+                    id,
+                    line,
+                    children: Vec::new(),
+                })
+                .collect();
+            let view = TuiFrameView {
+                header,
+                items,
+                details: vec![TuiLine::plain("detail")],
+                footer: vec![TuiLine::plain("footer")],
+                confirm_lines: confirm,
+            };
+            let mut cursor = subject();
+            let rendered = render_buffer(&mut cursor, width, height, view);
+            let rows: Vec<&str> = rendered.split('\n').collect();
+            prop_assert_eq!(rows.len(), height as usize);
+        }
     }
 }

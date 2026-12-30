@@ -36,7 +36,6 @@ pub fn parse_size(text: &str) -> Option<u64> {
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(t.len());
     let (num, unit) = t.split_at(split);
-    let n: f64 = num.parse().ok()?;
     let mult: u64 = match unit.trim() {
         "" | "B" => 1,
         "K" | "KB" => 1 << 10,
@@ -45,10 +44,15 @@ pub fn parse_size(text: &str) -> Option<u64> {
         "T" | "TB" => 1 << 40,
         _ => return None,
     };
-    if n < 0.0 || !n.is_finite() {
+    if !num.is_empty() && !num.contains('.') {
+        return num.parse::<u64>().ok()?.checked_mul(mult);
+    }
+    let n: f64 = num.parse().ok()?;
+    let scaled = (n * mult as f64).round();
+    if n < 0.0 || !scaled.is_finite() || scaled > u64::MAX as f64 {
         return None;
     }
-    Some((n * mult as f64).round() as u64)
+    Some(scaled as u64)
 }
 
 #[cfg(test)]

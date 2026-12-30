@@ -294,12 +294,40 @@ where
     I: IntoIterator<Item = (K, JsonVal)>,
     K: Into<String>,
 {
-    JsonVal::Obj(fields.into_iter().map(|(k, v)| (k.into(), v)).collect())
+    let mut out = JsonVal::empty_obj();
+    for (k, v) in fields {
+        out.set_field(k, v);
+    }
+    out
+}
+
+#[cfg(test)]
+pub(super) fn arb_canonical_json(
+) -> impl crate::wrappers::test_support::prop::Strategy<Value = JsonVal> {
+    use crate::wrappers::test_support::prop::*;
+    let leaf = prop_oneof![
+        Just(JsonVal::Null),
+        any::<bool>().prop_map(JsonVal::Bool),
+        any::<u64>().prop_map(JsonVal::Uint),
+        (i64::MIN..=-1i64).prop_map(JsonVal::Int),
+        (-1.0e12f64..1.0e12f64)
+            .prop_filter("fractional finite float", |f| f.is_finite()
+                && f.fract() != 0.0)
+            .prop_map(JsonVal::Float),
+        "[A-Za-z0-9_ ./:-]{0,24}".prop_map(JsonVal::Str),
+    ];
+    leaf.prop_recursive(3, 24, 6, |inner| {
+        prop_oneof![
+            collection::vec(inner.clone(), 0..6).prop_map(JsonVal::Arr),
+            collection::vec(("[a-z][a-z0-9_]{0,10}", inner), 0..6).prop_map(obj),
+        ]
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
 
     fn subject() -> JsonVal {
         obj([
@@ -309,12 +337,109 @@ mod tests {
     }
 
     #[test]
-    fn preserves_field_order_and_round_trips_minified_and_pretty() {
+    fn preserves_field_order_dedupes_keys_and_round_trips_minified_and_pretty() {
         let doc = subject();
         let min = to_minified_string(&doc);
         assert_eq!(min, "{\"zeta\":1,\"alpha\":\"two\"}");
         let parsed = parse_str(&min).unwrap();
         assert_eq!(parsed, doc);
         assert!(to_pretty_string(&doc).contains("  \"zeta\": 1"));
+
+        let dup = obj([("k", JsonVal::from(1_u64)), ("k", JsonVal::from(2_u64))]);
+        assert_eq!(dup.get("k"), Some(&JsonVal::from(2_u64)));
+        assert_eq!(parse_str(&to_minified_string(&dup)).unwrap(), dup);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        fn canonical_json_round_trips_minified_and_pretty_preserving_key_order(
+            val in arb_canonical_json()
+        ) {
+            let min = to_minified_string(&val);
+            prop_assert!(!min.contains('\n'));
+            let parsed_min = parse_str(&min).unwrap();
+            prop_assert_eq!(&parsed_min, &val);
+            let parsed_pretty = parse_str(&to_pretty_string(&val)).unwrap();
+            prop_assert_eq!(&parsed_pretty, &val);
+            if let (Some(orig_entries), Some(parsed_entries)) =
+                (val.as_object(), parsed_min.as_object())
+            {
+                let orig_keys: Vec<&str> = orig_entries.iter().map(|(k, _)| k.as_str()).collect();
+                let parsed_keys: Vec<&str> =
+                    parsed_entries.iter().map(|(k, _)| k.as_str()).collect();
+                prop_assert_eq!(parsed_keys, orig_keys);
+            }
+        }
+
+        #[test]
+        fn obj_builder_and_mutations_keep_unique_keys_matching_serialized_json(
+            seed in collection::vec(("[a-d]", any::<u64>()), 0..16),
+            ops in collection::vec((0u8..3, "[a-f]", any::<u64>()), 0..24),
+        ) {
+            let mut doc = obj(seed.into_iter().map(|(k, v)| (k, JsonVal::from(v))));
+            prop_assert_eq!(&parse_str(&to_minified_string(&doc)).unwrap(), &doc);
+            let mut expected: Vec<(String, u64)> = doc
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_u64().unwrap()))
+                .collect();
+            for (kind, key, num) in ops {
+                match kind {
+                    0 => {
+                        doc.set_field(key.clone(), num);
+                        if let Some(slot) = expected.iter_mut().find(|(k, _)| *k == key) {
+                            slot.1 = num;
+                        } else {
+                            expected.push((key, num));
+                        }
+                    }
+                    1 => {
+                        let _ = doc.entry_or_insert(&key, JsonVal::from(num));
+                        if !expected.iter().any(|(k, _)| *k == key) {
+                            expected.push((key, num));
+                        }
+                    }
+                    _ => {
+                        let removed = doc.remove_field(&key).and_then(|v| v.as_u64());
+                        let exp_removed = expected
+                            .iter()
+                            .position(|(k, _)| *k == key)
+                            .map(|idx| expected.remove(idx).1);
+                        prop_assert_eq!(removed, exp_removed);
+                    }
+                }
+            }
+            let actual: Vec<(String, u64)> = doc
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_u64().unwrap()))
+                .collect();
+            prop_assert_eq!(actual, expected);
+            prop_assert_eq!(parse_str(&to_minified_string(&doc)).unwrap(), doc);
+        }
+
+        #[test]
+        fn integer_accessors_coerce_losslessly_and_non_finite_floats_encode_to_null(
+            signed in any::<i64>(),
+            unsigned in any::<u64>(),
+        ) {
+            let j_signed = JsonVal::from(signed);
+            prop_assert_eq!(j_signed.as_i64(), Some(signed));
+            prop_assert_eq!(
+                j_signed.as_u64(),
+                (signed >= 0).then_some(signed as u64)
+            );
+
+            let j_unsigned = JsonVal::from(unsigned);
+            prop_assert_eq!(j_unsigned.as_u64(), Some(unsigned));
+            prop_assert_eq!(j_unsigned.as_i64(), i64::try_from(unsigned).ok());
+
+            prop_assert_eq!(to_minified_string(&JsonVal::from(f64::NAN)), "null");
+            prop_assert_eq!(to_minified_string(&JsonVal::from(f64::INFINITY)), "null");
+        }
     }
 }

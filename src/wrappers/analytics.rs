@@ -66,6 +66,7 @@ impl Analytics {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
     use std::sync::Mutex;
 
     struct FakeAnalytics {
@@ -98,6 +99,26 @@ mod tests {
         Analytics::new(services)
     }
 
+    fn arb_analytics_event() -> impl Strategy<Value = AnalyticsEvent> {
+        prop_oneof![
+            (0usize..10_000, any::<u64>()).prop_map(|(items_deleted, bytes_freed)| {
+                AnalyticsEvent::PurgeCompleted {
+                    items_deleted,
+                    bytes_freed,
+                }
+            }),
+            (0usize..10_000).prop_map(|candidates| AnalyticsEvent::AgentPlanCreated { candidates }),
+            (0usize..10_000, any::<u64>()).prop_map(|(items_deleted, bytes_freed)| {
+                AnalyticsEvent::AgentCleanCompleted {
+                    items_deleted,
+                    bytes_freed,
+                }
+            }),
+            "[a-z]{2,8}\\.[a-z_]{2,12}".prop_map(|key| AnalyticsEvent::ConfigUpdated { key }),
+            (0usize..16).prop_map(|agents| AnalyticsEvent::InstallUpdated { agents }),
+        ]
+    }
+
     #[test]
     fn two_fake_services_receive_typed_event() {
         let a = Arc::new(FakeAnalytics::new());
@@ -126,5 +147,34 @@ mod tests {
         let analytics = subject(Vec::new());
         analytics.emit(AnalyticsEvent::InstallUpdated { agents: 1 });
         assert_eq!(analytics.services.len(), 0);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn fan_out_delivers_exact_event_sequence_to_every_healthy_service_across_panics(
+            topology in collection::vec(any::<bool>(), 0..10),
+            events in collection::vec(arb_analytics_event(), 0..16),
+        ) {
+            let mut healthy_sinks: Vec<Arc<FakeAnalytics>> = Vec::new();
+            let mut services: Vec<Arc<dyn AnalyticsService>> = Vec::with_capacity(topology.len());
+            for is_healthy in topology {
+                if is_healthy {
+                    let sink = Arc::new(FakeAnalytics::new());
+                    healthy_sinks.push(sink.clone());
+                    services.push(sink);
+                } else {
+                    services.push(Arc::new(ThrowingAnalytics));
+                }
+            }
+            let analytics = subject(services);
+            for ev in &events {
+                analytics.emit(ev.clone());
+            }
+            for sink in healthy_sinks {
+                prop_assert_eq!(&*sink.events.lock().unwrap(), &events);
+            }
+        }
     }
 }

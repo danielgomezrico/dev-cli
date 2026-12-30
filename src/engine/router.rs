@@ -1,4 +1,7 @@
-use crate::wrappers::cli::{parse_argv, CliAction, CliConfigAction, CliHookKind, CliParseOutcome};
+use crate::wrappers::cli::{
+    parse_argv, CliAction, CliAgent, CliCategory, CliConfigAction, CliField, CliHookKind,
+    CliParseOutcome, CliStatusFilter,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfirmParams {
@@ -71,22 +74,80 @@ pub fn action_to_argv(action: &CliAction) -> Vec<String> {
     out
 }
 
+fn category_slug(c: CliCategory) -> &'static str {
+    match c {
+        CliCategory::Projects => "projects",
+        CliCategory::Extras => "extras",
+        CliCategory::Worktrees => "worktrees",
+        CliCategory::Temp => "temp",
+        CliCategory::Logs => "logs",
+        CliCategory::AgentData => "agent-data",
+        CliCategory::Apps => "apps",
+        CliCategory::Xcode => "xcode",
+        CliCategory::Android => "android",
+        CliCategory::Emulators => "emulators",
+        CliCategory::PackageCaches => "package-caches",
+        CliCategory::Docker => "docker",
+    }
+}
+
+fn field_slug(f: CliField) -> &'static str {
+    match f {
+        CliField::Id => "id",
+        CliField::Size => "size",
+        CliField::Path => "path",
+        CliField::Status => "status",
+        CliField::Category => "category",
+        CliField::Tier => "tier",
+        CliField::Volume => "volume",
+    }
+}
+
+fn status_slug(s: CliStatusFilter) -> &'static str {
+    match s {
+        CliStatusFilter::Safe => "safe",
+        CliStatusFilter::Global => "global",
+        CliStatusFilter::Blocked => "blocked",
+    }
+}
+
+fn agent_slug(a: CliAgent) -> &'static str {
+    match a {
+        CliAgent::Claude => "claude",
+        CliAgent::Codex => "codex",
+        CliAgent::Opencode => "opencode",
+        CliAgent::Gemini => "gemini",
+        CliAgent::Cursor => "cursor",
+        CliAgent::Aider => "aider",
+        CliAgent::Copilot => "copilot",
+    }
+}
+
+fn push_csv<T: Copy>(out: &mut Vec<String>, flag: &str, vals: &[T], fmt: fn(T) -> &'static str) {
+    if !vals.is_empty() {
+        let joined = vals.iter().copied().map(fmt).collect::<Vec<_>>().join(",");
+        out.extend([flag.to_string(), joined]);
+    }
+}
+
 fn append_purge_argv(out: &mut Vec<String>, req: &crate::wrappers::cli::CliPurgeReq) {
     out.push("purge".into());
     if req.log {
         out.push("--log".into());
-        return;
-    }
-    for (on, flag) in [
-        (req.dry_run, "--dry-run"),
-        (req.yes, "--yes"),
-        (req.all, "--all"),
-        (req.verbose, "--verbose"),
-    ] {
-        if on {
-            out.push(flag.into());
+    } else {
+        for (on, flag) in [
+            (req.dry_run, "--dry-run"),
+            (req.yes, "--yes"),
+            (req.all, "--all"),
+            (req.verbose, "--verbose"),
+        ] {
+            if on {
+                out.push(flag.into());
+            }
         }
     }
+    push_csv(out, "--only", &req.only, category_slug);
+    push_csv(out, "--skip", &req.skip, category_slug);
     if req.tmp_age != 3 {
         out.extend(["--tmp-age".into(), req.tmp_age.to_string()]);
     }
@@ -107,6 +168,7 @@ fn append_config_argv(out: &mut Vec<String>, cfg: &CliConfigAction) {
 
 fn append_install_argv(out: &mut Vec<String>, req: &crate::wrappers::cli::CliInstallReq) {
     out.push("install".into());
+    push_csv(out, "--agent", &req.agent, agent_slug);
     for (on, flag) in [
         (req.yes, "--yes"),
         (req.dry_run, "--dry-run"),
@@ -131,14 +193,24 @@ fn append_agent_argv(out: &mut Vec<String>, action: &CliAction) {
         }
         CliAction::AgentPlan(req) => {
             out.extend(["agent".into(), "plan".into()]);
+            push_csv(out, "--only", &req.only, category_slug);
+            push_csv(out, "--skip", &req.skip, category_slug);
             if let Some(lim) = req.limit {
                 out.extend(["--limit".into(), lim.to_string()]);
             }
+            push_csv(out, "--fields", &req.fields, field_slug);
+            push_csv(out, "--status", &req.status, status_slug);
             if req.full {
                 out.push("--full".into());
             }
             if req.tmp_age != 3 {
                 out.extend(["--tmp-age".into(), req.tmp_age.to_string()]);
+            }
+            if let Some(w) = req.warn {
+                out.extend(["--warn".into(), format!("{w}B")]);
+            }
+            if let Some(c) = req.critical {
+                out.extend(["--critical".into(), format!("{c}B")]);
             }
             out.extend(req.paths.iter().map(|p| p.to_string_lossy().to_string()));
         }
@@ -149,6 +221,8 @@ fn append_agent_argv(out: &mut Vec<String>, action: &CliAction) {
                 for p in &req.path {
                     out.extend(["--path".into(), p.to_string_lossy().to_string()]);
                 }
+                push_csv(out, "--only", &req.only, category_slug);
+                push_csv(out, "--skip", &req.skip, category_slug);
             } else {
                 out.extend(req.ids.iter().cloned());
             }
@@ -183,9 +257,47 @@ mod tests {
         CliCleanReq, CliInstallReq, CliPlanReq, CliPurgeReq, CliSkillReq, CliStatusReq,
     };
     use crate::wrappers::test_support::prop::*;
+    use std::path::PathBuf;
 
     fn subject() -> Router<TuiScreen> {
         Router::new(TuiScreen::Browse)
+    }
+
+    fn subject_at(initial: TuiScreen) -> Router<TuiScreen> {
+        Router::new(initial)
+    }
+
+    fn arb_tui_screen() -> impl Strategy<Value = TuiScreen> {
+        prop_oneof![
+            Just(TuiScreen::Browse),
+            "[a-z0-9_-]{0,12}".prop_map(|query| TuiScreen::FilterInput { query }),
+            (0usize..5_000, any::<u64>()).prop_map(|(selected_items, selected_bytes)| {
+                TuiScreen::ConfirmDelete(ConfirmParams {
+                    selected_items,
+                    selected_bytes,
+                })
+            }),
+        ]
+    }
+
+    fn arb_categories() -> impl Strategy<Value = Vec<CliCategory>> {
+        collection::vec(
+            prop_sample::select(vec![
+                CliCategory::Projects,
+                CliCategory::Extras,
+                CliCategory::Worktrees,
+                CliCategory::Temp,
+                CliCategory::Logs,
+                CliCategory::AgentData,
+                CliCategory::Apps,
+                CliCategory::Xcode,
+                CliCategory::Android,
+                CliCategory::Emulators,
+                CliCategory::PackageCaches,
+                CliCategory::Docker,
+            ]),
+            0..4,
+        )
     }
 
     #[test]
@@ -206,55 +318,117 @@ mod tests {
     }
 
     proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn router_stack_operations_match_non_empty_history_model(
+            initial in arb_tui_screen(),
+            ops in collection::vec((0u8..3, arb_tui_screen()), 0..40),
+        ) {
+            let mut router = subject_at(initial.clone());
+            let mut model = vec![initial];
+            for (kind, screen) in ops {
+                match kind {
+                    0 => {
+                        router.go(screen.clone());
+                        model.push(screen);
+                    }
+                    1 => {
+                        router.replace(screen.clone());
+                        *model.last_mut().unwrap() = screen;
+                    }
+                    _ => {
+                        let popped = router.back();
+                        let expected_popped = if model.len() > 1 {
+                            model.pop();
+                            true
+                        } else {
+                            false
+                        };
+                        prop_assert_eq!(popped, expected_popped);
+                    }
+                }
+                prop_assert_eq!(router.current(), model.last().unwrap());
+            }
+        }
+
         #[test]
         fn cli_action_address_round_trips_to_same_route(
             variant in 0usize..8,
             flag in any::<bool>(),
-            num in 1u64..100,
+            use_only in any::<bool>(),
+            cats in arb_categories(),
+            num in 1u64..u64::MAX,
             key in "[a-z]{3,8}",
             val in "[a-z0-9]{1,8}",
         ) {
+            let (only, skip) = if use_only {
+                (cats, Vec::new())
+            } else {
+                (Vec::new(), cats)
+            };
             let action = match variant {
                 0 => CliAction::Purge(CliPurgeReq {
+                    paths: vec![PathBuf::from(format!("/tmp/{key}"))],
                     dry_run: flag,
                     yes: !flag,
+                    only,
+                    skip,
                     tmp_age: num,
                     ..CliPurgeReq::default()
                 }),
                 1 => CliAction::AgentStatus(CliStatusReq {
-                    warn: flag.then_some(num * 1024),
-                    critical: None,
+                    warn: flag.then_some(num),
+                    critical: (!flag).then_some(num),
                     identify: false,
                 }),
                 2 => CliAction::AgentPlan(CliPlanReq {
-                    paths: Vec::new(),
-                    only: Vec::new(),
-                    skip: Vec::new(),
-                    limit: Some(num as usize),
-                    fields: Vec::new(),
-                    status: Vec::new(),
+                    paths: vec![PathBuf::from(format!("/tmp/{key}"))],
+                    only,
+                    skip,
+                    limit: Some((num % 500) as usize),
+                    fields: vec![CliField::Id, CliField::Size, CliField::Path],
+                    status: vec![CliStatusFilter::Safe, CliStatusFilter::Blocked],
                     full: flag,
-                    tmp_age: 3,
-                    warn: None,
-                    critical: None,
+                    tmp_age: num,
+                    warn: flag.then_some(num),
+                    critical: (!flag).then_some(num),
                 }),
-                3 => CliAction::AgentClean(CliCleanReq {
-                    ids: vec![key.clone()],
-                    safe: false,
-                    path: Vec::new(),
-                    only: Vec::new(),
-                    skip: Vec::new(),
-                    global: flag,
-                    dry_run: !flag,
+                3 => CliAction::AgentClean(if flag {
+                    CliCleanReq {
+                        ids: Vec::new(),
+                        safe: true,
+                        path: vec![PathBuf::from(format!("/tmp/{key}"))],
+                        only,
+                        skip,
+                        global: flag,
+                        dry_run: !flag,
+                    }
+                } else {
+                    CliCleanReq {
+                        ids: vec![key.clone()],
+                        safe: false,
+                        path: Vec::new(),
+                        only: Vec::new(),
+                        skip: Vec::new(),
+                        global: flag,
+                        dry_run: !flag,
+                    }
                 }),
-                4 => CliAction::AgentSkill(CliSkillReq { check: None }),
-                5 => CliAction::AgentHook(if flag { CliHookKind::SessionStart } else { CliHookKind::Enospc }),
+                4 => CliAction::AgentSkill(CliSkillReq {
+                    check: flag.then(|| PathBuf::from(format!("/tmp/{key}.md"))),
+                }),
+                5 => CliAction::AgentHook(if flag {
+                    CliHookKind::SessionStart
+                } else {
+                    CliHookKind::Enospc
+                }),
                 6 => CliAction::Config(CliConfigAction::Set { key, value: val }),
                 _ => CliAction::Install(CliInstallReq {
-                    agent: Vec::new(),
+                    agent: vec![CliAgent::Claude, CliAgent::Codex, CliAgent::Gemini],
                     yes: flag,
                     dry_run: !flag,
-                    uninstall: false,
+                    uninstall: flag,
                 }),
             };
             let argv = action_to_argv(&action);

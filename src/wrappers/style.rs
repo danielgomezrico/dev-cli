@@ -44,6 +44,25 @@ pub fn set_color_override(enabled: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
+
+    fn strip_ansi(text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '\x1b' && chars.peek() == Some(&'[') {
+                let _ = chars.next();
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    }
 
     #[test]
     fn style_helpers_preserve_message_content() {
@@ -56,5 +75,29 @@ mod tests {
         assert!(cyan_bold("info").contains("info"));
         assert!(dimmed("note").contains("note"));
         assert!(bold("head").contains("head"));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn every_style_wrapper_preserves_visible_text_verbatim(
+            text in "[A-Za-z0-9 _./:✓✗↳-]{0,48}"
+        ) {
+            for styled in [
+                green(&text),
+                green_bold(&text),
+                red(&text),
+                red_bold(&text),
+                yellow(&text),
+                cyan(&text),
+                cyan_bold(&text),
+                dimmed(&text),
+                bold(&text),
+            ] {
+                prop_assert!(styled.contains(&text));
+                prop_assert_eq!(strip_ansi(&styled), text.as_str());
+            }
+        }
     }
 }

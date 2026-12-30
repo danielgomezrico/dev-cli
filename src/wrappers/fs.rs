@@ -82,10 +82,10 @@ pub fn read_head_line(path: &Path, max_bytes: usize) -> Option<String> {
 
 pub fn read_head_lossy(path: &Path, max_bytes: usize) -> Option<String> {
     use std::io::Read;
-    let mut f = File::open(path).ok()?;
-    let mut buf = vec![0u8; max_bytes];
-    let n = f.read(&mut buf).ok()?;
-    Some(String::from_utf8_lossy(&buf[..n]).into_owned())
+    let f = File::open(path).ok()?;
+    let mut buf = Vec::with_capacity(max_bytes.min(4096));
+    f.take(max_bytes as u64).read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 pub fn read_tail_lossy(path: &Path, max_bytes: u64) -> Option<String> {
@@ -99,14 +99,44 @@ pub fn read_tail_lossy(path: &Path, max_bytes: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
+fn unique_tmp_path(path: &Path, ext: &str) -> PathBuf {
+    use std::cell::Cell;
+    thread_local! {
+        static SEQ: Cell<u64> = const { Cell::new(0) };
+    }
+    let n = SEQ.with(|c| {
+        let cur = c.get();
+        c.set(cur.wrapping_add(1));
+        cur
+    });
+    let tid: String = format!("{:?}", std::thread::current().id())
+        .chars()
+        .filter(|ch| ch.is_ascii_digit())
+        .collect();
+    let name = path
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    let tmp_name = format!(".{name}.{}-t{tid}-{n}.{ext}", super::env::process_id());
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.join(tmp_name),
+        _ => PathBuf::from(tmp_name),
+    }
+}
+
 pub fn atomic_write(path: &Path, ext: &str, contents: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        }
     }
-    let tmp = path.with_extension(ext);
+    let tmp = unique_tmp_path(path, ext);
     std::fs::write(&tmp, contents).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("cannot write {}: {e}", path.display())
+    })
 }
 
 pub fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
@@ -377,6 +407,8 @@ impl TextStore for FakeTextStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
+    use crate::wrappers::test_support::TempSandbox;
 
     fn subject() -> FakeTextStore {
         FakeTextStore::new()
@@ -391,7 +423,7 @@ mod tests {
 
     #[test]
     fn os_and_fake_text_stores_satisfy_contract_and_locks_are_exclusive() {
-        let dir = tempfile::TempDir::new().unwrap();
+        let dir = TempSandbox::new();
         assert_store_contract(&OsTextStore, dir.path());
         assert_store_contract(&subject(), Path::new("/mem"));
 
@@ -399,5 +431,66 @@ mod tests {
         let first = try_lock_file(&lock_path).unwrap();
         assert!(first.is_some());
         assert!(try_lock_file(&lock_path).unwrap().is_none());
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(16))]
+
+        #[test]
+        fn os_text_store_and_fake_text_store_behave_identically(
+            ops in collection::vec(
+                (any::<bool>(), "[a-z]{1,4}/[a-z]{1,6}\\.txt", "[A-Za-z0-9 _\\n:-]{0,64}"),
+                1..20
+            )
+        ) {
+            let dir = TempSandbox::new();
+            let fake = subject();
+            let fake_root = Path::new("/virtual");
+            for (is_save, rel, content) in ops {
+                let os_path = dir.path().join(&rel);
+                let mem_path = fake_root.join(&rel);
+                if is_save {
+                    OsTextStore.save(&os_path, &content).unwrap();
+                    fake.save(&mem_path, &content).unwrap();
+                    let parent_entries: Vec<String> = read_dir(os_path.parent().unwrap())
+                        .unwrap()
+                        .flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect();
+                    prop_assert!(parent_entries.iter().all(|n| !n.ends_with(".tmp")));
+                }
+                prop_assert_eq!(
+                    OsTextStore.load(&os_path).unwrap(),
+                    fake.load(&mem_path).unwrap()
+                );
+            }
+        }
+
+        #[test]
+        fn append_lines_and_bounded_head_tail_reads_match_slices(
+            lines in collection::vec("[A-Za-z0-9 _:-]{0,24}", 1..12),
+            window in 0usize..64,
+        ) {
+            let dir = TempSandbox::new();
+            let log_path = dir.path().join("events.log");
+            for line in &lines {
+                append_line(&log_path, line).unwrap();
+            }
+            prop_assert_eq!(read_lines(&log_path).unwrap(), lines);
+
+            let full = read_to_string(&log_path).unwrap();
+            let head_cap = window.min(full.len());
+            let tail_start = full.len().saturating_sub(window);
+            prop_assert_eq!(
+                read_head_lossy(&log_path, window).unwrap(),
+                full[..head_cap].to_string()
+            );
+            prop_assert_eq!(
+                read_tail_lossy(&log_path, window as u64).unwrap(),
+                full[tail_start..].to_string()
+            );
+            let expected_head_line = full[..head_cap].lines().next().map(str::to_string);
+            prop_assert_eq!(read_head_line(&log_path, window), expected_head_line);
+        }
     }
 }

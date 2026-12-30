@@ -125,6 +125,7 @@ impl OutputWriter for BufferWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
 
     fn subject() -> BufferWriter {
         BufferWriter::new()
@@ -146,5 +147,71 @@ mod tests {
         assert_eq!(val, "payload");
         assert_eq!(stdout, "hello\n");
         assert_eq!(stderr, "warn\n");
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn captured_io_and_buffer_writer_separate_streams_and_restore_nested_scopes(
+            outer_stdin in "[A-Za-z0-9 _:-]{0,32}",
+            inner_stdin in "[A-Za-z0-9 _:-]{0,32}",
+            ops in collection::vec((0u8..3, "[A-Za-z0-9 _./-]{0,20}"), 0..24),
+        ) {
+            let writer = subject();
+            let mut exp_buf_out: Vec<String> = Vec::new();
+            let mut exp_buf_err: Vec<String> = Vec::new();
+            let mut exp_cap_out = String::new();
+            let mut exp_cap_err = String::new();
+
+            let (seen_before, seen_inner, seen_after, got_out, got_err) = {
+                let mut inner_seen = String::new();
+                let mut after_seen = String::new();
+                let (before_seen, out_s, err_s) = with_captured_io(&outer_stdin, || {
+                    let b = read_stdin_to_string();
+                    for (kind, text) in &ops {
+                        match kind {
+                            0 => {
+                                print_out(text);
+                                exp_cap_out.push_str(text);
+                            }
+                            1 => {
+                                println_out(text);
+                                writer.write_stdout(text);
+                                exp_cap_out.push_str(text);
+                                exp_cap_out.push('\n');
+                                exp_buf_out.push(text.clone());
+                            }
+                            _ => {
+                                eprintln_out(text);
+                                writer.write_stderr(text);
+                                exp_cap_err.push_str(text);
+                                exp_cap_err.push('\n');
+                                exp_buf_err.push(text.clone());
+                            }
+                        }
+                    }
+                    let (in_s, sub_out, sub_err) = with_captured_io(&inner_stdin, || {
+                        print_out("inner-out");
+                        eprintln_out("inner-err");
+                        read_stdin_to_string()
+                    });
+                    assert_eq!(sub_out, "inner-out");
+                    assert_eq!(sub_err, "inner-err\n");
+                    inner_seen = in_s;
+                    after_seen = read_stdin_to_string();
+                    b
+                });
+                (before_seen, inner_seen, after_seen, out_s, err_s)
+            };
+
+            prop_assert_eq!(seen_before, outer_stdin.clone());
+            prop_assert_eq!(seen_inner, inner_stdin);
+            prop_assert_eq!(seen_after, outer_stdin);
+            prop_assert_eq!(got_out, exp_cap_out);
+            prop_assert_eq!(got_err, exp_cap_err);
+            prop_assert_eq!(&*writer.stdout.lock().unwrap(), &exp_buf_out);
+            prop_assert_eq!(&*writer.stderr.lock().unwrap(), &exp_buf_err);
+        }
     }
 }

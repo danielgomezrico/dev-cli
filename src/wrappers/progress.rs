@@ -116,6 +116,7 @@ pub fn progress_group() -> ProgressGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
 
     fn subject() -> Progress {
         Progress::hidden()
@@ -130,5 +131,35 @@ mod tests {
         let val = bar.suspend(|| 42);
         bar.finish_and_clear();
         assert_eq!(val, 42);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn hidden_progress_handles_arbitrary_positions_and_preserves_suspended_result(
+            total in any::<u64>(),
+            initial_pos in any::<u64>(),
+            increments in collection::vec(any::<u64>(), 0..24),
+            msg in "[A-Za-z0-9 _./:-]{0,32}",
+            final_msg in "[A-Za-z0-9 _./:-]{0,32}",
+            ret in any::<i64>(),
+            clear in any::<bool>(),
+        ) {
+            let bar = subject();
+            bar.set_length(total);
+            bar.set_position(initial_pos);
+            bar.set_message(msg);
+            for delta in increments {
+                bar.inc(delta);
+            }
+            let got = bar.suspend(|| ret);
+            if clear {
+                bar.finish_and_clear();
+            } else {
+                bar.finish_with_message(final_msg);
+            }
+            prop_assert_eq!(got, ret);
+        }
     }
 }

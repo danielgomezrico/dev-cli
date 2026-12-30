@@ -103,6 +103,7 @@ impl EnvSource for FakeEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
 
     fn subject(pairs: &[(&str, &str)]) -> FakeEnv {
         FakeEnv::from_pairs(pairs)
@@ -115,5 +116,63 @@ mod tests {
         assert_eq!(env.get("MISSING"), None);
         assert!(!VERSION.is_empty());
         assert_eq!(OsEnv.get("DEFINITELY_UNSET_DEV_TEST_KEY"), None);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn fake_env_and_nested_thread_env_resolve_and_restore_lexically(
+            outer in collection::vec(
+                ("DEV_PROP_[A-Z]{1,6}", "[A-Za-z0-9_./:-]{0,20}"),
+                1..8
+            ),
+            inner in collection::vec(
+                ("DEV_PROP_[A-Z]{1,6}", "[A-Za-z0-9_./:-]{0,20}"),
+                1..8
+            ),
+        ) {
+            let outer_refs: Vec<(&str, &str)> =
+                outer.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let inner_refs: Vec<(&str, &str)> =
+                inner.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let outer_fake = subject(&outer_refs);
+            let inner_fake = subject(&inner_refs);
+
+            for (k, _) in &outer {
+                prop_assert_eq!(OsEnv.get(k), None);
+            }
+
+            with_thread_env(&outer_refs, || {
+                for (k, _) in &outer {
+                    let exp = outer_fake.get(k);
+                    assert_eq!(var(k), exp);
+                    assert_eq!(OsEnv.get(k), exp);
+                    assert_eq!(var_os(k), exp.map(OsString::from));
+                }
+                with_thread_env(&inner_refs, || {
+                    for (k, _) in &inner {
+                        assert_eq!(var(k), inner_fake.get(k));
+                        assert_eq!(OsEnv.get(k), inner_fake.get(k));
+                    }
+                });
+                for (k, _) in &outer {
+                    assert_eq!(var(k), outer_fake.get(k));
+                }
+            });
+
+            for (k, _) in &outer {
+                prop_assert_eq!(var(k), None);
+            }
+        }
+
+        #[test]
+        fn split_paths_round_trips_joined_segments(
+            segments in collection::vec("/[a-z]{1,8}/[a-z0-9_-]{1,8}", 1..8)
+        ) {
+            let expected: Vec<PathBuf> = segments.into_iter().map(PathBuf::from).collect();
+            let joined = std::env::join_paths(&expected).unwrap();
+            prop_assert_eq!(split_paths(&joined), expected);
+        }
     }
 }

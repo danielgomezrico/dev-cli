@@ -29,4 +29,12 @@ pub mod prop {
     pub use proptest::option as prop_option;
     pub use proptest::prelude::*;
     pub use proptest::sample as prop_sample;
+
+    pub fn arb_toml_ident() -> impl Strategy<Value = String> {
+        "[a-z][a-z0-9_]{0,10}"
+    }
+
+    pub fn arb_dotted_toml_key() -> impl Strategy<Value = String> {
+        (arb_toml_ident(), arb_toml_ident()).prop_map(|(table, key)| format!("{table}.{key}"))
+    }
 }

@@ -130,6 +130,17 @@ pub fn stdin_is_tty() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
+
+    const PROTECTED_BITS: [u32; 7] = [
+        0x0000_0002,
+        0x0000_0004,
+        0x0000_0010,
+        0x0002_0000,
+        0x0004_0000,
+        0x0008_0000,
+        0x0010_0000,
+    ];
 
     #[test]
     fn space_of_tmp_is_known() {
@@ -147,5 +158,30 @@ mod tests {
     fn mount_point_is_ancestor() {
         let t = std::env::temp_dir();
         assert!(t.starts_with(mount_point(&t)));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn undeletable_flag_mask_matches_exact_bsd_immutable_and_nounlink_bits(
+            raw in any::<u32>(),
+            extra in any::<u32>(),
+            bit_idx in 0usize..7,
+        ) {
+            let union_mask = PROTECTED_BITS.iter().fold(0u32, |acc, &b| acc | b);
+            let cleared = raw & !union_mask;
+            prop_assert!(!has_undeletable_flags(cleared));
+            prop_assert!(has_undeletable_flags(cleared | PROTECTED_BITS[bit_idx]));
+            prop_assert_eq!(has_undeletable_flags(raw), (raw & union_mask) != 0);
+            if has_undeletable_flags(raw) {
+                prop_assert!(has_undeletable_flags(raw | extra));
+            }
+        }
+
+        #[test]
+        fn non_positive_pids_are_never_alive(non_positive in i32::MIN..=0i32) {
+            prop_assert!(!pid_alive(non_positive));
+        }
     }
 }

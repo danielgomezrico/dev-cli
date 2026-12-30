@@ -277,9 +277,27 @@ impl Runner for FakeRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::test_support::prop::*;
 
     fn subject() -> ProcessRunner {
         ProcessRunner::new()
+    }
+
+    fn fake_subject() -> FakeRunner {
+        FakeRunner::new()
+    }
+
+    fn timed_subject(inner: &(dyn Runner + Sync), timeout: Duration) -> Timed<'_> {
+        Timed::new(inner, timeout)
+    }
+
+    fn arb_run_result() -> impl Strategy<Value = RunResult> {
+        (
+            -2i32..=127i32,
+            "[A-Za-z0-9_ ./:-]{0,32}",
+            "[A-Za-z0-9_ ./:-]{0,32}",
+        )
+            .prop_map(|(code, out, err)| RunResult::new(code, out, err))
     }
 
     #[test]
@@ -296,10 +314,6 @@ mod tests {
         assert!(r.stderr.contains("timed out"), "{r:?}");
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(runner.call_count(), 1);
-    }
-
-    fn fake_subject() -> FakeRunner {
-        FakeRunner::new()
     }
 
     #[test]
@@ -327,5 +341,56 @@ mod tests {
         let runner = subject();
         let r = runner.run_timeout("dev-no-such-exe", &[], None, Duration::from_secs(1));
         assert!(!r.is_success());
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn fake_runner_and_timed_decorator_precedence_and_call_recording_hold(
+            exe in "[a-z]{2,8}",
+            specific_arg in "[a-z0-9_-]{1,8}",
+            other_arg in "[a-z0-9_-]{1,8}",
+            fallback_res in arb_run_result(),
+            specific_res in arb_run_result(),
+            bin_path in "/[a-z]{2,6}/[a-z]{2,8}",
+            timeout_ms in 1u64..5_000,
+        ) {
+            prop_assume!(specific_arg != other_arg);
+            prop_assert_eq!(fallback_res.is_success(), fallback_res.exit_code == 0);
+            prop_assert_eq!(specific_res.is_success(), specific_res.exit_code == 0);
+
+            let fake = fake_subject();
+            fake.on_run(exe.clone(), fallback_res.clone());
+            fake.on_run(format!("{exe} {specific_arg}"), specific_res.clone());
+            fake.on_which(exe.clone(), bin_path.clone());
+
+            let timed = timed_subject(&fake, Duration::from_millis(timeout_ms));
+            prop_assert_eq!(timed.which(&exe), Some(bin_path));
+            prop_assert_eq!(timed.which("unregistered-bin"), None);
+
+            let got_specific = timed.run(&exe, &[specific_arg.as_str()], None);
+            prop_assert_eq!(got_specific, specific_res);
+
+            let got_fallback = timed.run_timeout(
+                &exe,
+                &[other_arg.as_str()],
+                Some("/tmp"),
+                Duration::from_millis(timeout_ms),
+            );
+            prop_assert_eq!(got_fallback, fallback_res);
+
+            let got_unmocked = timed.run("unmocked-exe", &[], None);
+            prop_assert!(!got_unmocked.is_success());
+
+            prop_assert_eq!(
+                fake.recorded_calls(),
+                vec![
+                    (exe.clone(), vec![specific_arg]),
+                    (exe, vec![other_arg]),
+                    ("unmocked-exe".to_string(), Vec::new()),
+                ]
+            );
+        }
     }
 }

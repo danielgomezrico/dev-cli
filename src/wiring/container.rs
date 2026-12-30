@@ -208,3 +208,169 @@ fn run_agent_action(action: CliAction, services: &RuntimeServices) -> i32 {
         _ => EXIT_USAGE,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logger::scrub_secrets;
+    use crate::wrappers::clock::FakeClock;
+    use crate::wrappers::monitoring::MonitoringService;
+    use crate::wrappers::process::FakeRunner;
+    use crate::wrappers::stdio::with_captured_io;
+    use crate::wrappers::test_support::prop::*;
+    use std::sync::Mutex;
+
+    struct RecordingMon {
+        ops: Mutex<Vec<String>>,
+    }
+
+    impl MonitoringService for RecordingMon {
+        fn report_error(&self, _scope: &str, _message: &str) {}
+
+        fn record_operation(&self, operation: &str, _duration_ms: u64) {
+            self.ops.lock().unwrap().push(operation.to_string());
+        }
+    }
+
+    fn subject() -> (Injector, Arc<RecordingMon>) {
+        let mon_sink = Arc::new(RecordingMon {
+            ops: Mutex::new(Vec::new()),
+        });
+        let base = build_injector();
+        let scoped = base.override_with(RuntimeServices {
+            runner: Arc::new(FakeRunner::new()),
+            clock: Arc::new(FakeClock::new(1_700_000_000)),
+            analytics: Analytics::default(),
+            monitoring: Monitoring::new(vec![mon_sink.clone()]),
+        });
+        (scoped, mon_sink)
+    }
+
+    fn arb_cli_category() -> impl Strategy<Value = CliCategory> {
+        prop_sample::select(vec![
+            CliCategory::Projects,
+            CliCategory::Extras,
+            CliCategory::Worktrees,
+            CliCategory::Temp,
+            CliCategory::Logs,
+            CliCategory::AgentData,
+            CliCategory::Apps,
+            CliCategory::Xcode,
+            CliCategory::Android,
+            CliCategory::Emulators,
+            CliCategory::PackageCaches,
+            CliCategory::Docker,
+        ])
+    }
+
+    fn arb_cli_field() -> impl Strategy<Value = CliField> {
+        prop_sample::select(vec![
+            CliField::Id,
+            CliField::Size,
+            CliField::Path,
+            CliField::Status,
+            CliField::Category,
+            CliField::Tier,
+            CliField::Volume,
+        ])
+    }
+
+    fn arb_cli_status_filter() -> impl Strategy<Value = CliStatusFilter> {
+        prop_sample::select(vec![
+            CliStatusFilter::Safe,
+            CliStatusFilter::Global,
+            CliStatusFilter::Blocked,
+        ])
+    }
+
+    fn arb_cli_agent() -> impl Strategy<Value = CliAgent> {
+        prop_sample::select(vec![
+            CliAgent::Claude,
+            CliAgent::Codex,
+            CliAgent::Opencode,
+            CliAgent::Gemini,
+            CliAgent::Cursor,
+            CliAgent::Aider,
+            CliAgent::Copilot,
+        ])
+    }
+
+    #[test]
+    fn logger_scrubs_embedded_vault_refs_and_container_dispatches_version_and_errors() {
+        assert_eq!(
+            scrub_secrets("CFG=op://proj-cli-dev/item/val {\"api_token\":\"shh\"} ok=1"),
+            "CFG=op://[REDACTED] {\"api_token\":[REDACTED] ok=1"
+        );
+        let (inj, mon) = subject();
+        let (code, out, _) =
+            with_captured_io("", || dispatch_argv(&["dev".into(), "-V".into()], &inj));
+        assert_eq!(code, EXIT_OK);
+        assert_eq!(out.trim(), env::VERSION);
+        assert!(mon.ops.lock().unwrap().is_empty());
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        fn scrub_secrets_redacts_every_secret_key_and_op_uri_and_is_idempotent(
+            prefix in "[a-z]{1,6}",
+            kw_idx in 0usize..4,
+            mixed_case in any::<bool>(),
+            use_colon in any::<bool>(),
+            secret_suffix in "[A-Za-z0-9/_-]{6,18}",
+            vault_item in "[a-z0-9_-]{3,12}/[a-z0-9_-]{3,12}",
+            safe_key in "(count|limit|mode|path|items)",
+            safe_val in "[a-z0-9/._-]{1,10}",
+        ) {
+            let secret_val = format!("sec_{secret_suffix}");
+            prop_assume!(!secret_val.contains("REDACTED"));
+            prop_assume!(!vault_item.contains("REDACTED"));
+            prop_assume!(!safe_val.contains(&vault_item));
+            let kw = ["key", "token", "secret", "password"][kw_idx];
+            let kw_cased = if mixed_case {
+                kw.to_ascii_uppercase()
+            } else {
+                kw.to_string()
+            };
+            let sep = if use_colon { ':' } else { '=' };
+            let raw = format!(
+                "{prefix}_{kw_cased}{sep}{secret_val} REF=op://proj-cli-dev/{vault_item} (op://proj-cli-dev/{vault_item}) https://example.com/{safe_val} {safe_key}={safe_val}"
+            );
+            let scrubbed = scrub_secrets(&raw);
+            prop_assert!(!scrubbed.contains(&secret_val), "{scrubbed}");
+            prop_assert!(!scrubbed.contains(&vault_item), "{scrubbed}");
+            prop_assert!(
+                scrubbed.contains(&format!("https://example.com/{safe_val}")),
+                "{scrubbed}"
+            );
+            prop_assert!(scrubbed.contains(&format!("{safe_key}={safe_val}")), "{scrubbed}");
+            prop_assert_eq!(scrub_secrets(&scrubbed), scrubbed);
+        }
+
+        #[test]
+        fn cli_enum_mappers_preserve_distinctness_and_invalid_argv_exits_usage(
+            c1 in arb_cli_category(),
+            c2 in arb_cli_category(),
+            f1 in arb_cli_field(),
+            f2 in arb_cli_field(),
+            s1 in arb_cli_status_filter(),
+            s2 in arb_cli_status_filter(),
+            a1 in arb_cli_agent(),
+            a2 in arb_cli_agent(),
+            bad_flag in "[a-z]{4,10}",
+        ) {
+            prop_assert_eq!(map_category(c1) == map_category(c2), c1 == c2);
+            prop_assert_eq!(map_field(f1) == map_field(f2), f1 == f2);
+            prop_assert_eq!(map_status(s1) == map_status(s2), s1 == s2);
+            prop_assert_eq!(map_agent(a1) == map_agent(a2), a1 == a2);
+
+            let (inj, mon) = subject();
+            let argv = vec!["dev".to_string(), format!("--unknown-{bad_flag}")];
+            let (code, out, _) = with_captured_io("", || dispatch_argv(&argv, &inj));
+            prop_assert_eq!(code, EXIT_USAGE);
+            prop_assert!(out.contains("error:"));
+            prop_assert!(mon.ops.lock().unwrap().is_empty());
+        }
+    }
+}

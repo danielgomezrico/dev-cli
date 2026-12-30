@@ -240,8 +240,83 @@ fn decode_plan(v: &JsonVal) -> Option<SavedPlan> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::mothers::candidate_mother;
+    use crate::engine::mothers::{arb_category, candidate_mother};
+    use crate::wrappers::test_support::prop::*;
     use crate::wrappers::test_support::TempSandbox;
+
+    fn arb_target() -> impl Strategy<Value = Target> {
+        let path_str = "/[a-z]{1,6}/[a-z0-9_-]{1,10}";
+        prop_oneof![
+            (path_str, any::<bool>()).prop_map(|(p, is_dir)| Target::Path {
+                path: PathBuf::from(p),
+                kind: if is_dir {
+                    EntryKind::Dir
+                } else {
+                    EntryKind::File
+                },
+            }),
+            collection::vec(path_str.prop_map(PathBuf::from), 1..4).prop_map(Target::Paths),
+            (
+                "[a-z]{2,8}",
+                collection::vec("[a-z0-9_-]{1,8}", 0..4),
+                prop_option::of(path_str.prop_map(PathBuf::from)),
+                prop_oneof![
+                    collection::vec(path_str.prop_map(PathBuf::from), 1..3).prop_map(Freed::Paths),
+                    Just(Freed::Reported),
+                    Just(Freed::ScanSize),
+                ],
+            )
+                .prop_map(|(exe, args, cwd, freed)| Target::Action {
+                    exe,
+                    args,
+                    cwd,
+                    freed,
+                }),
+        ]
+    }
+
+    fn arb_saved_item() -> impl Strategy<Value = Item> {
+        (
+            "[a-z]{8}",
+            prop_oneof![
+                Just(Status::Safe),
+                Just(Status::Global),
+                "[a-z0-9 _:-]{1,20}".prop_map(Status::Blocked),
+            ],
+            prop_option::of(0u64..1_000_000),
+            arb_category(),
+            "[a-z0-9_-]{1,10}",
+            "[A-Za-z0-9 _./-]{1,16}",
+            arb_target(),
+            prop_oneof![
+                any::<u64>().prop_map(Size::Bytes),
+                Just(Size::Unknown),
+                Just(Size::Skipped),
+            ],
+            any::<bool>(),
+            prop_option::of("[a-z0-9 _-]{1,16}"),
+        )
+            .prop_map(
+                |(id, status, device, category, group, label, target, size, global, hold)| {
+                    let mut builder = candidate_mother()
+                        .category(category)
+                        .group(group)
+                        .label(label)
+                        .target(target)
+                        .size(size)
+                        .tier(if global { Tier::Global } else { Tier::Local });
+                    if let Some(reason) = hold {
+                        builder = builder.hold(reason);
+                    }
+                    Item {
+                        id,
+                        status,
+                        device,
+                        candidate: builder.build(),
+                    }
+                },
+            )
+    }
 
     #[test]
     fn round_trip_and_ttl() {
@@ -289,5 +364,46 @@ mod tests {
             load(&d.path().join("none"), Duration::from_secs(60)),
             Loaded::Missing
         ));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(16))]
+
+        #[test]
+        fn saved_plan_codec_round_trips_arbitrary_items_and_enforces_ttl(
+            roots in collection::vec("/[a-z]{1,6}".prop_map(PathBuf::from), 0..4),
+            projects in collection::vec("/[a-z]{1,6}/[a-z]{1,6}".prop_map(PathBuf::from), 0..4),
+            items in collection::vec(arb_saved_item(), 0..12),
+            expired_secs in 61u64..7_200,
+        ) {
+            let dir = TempSandbox::new();
+            let fresh = SavedPlan {
+                created: now_secs(),
+                roots: roots.clone(),
+                projects: projects.clone(),
+                items: items.clone(),
+            };
+            save(dir.path(), &fresh).unwrap();
+            match load(dir.path(), Duration::from_secs(300)) {
+                Loaded::Ok(loaded) => {
+                    prop_assert_eq!(loaded.roots, roots);
+                    prop_assert_eq!(loaded.projects, projects);
+                    prop_assert_eq!(loaded.items, items);
+                }
+                _ => prop_assert!(false, "expected Loaded::Ok for fresh plan"),
+            }
+
+            let stale = SavedPlan {
+                created: now_secs().saturating_sub(expired_secs),
+                roots: Vec::new(),
+                projects: Vec::new(),
+                items: Vec::new(),
+            };
+            save(dir.path(), &stale).unwrap();
+            prop_assert!(matches!(
+                load(dir.path(), Duration::from_secs(60)),
+                Loaded::Expired(_)
+            ));
+        }
     }
 }
