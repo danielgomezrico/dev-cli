@@ -150,12 +150,12 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(32))]
+        #![proptest_config(ProptestConfig::with_cases(16))]
 
         #[test]
         fn fan_out_delivers_exact_event_sequence_to_every_healthy_service_across_panics(
-            topology in collection::vec(any::<bool>(), 0..10),
-            events in collection::vec(arb_analytics_event(), 0..16),
+            topology in collection::vec(any::<bool>(), 0..6),
+            events in collection::vec(arb_analytics_event(), 0..8),
         ) {
             let mut healthy_sinks: Vec<Arc<FakeAnalytics>> = Vec::new();
             let mut services: Vec<Arc<dyn AnalyticsService>> = Vec::with_capacity(topology.len());

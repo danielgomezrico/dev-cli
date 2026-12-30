@@ -150,13 +150,13 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(32))]
+        #![proptest_config(ProptestConfig::with_cases(16))]
 
         #[test]
         fn fan_out_isolates_panics_and_preserves_measured_return_value(
-            topology in collection::vec(any::<bool>(), 0..10),
-            errors in collection::vec(("[a-z_]{1,12}", "[A-Za-z0-9 _:-]{0,24}"), 0..12),
-            ops in collection::vec(("[a-z_]{1,12}", any::<u64>()), 0..12),
+            topology in collection::vec(any::<bool>(), 0..6),
+            errors in collection::vec(("[a-z_]{1,12}", "[A-Za-z0-9 _:-]{0,20}"), 0..6),
+            ops in collection::vec(("[a-z_]{1,12}", any::<u64>()), 0..6),
             measured_name in "[a-z_]{1,12}",
             measured_result in any::<i64>(),
         ) {

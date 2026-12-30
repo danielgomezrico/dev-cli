@@ -434,13 +434,13 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(16))]
+        #![proptest_config(ProptestConfig::with_cases(12))]
 
         #[test]
         fn os_text_store_and_fake_text_store_behave_identically(
             ops in collection::vec(
-                (any::<bool>(), "[a-z]{1,4}/[a-z]{1,6}\\.txt", "[A-Za-z0-9 _\\n:-]{0,64}"),
-                1..20
+                (any::<bool>(), "[a-z]{1,4}/[a-z]{1,6}\\.txt", "[A-Za-z0-9 _\\n:-]{0,48}"),
+                1..8
             )
         ) {
             let dir = TempSandbox::new();

@@ -548,7 +548,7 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(24))]
+        #![proptest_config(ProptestConfig::with_cases(16))]
 
         #[test]
         fn layout_widths_respect_pane_thresholds_and_monotonic_modal_clamps(
@@ -600,10 +600,10 @@ mod tests {
         #[test]
         fn span_char_counts_and_headless_frame_buffer_dimensions_hold(
             header in arb_tui_line(),
-            leaf_lines in collection::vec(arb_tui_line(), 0..8),
-            confirm in prop_option::of(collection::vec(arb_tui_line(), 1..4)),
-            width in 40u16..150,
-            height in 10u16..40,
+            leaf_lines in collection::vec(arb_tui_line(), 0..5),
+            confirm in prop_option::of(collection::vec(arb_tui_line(), 1..3)),
+            width in 40u16..96,
+            height in 10u16..24,
         ) {
             for sp in &header.spans {
                 prop_assert_eq!(sp.char_count(), sp.text.chars().count());

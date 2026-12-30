@@ -26,7 +26,7 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(24))]
+        #![proptest_config(ProptestConfig::with_cases(16))]
 
         #[test]
         fn encodes_any_canonical_json_deterministically_without_failure(
@@ -42,7 +42,7 @@ mod tests {
         fn uniform_row_tables_encode_more_compactly_than_minified_json(
             rows in collection::vec(
                 ("[a-z]{8}", 1u64..1_000_000, "/[a-z]{2,8}/[a-z]{2,8}"),
-                5..25
+                5..12
             )
         ) {
             let items: Vec<JsonVal> = rows

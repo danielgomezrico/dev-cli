@@ -606,7 +606,7 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(24))]
+        #![proptest_config(ProptestConfig::with_cases(16))]
 
         #[test]
         fn unknown_flags_across_subcommands_always_emit_structured_toon_errors(

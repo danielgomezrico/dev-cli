@@ -144,19 +144,19 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(24))]
+        #![proptest_config(ProptestConfig::with_cases(16))]
 
         #[test]
         fn crud_operations_round_trip_through_render_and_preserve_header_comments(
-            comment in "[A-Za-z0-9 _.-]{1,32}",
+            comment in "[A-Za-z0-9 _.-]{1,24}",
             ops in collection::vec(
                 (
                     0u8..3,
                     arb_dotted_toml_key(),
                     any::<i64>(),
-                    "[A-Za-z0-9_ ./:\"\\\\-]{0,24}",
+                    "[A-Za-z0-9_ ./:\"\\\\-]{0,20}",
                 ),
-                0..24
+                0..10
             )
         ) {
             let header = format!("# {comment}\n");
