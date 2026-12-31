@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::super::candidate::{Candidate, Category, Freed, Size, Target, Tier};
+use super::plist;
 use crate::engine::scan_types::{child_dirs, process_running, ScanContext, Scanner};
 use crate::wrappers::json::{self, JsonVal};
 use crate::wrappers::{env, fs};
@@ -180,36 +181,17 @@ pub struct PlistDevice {
 }
 
 pub fn parse_device_plist(xml: &str) -> Option<PlistDevice> {
-    let name = plist_value(xml, "name", "string")?;
-    let runtime = plist_value(xml, "runtime", "string")
+    let name = plist::value(xml, "name", "string")?;
+    let runtime = plist::value(xml, "runtime", "string")
         .map(|r| short_runtime(&r))
         .unwrap_or_default();
-    let state = plist_value(xml, "state", "integer").and_then(|s| s.parse::<i64>().ok());
+    let state = plist::value(xml, "state", "integer").and_then(|s| s.parse::<i64>().ok());
     Some(PlistDevice {
         name,
         runtime,
         booted: state == Some(BOOTED_STATE),
-        deleted: xml_after_key(xml, "isDeleted").is_some_and(|rest| rest.starts_with("<true/>")),
+        deleted: plist::is_true(xml, "isDeleted"),
     })
-}
-
-fn xml_after_key<'a>(xml: &'a str, key: &str) -> Option<&'a str> {
-    let marker = format!("<key>{key}</key>");
-    let at = xml.find(&marker)? + marker.len();
-    Some(xml[at..].trim_start())
-}
-
-fn plist_value(xml: &str, key: &str, tag: &str) -> Option<String> {
-    let rest = xml_after_key(xml, key)?.strip_prefix(&format!("<{tag}>"))?;
-    let end = rest.find(&format!("</{tag}>"))?;
-    Some(
-        rest[..end]
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&"),
-    )
 }
 
 pub fn short_runtime(runtime: &str) -> String {

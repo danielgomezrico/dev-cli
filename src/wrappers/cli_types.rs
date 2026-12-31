@@ -14,6 +14,7 @@ pub enum CliCategory {
     Emulators,
     PackageCaches,
     Docker,
+    Snapshots,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

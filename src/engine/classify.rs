@@ -166,7 +166,14 @@ pub fn global_allowed(
 }
 
 pub fn device_of(c: &Candidate, home: &Path) -> Option<u64> {
-    let paths = freed_paths(c);
+    let mut paths = freed_paths(c);
+    if let Target::Action {
+        freed: Freed::VolumeSpace(volume),
+        ..
+    } = &c.target
+    {
+        paths.push(volume.clone());
+    }
     let probe = paths
         .iter()
         .find(|p| fs::symlink_metadata(p).is_ok())

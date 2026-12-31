@@ -25,7 +25,9 @@ pub mod jetbrains;
 pub mod logs;
 pub mod package_caches;
 pub mod package_runtimes;
+pub mod plist;
 pub mod projects;
+pub mod snapshots;
 pub mod temp;
 pub mod worktrees;
 pub mod xcode;
@@ -44,6 +46,7 @@ pub fn all_scanners() -> Vec<Box<dyn Scanner>> {
         Box::new(emulators::EmulatorsScanner),
         Box::new(package_caches::PackageCachesScanner),
         Box::new(docker::DockerScanner),
+        Box::new(snapshots::SnapshotsScanner),
     ]
 }
 

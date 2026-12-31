@@ -94,6 +94,7 @@ fn encode_target(t: &Target) -> JsonVal {
                 Freed::Paths(ps) => ("paths", encode_paths(ps)),
                 Freed::Reported => ("reported", JsonVal::Null),
                 Freed::ScanSize => ("scan_size", JsonVal::Null),
+                Freed::VolumeSpace(v) => ("volume_space", encode_paths(std::slice::from_ref(v))),
             };
             obj([
                 ("t", JsonVal::from("action")),
@@ -133,6 +134,9 @@ fn decode_target(v: &JsonVal) -> Option<Target> {
             let freed = match v.get("freed_kind")?.as_str()? {
                 "paths" => Freed::Paths(decode_paths(v.get("freed_paths")?)?),
                 "reported" => Freed::Reported,
+                "volume_space" => {
+                    Freed::VolumeSpace(decode_paths(v.get("freed_paths")?)?.into_iter().next()?)
+                }
                 _ => Freed::ScanSize,
             };
             Some(Target::Action {
@@ -264,6 +268,7 @@ mod tests {
                     collection::vec(path_str.prop_map(PathBuf::from), 1..3).prop_map(Freed::Paths),
                     Just(Freed::Reported),
                     Just(Freed::ScanSize),
+                    path_str.prop_map(|p| Freed::VolumeSpace(PathBuf::from(p))),
                 ],
             )
                 .prop_map(|(exe, args, cwd, freed)| Target::Action {

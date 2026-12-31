@@ -88,6 +88,7 @@ fn category_slug(c: CliCategory) -> &'static str {
         CliCategory::Emulators => "emulators",
         CliCategory::PackageCaches => "package-caches",
         CliCategory::Docker => "docker",
+        CliCategory::Snapshots => "snapshots",
     }
 }
 
@@ -295,6 +296,7 @@ mod tests {
                 CliCategory::Emulators,
                 CliCategory::PackageCaches,
                 CliCategory::Docker,
+                CliCategory::Snapshots,
             ]),
             0..4,
         )

@@ -15,10 +15,11 @@ pub enum Category {
     Emulators,
     PackageCaches,
     Docker,
+    Snapshots,
 }
 
 impl Category {
-    pub const ALL: [Category; 12] = [
+    pub const ALL: [Category; 13] = [
         Category::Projects,
         Category::Extras,
         Category::Worktrees,
@@ -31,6 +32,7 @@ impl Category {
         Category::Emulators,
         Category::PackageCaches,
         Category::Docker,
+        Category::Snapshots,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -47,6 +49,7 @@ impl Category {
             Category::Emulators => "emulators",
             Category::PackageCaches => "package-caches",
             Category::Docker => "docker",
+            Category::Snapshots => "snapshots",
         }
     }
 
@@ -68,6 +71,7 @@ impl Category {
             Category::Emulators => "Emulators",
             Category::PackageCaches => "Package caches",
             Category::Docker => "Docker",
+            Category::Snapshots => "Disk snapshots",
         }
     }
 
@@ -85,6 +89,7 @@ impl Category {
             Category::Emulators => "device and its data are gone; recreate it to use again",
             Category::PackageCaches => "re-downloaded on the next install",
             Category::Docker => "re-pulled or rebuilt by Docker",
+            Category::Snapshots => "restore point is gone; your current files stay",
         }
     }
 }
@@ -137,6 +142,7 @@ pub enum Freed {
     Paths(Vec<PathBuf>),
     Reported,
     ScanSize,
+    VolumeSpace(PathBuf),
 }
 
 impl Target {
@@ -387,7 +393,7 @@ mod tests {
         assert!(Target::dir(PathBuf::from("/a")).command_line().is_none());
         assert_eq!(Category::ALL[0], Category::Projects);
         assert_eq!(Category::ALL[11], Category::Docker);
-        assert_eq!(Category::ALL.len(), 12);
+        assert_eq!(Category::ALL.len(), 13);
     }
 
     #[test]

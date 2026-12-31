@@ -32,6 +32,7 @@ enum RawCategory {
     Emulators,
     PackageCaches,
     Docker,
+    Snapshots,
 }
 
 impl From<RawCategory> for CliCategory {
@@ -49,6 +50,7 @@ impl From<RawCategory> for CliCategory {
             RawCategory::Emulators => Self::Emulators,
             RawCategory::PackageCaches => Self::PackageCaches,
             RawCategory::Docker => Self::Docker,
+            RawCategory::Snapshots => Self::Snapshots,
         }
     }
 }

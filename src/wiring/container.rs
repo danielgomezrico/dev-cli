@@ -63,6 +63,7 @@ fn map_category(c: CliCategory) -> Category {
         CliCategory::Emulators => Category::Emulators,
         CliCategory::PackageCaches => Category::PackageCaches,
         CliCategory::Docker => Category::Docker,
+        CliCategory::Snapshots => Category::Snapshots,
     }
 }
 
@@ -260,6 +261,7 @@ mod tests {
             CliCategory::Emulators,
             CliCategory::PackageCaches,
             CliCategory::Docker,
+            CliCategory::Snapshots,
         ])
     }
 

@@ -5,10 +5,12 @@ use crate::engine::candidate::{EntryKind, Freed, ItemId, Outcome, Size, Target};
 use crate::engine::fs_size::{dir_size, SizeMode};
 use crate::engine::safety::{assert_deletable, SafetyCtx};
 use crate::engine::scan::docker::reclaimed;
+use crate::engine::scan::snapshots;
 use crate::engine::scan_types::existing;
 use crate::engine::tree::SelectionTree;
 use crate::wrappers::fs;
 use crate::wrappers::process::{RunResult, Runner};
+use crate::wrappers::sys;
 
 pub struct ExecOptions {
     pub dry_run: bool,
@@ -109,6 +111,7 @@ pub(crate) fn execute_actions(
             }
             let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
             let cwd_str = cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
+            let space_before = volume_free(freed);
             let result = run_action_command(runner, exe, &arg_refs, cwd_str.as_deref());
             if result.is_success() {
                 let bytes = match freed {
@@ -117,8 +120,11 @@ pub(crate) fn execute_actions(
                     }
                     Freed::Reported => reclaimed(&result.stdout).unwrap_or(size),
                     Freed::ScanSize => size,
+                    Freed::VolumeSpace(_) => volume_free(freed).saturating_sub(space_before),
                 };
                 outcomes.push(done(id, bytes, None, on_done));
+            } else if snapshots::is_already_gone(runner, exe, &arg_refs) {
+                outcomes.push(done(id, 0, None, on_done));
             } else {
                 let msg = if result.stderr.is_empty() {
                     format!("exit {}", result.exit_code)
@@ -155,6 +161,13 @@ pub fn is_transient_docker_timeout(stderr: &str) -> bool {
     lower.contains("_ping") && lower.contains("context deadline exceeded")
 }
 
+fn volume_free(freed: &Freed) -> u64 {
+    match freed {
+        Freed::VolumeSpace(volume) => sys::fs_space(volume).map_or(0, |(_, free)| free),
+        _ => 0,
+    }
+}
+
 fn freed_by_action(affects: &[PathBuf], size: Size, mode: SizeMode) -> u64 {
     match size {
         Size::Bytes(b) => b.saturating_sub(
@@ -170,7 +183,53 @@ fn freed_by_action(affects: &[PathBuf], size: Size, mode: SizeMode) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::candidate::Category;
+    use crate::engine::mothers::{candidate_mother, FakeRunner};
     use crate::wrappers::test_support::prop::*;
+    use crate::wrappers::test_support::TempSandbox;
+
+    fn delete_snapshot(runner: &FakeRunner) -> (u64, Option<String>) {
+        let home = TempSandbox::new();
+        let snapshot = candidate_mother()
+            .category(Category::Snapshots)
+            .target(Target::action(
+                "diskutil",
+                &["apfs", "deleteSnapshot", "/v", "-uuid", "A"],
+                None,
+                Freed::VolumeSpace(home.path().to_path_buf()),
+            ))
+            .size(Size::Unknown)
+            .build();
+        let tree = SelectionTree::build(vec![snapshot]);
+        let opts = ExecOptions::for_home(home.path());
+        let mut outcomes = Vec::new();
+        execute_actions(&tree, &[ItemId(0)], runner, &opts, &|_| {}, &mut outcomes);
+        let only = outcomes.remove(0);
+        (only.bytes_freed, only.error)
+    }
+
+    #[test]
+    fn a_snapshot_that_macos_already_dropped_is_no_failure_but_a_kept_one_is() {
+        let refused = || RunResult::failure(1, "Error: not permitted (-69863)".into());
+        let list = |uuid: &str| {
+            RunResult::success(format!(
+                "<dict><key>SnapshotName</key><string>n</string>\
+                 <key>SnapshotUUID</key><string>{uuid}</string></dict>"
+            ))
+        };
+        let dropped = FakeRunner::new(&[])
+            .respond_if("diskutil", "deleteSnapshot", refused())
+            .respond_if("diskutil", "listSnapshots", list("B"));
+        assert_eq!(delete_snapshot(&dropped), (0, None));
+
+        let kept = FakeRunner::new(&[])
+            .respond_if("diskutil", "deleteSnapshot", refused())
+            .respond_if("diskutil", "listSnapshots", list("A"));
+        assert_eq!(
+            delete_snapshot(&kept),
+            (0, Some("Error: not permitted (-69863)".into()))
+        );
+    }
 
     #[test]
     fn detects_docker_ping_deadline_errors() {

@@ -1,6 +1,6 @@
 # Purge engine and scanners
 
-`dev purge` discovers rebuildable project artifacts, caches, logs, temp entries, AI agent leftovers, stale git worktrees, SDK images, and emulators across 12 parallel categories, builds a tri-state selection tree, and deletes confirmed items safely.
+`dev purge` discovers rebuildable project artifacts, caches, logs, temp entries, AI agent leftovers, stale git worktrees, SDK images, emulators, and local disk snapshots across 13 parallel categories, builds a tri-state selection tree, and deletes confirmed items safely.
 
 ## Decisions
 
@@ -52,7 +52,7 @@
 - **When**: 2026-12-29, recorded.
 - **Where**: `src/engine/scan_types.rs` (`process_running`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`), `src/engine/scan/package_runtimes.rs` (`gradle_candidates`, `flutter_sdk_candidates`, `rustup_candidates`), `src/engine/scan/emulators.rs` (`EmulatorsScanner`), `src/engine/scan/apps.rs` (`AppsScanner`), `src/engine/scan/agents.rs` (`AgentsScanner`), `src/engine/scan/agents_sources.rs` (`sources`).
 - **How**: `process_running` defaults to busy when `pgrep` is absent (including `com.docker.backend` for Docker Desktop caches); `WorktreesScanner` anchors `git -C` on the main worktree root from `worktree list --porcelain` rather than nested subprojects; `TempScanner` skips `SF_NOUNLINK`/immutable daemon sandboxes; `executor` retries transient Docker socket `_ping` timeouts and runs parallel path wipes before sequential actions.
-- **How much**: 12 categories scanned in parallel; 5 MB rotation cap on `purge.log` (`DeletionLog`).
+- **How much**: 13 categories scanned in parallel; 5 MB rotation cap on `purge.log` (`DeletionLog`).
 
 ### List only the rebuildable parts of a code index and leave them unchecked
 
@@ -63,6 +63,16 @@
 - **Where**: `src/engine/scan/code_indexes.rs` (`rebuildable_paths`, `find_outside_projects`, `holds_no_tracked_file`, `home_index_dirs`), `src/engine/scan/extras.rs` (`ExtrasScanner`, `find_extras`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`).
 - **How**: `INDEX_DIRS` maps a folder name to `Only` parts or `AllExcept` kept ones; the walk does not descend into an index; `find_outside_projects` covers the rest of each scan root, since a repository with no language marker is no detected project; `git ls-files` must succeed with no output or say that there is no repository; indexes are deduplicated by folder because `dedupe_covered` ignores `Target::Paths`.
 - **How much**: 12 folder names and 2 home folders; one `git` call for each index found.
+
+### List local APFS snapshots as held restore points
+
+- **What**: `SnapshotsScanner` lists the local Time Machine snapshots of each writable APFS volume, and the snapshots of other backup tools only on the startup data volume; every one is unchecked and `[held]`, so agents never delete it.
+- **Why**: A snapshot keeps the blocks of deleted files, so a purge can free nothing on a full disk; but a snapshot is a restore point, and the ones on a backup disk are the backup history itself.
+- **Who**: macOS developers whose disk stays full after `dev purge`; `dev agent plan` shows them as blocked.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/engine/scan/snapshots.rs` (`SnapshotsScanner`, `parse_apfs_volumes`, `restore_point_label`, `is_already_gone`), `src/engine/executor_actions.rs` (`execute_actions`, `volume_free`), `src/engine/candidate.rs` (`Freed`), `src/engine/classify.rs` (`device_of`).
+- **How**: Volumes come from `mount`, since `diskutil apfs list` took 6.6 s of the 10 s scan limit; `diskutil apfs listSnapshots -plist` names every snapshot that `tmutil listlocalsnapshots` shows and those of other tools; `com.apple.*` names other than `TimeMachine.*.local` are never listed; deletion is `diskutil apfs deleteSnapshot -uuid …`, which hits one snapshot on one volume and needs no root; it runs without `-wait`, since 1 GB was free again after 0.6 s, while `-wait` and `tmutil deletelocalsnapshots` blocked for 50 to 63 s for each snapshot; macOS drops snapshots by itself, so a failed delete of one that is no longer listed counts as done.
+- **How much**: macOS reports no size for a snapshot, so it shows `unknown` and the freed bytes are the free space of the volume after minus before; 1 `mount` call and 1 `diskutil` call (0.1 s) for each volume. Linux snapshots are not listed.
 
 ### Compute selection tree subtotals in one reverse pass
 
