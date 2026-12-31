@@ -6,153 +6,29 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, Clear, LineGauge, Paragraph, Tabs, Wrap};
 use ratatui::{Frame, Terminal};
 use tui_tree_widget::{Tree, TreeItem, TreeState};
+
+pub use super::tui_types::{
+    Flow, Key, SelectOutcome, TuiColor, TuiFrameView, TuiGauge, TuiInputMode, TuiLine, TuiModal,
+    TuiSpan, TuiStyle, TuiTabs, TuiTreeNode,
+};
 
 const WIDE: u16 = 110;
 const SIDE_PANE: u16 = 46;
 const BOTTOM_PANE: u16 = 8;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectOutcome {
-    Confirm,
-    Abort,
-}
+pub const FRAME: Duration = Duration::from_millis(16);
+pub const SPIN: Duration = Duration::from_millis(80);
+pub const IDLE: Duration = Duration::from_millis(250);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Flow {
-    Continue,
-    Confirm,
-    Abort,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    Up,
-    Down,
-    Left,
-    Right,
-    PageUp,
-    PageDown,
-    Home,
-    End,
-    Space,
-    SelectAll,
-    SelectNone,
-    Filter,
-    Enter,
-    Esc,
-    Quit,
-    Backspace,
-    Char(char),
-    Other,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TuiColor {
-    Green,
-    Yellow,
-    Red,
-    Blue,
-    Cyan,
-    Magenta,
-    DarkGray,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct TuiStyle {
-    pub fg: Option<TuiColor>,
-    pub bg: Option<TuiColor>,
-    pub bold: bool,
-    pub dim: bool,
-}
-
-impl TuiStyle {
-    pub const fn new() -> Self {
-        Self {
-            fg: None,
-            bg: None,
-            bold: false,
-            dim: false,
-        }
-    }
-
-    pub const fn fg(mut self, color: TuiColor) -> Self {
-        self.fg = Some(color);
-        self
-    }
-
-    pub const fn bg(mut self, color: TuiColor) -> Self {
-        self.bg = Some(color);
-        self
-    }
-
-    pub const fn bold(mut self) -> Self {
-        self.bold = true;
-        self
-    }
-
-    pub const fn dim(mut self) -> Self {
-        self.dim = true;
-        self
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TuiSpan {
-    pub text: String,
-    pub style: TuiStyle,
-}
-
-impl TuiSpan {
-    pub fn raw(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            style: TuiStyle::new(),
-        }
-    }
-
-    pub fn styled(text: impl Into<String>, style: TuiStyle) -> Self {
-        Self {
-            text: text.into(),
-            style,
-        }
-    }
-
-    pub fn char_count(&self) -> usize {
-        self.text.chars().count()
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TuiLine {
-    pub spans: Vec<TuiSpan>,
-}
-
-impl TuiLine {
-    pub fn from_spans(spans: Vec<TuiSpan>) -> Self {
-        Self { spans }
-    }
-
-    pub fn plain(text: impl Into<String>) -> Self {
-        Self {
-            spans: vec![TuiSpan::raw(text)],
-        }
-    }
-
-    pub fn styled(text: impl Into<String>, style: TuiStyle) -> Self {
-        Self {
-            spans: vec![TuiSpan::styled(text, style)],
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct TuiTreeNode {
-    pub id: usize,
-    pub line: TuiLine,
-    pub children: Vec<TuiTreeNode>,
+pub trait TuiApp {
+    fn view(&mut self, width: u16, height: u16) -> (TuiFrameView, &mut TuiCursor);
+    fn on_key(&mut self, key: Key) -> Flow;
+    fn on_tick(&mut self) {}
+    fn input_mode(&self) -> TuiInputMode;
+    fn wait(&self) -> Duration;
 }
 
 #[derive(Default)]
@@ -200,14 +76,6 @@ impl TuiCursor {
     pub fn select_last(&mut self) {
         self.state.select_last();
     }
-}
-
-pub struct TuiFrameView {
-    pub header: TuiLine,
-    pub items: Vec<TuiTreeNode>,
-    pub details: Vec<TuiLine>,
-    pub footer: Vec<TuiLine>,
-    pub confirm_lines: Option<Vec<TuiLine>>,
 }
 
 pub fn tree_width_for(area_width: u16, _area_height: u16) -> u16 {
@@ -270,8 +138,39 @@ fn to_tree_item(node: TuiTreeNode) -> Option<TreeItem<'static, usize>> {
     TreeItem::new(node.id, line, kids).ok()
 }
 
+fn draw_bar(tabs: TuiTabs, gauges: Vec<TuiGauge>, frame: &mut Frame, area: Rect) {
+    let [tabs_area, gauges_area] =
+        Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
+    let widget = Tabs::new(tabs.titles)
+        .select(tabs.active)
+        .style(Style::new().add_modifier(Modifier::DIM))
+        .highlight_style(
+            Style::new()
+                .fg(Color::Cyan)
+                .remove_modifier(Modifier::DIM)
+                .add_modifier(Modifier::BOLD | Modifier::REVERSED),
+        );
+    frame.render_widget(widget, tabs_area);
+    let cells = Layout::horizontal(gauges.iter().map(|_| Constraint::Fill(1)))
+        .spacing(2)
+        .split(gauges_area);
+    for (gauge, cell) in gauges.into_iter().zip(cells.iter()) {
+        let widget = LineGauge::default()
+            .ratio(gauge.ratio.clamp(0.0, 1.0))
+            .label(gauge.text)
+            .filled_style(Style::new().fg(to_color(gauge.color)))
+            .unfilled_style(Style::new().fg(Color::DarkGray));
+        frame.render_widget(widget, *cell);
+    }
+}
+
 fn draw_frame(view: TuiFrameView, cursor: &mut TuiCursor, frame: &mut Frame) {
-    let area = frame.area();
+    let bar = if view.tabs.is_some() { 2 } else { 0 };
+    let [bar_area, area] =
+        Layout::vertical([Constraint::Length(bar), Constraint::Min(0)]).areas(frame.area());
+    if let Some(tabs) = view.tabs {
+        draw_bar(tabs, view.gauges, frame, bar_area);
+    }
     let [main_area, footer_area] =
         Layout::vertical([Constraint::Min(3), Constraint::Length(2)]).areas(area);
 
@@ -329,14 +228,14 @@ fn draw_frame(view: TuiFrameView, cursor: &mut TuiCursor, frame: &mut Frame) {
     let footer_lines: Vec<Line<'static>> = view.footer.into_iter().map(to_line).collect();
     frame.render_widget(Paragraph::new(footer_lines), footer_area);
 
-    if let Some(modal_lines) = view.confirm_lines {
-        draw_confirm(modal_lines, frame, main_area);
+    if let Some(modal) = view.modal {
+        draw_modal(modal, frame, main_area);
     }
 }
 
-fn draw_confirm(raw_lines: Vec<TuiLine>, frame: &mut Frame, area: Rect) {
+fn draw_modal(modal: TuiModal, frame: &mut Frame, area: Rect) {
     let width = area.width.saturating_sub(4).clamp(30, 96);
-    let lines: Vec<Line<'static>> = raw_lines.into_iter().map(to_line).collect();
+    let lines: Vec<Line<'static>> = modal.lines.into_iter().map(to_line).collect();
     let height = (lines.len() as u16 + 2).min(area.height);
     let [v] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
@@ -346,18 +245,14 @@ fn draw_confirm(raw_lines: Vec<TuiLine>, frame: &mut Frame, area: Rect) {
         .areas(v);
     let block = Block::bordered()
         .title(Span::styled(
-            " confirm delete ",
-            Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
+            format!(" {} ", modal.title),
+            Style::new()
+                .fg(to_color(modal.color))
+                .add_modifier(Modifier::BOLD),
         ))
-        .border_style(Style::new().fg(Color::Red));
+        .border_style(Style::new().fg(to_color(modal.color)));
     frame.render_widget(Clear, rect);
     frame.render_widget(Paragraph::new(lines).block(block), rect);
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TuiInputMode {
-    Navigate,
-    FilterText,
 }
 
 fn key_from_event(ev: &KeyEvent, input_mode: TuiInputMode) -> Key {
@@ -376,6 +271,8 @@ fn key_from_event(ev: &KeyEvent, input_mode: TuiInputMode) -> Key {
         KeyCode::Enter => Key::Enter,
         KeyCode::Esc => Key::Esc,
         KeyCode::Backspace => Key::Backspace,
+        KeyCode::Tab => Key::Tab,
+        KeyCode::BackTab => Key::BackTab,
         KeyCode::Char(c) if input_mode == TuiInputMode::FilterText => Key::Char(c),
         KeyCode::Char(' ') => Key::Space,
         KeyCode::Char('a') => Key::SelectAll,
@@ -436,35 +333,19 @@ fn next_key(wait: Duration, input_mode: TuiInputMode) -> std::io::Result<Option<
     })
 }
 
-pub fn run_event_loop<S, B, H, A, M>(
-    state: &mut S,
-    mut build: B,
-    mut on_key: H,
-    is_animating: A,
-    input_mode_of: M,
-) -> std::io::Result<SelectOutcome>
-where
-    B: FnMut(&mut S, u16, u16) -> (TuiFrameView, &mut TuiCursor),
-    H: FnMut(&mut S, Key) -> Flow,
-    A: Fn(&S) -> bool,
-    M: Fn(&S) -> TuiInputMode,
-{
+pub fn run_app(app: &mut impl TuiApp) -> std::io::Result<SelectOutcome> {
     let mut terminal = ratatui::init();
     restoring(ratatui::restore, || loop {
+        app.on_tick();
         terminal.draw(|frame| {
             let area = frame.area();
-            let (view, cursor) = build(state, area.width, area.height);
+            let (view, cursor) = app.view(area.width, area.height);
             draw_frame(view, cursor, frame);
         })?;
-        let wait = if is_animating(state) {
-            Duration::from_millis(16)
-        } else {
-            Duration::from_millis(250)
-        };
-        let Some(key) = next_key(wait, input_mode_of(state))? else {
+        let Some(key) = next_key(app.wait(), app.input_mode())? else {
             continue;
         };
-        match on_key(state, key) {
+        match app.on_key(key) {
             Flow::Continue => {}
             Flow::Confirm => return Ok(SelectOutcome::Confirm),
             Flow::Abort => return Ok(SelectOutcome::Abort),
@@ -632,6 +513,7 @@ mod tests {
             header in arb_tui_line(),
             leaf_lines in collection::vec(arb_tui_line(), 0..5),
             confirm in prop_option::of(collection::vec(arb_tui_line(), 1..3)),
+            ratio in prop_option::of(-1.0f64..3.0),
             width in 40u16..96,
             height in 10u16..24,
         ) {
@@ -647,17 +529,37 @@ mod tests {
                     children: Vec::new(),
                 })
                 .collect();
+            let tabs = ratio.map(|_| TuiTabs {
+                titles: vec!["Disk".into(), "Memory".into()],
+                active: 1,
+            });
+            let gauges = ratio
+                .map(|ratio| TuiGauge {
+                    ratio,
+                    text: "free 12GB".into(),
+                    color: TuiColor::Green,
+                })
+                .into_iter()
+                .collect();
             let view = TuiFrameView {
+                tabs,
+                gauges,
                 header,
                 items,
                 details: vec![TuiLine::plain("detail")],
                 footer: vec![TuiLine::plain("footer")],
-                confirm_lines: confirm,
+                modal: confirm.map(|lines| TuiModal {
+                    title: "confirm".into(),
+                    color: TuiColor::Red,
+                    lines,
+                }),
             };
             let mut cursor = subject();
             let rendered = render_buffer(&mut cursor, width, height, view);
             let rows: Vec<&str> = rendered.split('\n').collect();
             prop_assert_eq!(rows.len(), height as usize);
+            prop_assert_eq!(rows[0].contains("Memory"), ratio.is_some());
+            prop_assert_eq!(rows[1].contains("free 12GB"), ratio.is_some());
         }
     }
 }

@@ -28,6 +28,7 @@ pub mod wrappers {
     pub mod toml;
     pub mod toon;
     pub mod tui;
+    mod tui_types;
 }
 
 pub mod engine {

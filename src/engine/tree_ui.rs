@@ -8,9 +8,9 @@ use crate::engine::text_ui::{branch_bar, category_note, mark, size_text, truncat
 use crate::engine::tree::{Check, NodeId, NodeKind, SelectionTree, Totals};
 use crate::engine::tree_ui_confirm::{branch_lines, confirm_modal_lines, item_lines, keys_row};
 use crate::wrappers::tui::{
-    confirm_inner_width_for, render_buffer, run_event_loop, tree_width_for, Flow, Key,
-    SelectOutcome, TuiColor, TuiCursor, TuiFrameView, TuiInputMode, TuiLine, TuiSpan, TuiStyle,
-    TuiTreeNode,
+    confirm_inner_width_for, render_buffer, run_app, tree_width_for, Flow, Key, SelectOutcome,
+    TuiApp, TuiColor, TuiCursor, TuiFrameView, TuiInputMode, TuiLine, TuiModal, TuiSpan, TuiStyle,
+    TuiTreeNode, FRAME, IDLE,
 };
 
 const PAGE: usize = 10;
@@ -110,14 +110,6 @@ impl<'a> App<'a> {
 
     pub fn is_filtering(&self) -> bool {
         matches!(self.router.current(), TuiScreen::FilterInput { .. })
-    }
-
-    fn input_mode(&self) -> TuiInputMode {
-        if self.is_filtering() {
-            TuiInputMode::FilterText
-        } else {
-            TuiInputMode::Navigate
-        }
     }
 
     fn selected_node(&self) -> Option<NodeId> {
@@ -228,16 +220,49 @@ impl<'a> App<'a> {
         let hdr = header(self);
         let details = details_lines(self);
         let footer = footer_lines(self);
-        let confirm_lines = self.is_confirming().then(|| {
+        let modal = self.is_confirming().then(|| {
             let p = preview::build(self.tree);
-            confirm_modal_lines(&p, confirm_inner_width_for(area_width))
+            TuiModal {
+                title: "confirm delete".into(),
+                color: TuiColor::Red,
+                lines: confirm_modal_lines(&p, confirm_inner_width_for(area_width)),
+            }
         });
         TuiFrameView {
+            tabs: None,
+            gauges: Vec::new(),
             header: hdr,
             items,
             details,
             footer,
-            confirm_lines,
+            modal,
+        }
+    }
+}
+
+impl TuiApp for App<'_> {
+    fn view(&mut self, width: u16, height: u16) -> (TuiFrameView, &mut TuiCursor) {
+        let view = self.build_view(width, height);
+        (view, &mut self.cursor)
+    }
+
+    fn on_key(&mut self, key: Key) -> Flow {
+        handle(self, key)
+    }
+
+    fn input_mode(&self) -> TuiInputMode {
+        if self.is_filtering() {
+            TuiInputMode::FilterText
+        } else {
+            TuiInputMode::Navigate
+        }
+    }
+
+    fn wait(&self) -> Duration {
+        if self.animating() {
+            FRAME
+        } else {
+            IDLE
         }
     }
 }
@@ -337,7 +362,7 @@ fn handle_browse_key(app: &mut App<'_>, key: Key) -> Flow {
         }
         Key::Esc | Key::Quit => return Flow::Abort,
         Key::Backspace => app.filter.clear(),
-        Key::Char(_) | Key::Other => {}
+        Key::Char(_) | Key::Tab | Key::BackTab | Key::Other => {}
     }
     Flow::Continue
 }
@@ -425,16 +450,7 @@ fn footer_lines(app: &App<'_>) -> Vec<TuiLine> {
 
 pub fn select_tree(tree: &mut SelectionTree, title: &str) -> std::io::Result<SelectOutcome> {
     let mut app = App::new(tree, title).animated();
-    run_event_loop(
-        &mut app,
-        |state, w, h| {
-            let view = state.build_view(w, h);
-            (view, &mut state.cursor)
-        },
-        handle,
-        App::animating,
-        App::input_mode,
-    )
+    run_app(&mut app)
 }
 
 pub fn render_app_frame(app: &mut App<'_>, width: u16, height: u16) -> String {
