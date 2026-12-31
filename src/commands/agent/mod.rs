@@ -26,7 +26,7 @@ pub struct SkillArgs {
 pub fn status(a: &StatusArgs, identify: bool) -> i32 {
     let cfg = match load_config(a.warn, a.critical) {
         Ok(c) => c,
-        Err(code) => return code,
+        Err(failure) => return failure.print(),
     };
     let home = home_dir();
     let vols = watched_volumes(&cfg, &[]);

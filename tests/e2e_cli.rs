@@ -124,6 +124,51 @@ fn free_ram_space_switches_an_mcp_server_off_and_on_in_an_isolated_home() {
 }
 
 #[test]
+fn free_command_frees_memory_and_disk_in_one_run() {
+    let robot = CliRobot::alone_hours_from_now(2);
+    let orphan = robot.start_orphan();
+    let modules = robot.seed_project_artifact("web-app", "package.json", "node_modules", 4096);
+
+    let preview = robot.free_workspace(&["--dry-run"]);
+    assert_eq!(preview.code, 0, "{}", preview.stdout);
+    assert_eq!(preview.stdout.matches(",would free").count(), 2);
+    assert!(robot.is_running(orphan) && robot.path_exists(&modules));
+
+    let done = robot.free_workspace(&[]);
+    assert_eq!(done.code, 0, "{}", done.stdout);
+    assert!(done.stdout.contains(robot.orphan_file()), "{}", done.stdout);
+    assert!(done.stdout.contains("node_modules"), "{}", done.stdout);
+    assert!(!robot.is_running(orphan), "{}", done.stdout);
+    assert!(!robot.path_exists(&modules), "{}", done.stdout);
+
+    let recorded = robot.recorded_runs();
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(recorded[1].output, done.stdout);
+
+    let again = robot.free_workspace(&[]);
+    assert_eq!(again.code, 0, "{}", again.stdout);
+    assert!(
+        again.stdout.contains("nothing safe to free"),
+        "{}",
+        again.stdout
+    );
+}
+
+#[test]
+fn free_command_with_a_wrong_folder_or_config_frees_nothing() {
+    let robot = CliRobot::alone_hours_from_now(2);
+    let orphan = robot.start_orphan();
+    let missing = robot.free(&["/no/such/folder"]);
+    assert_eq!(missing.code, 2, "{}", missing.stdout);
+    robot.seed_home_file(".config/dev/config.toml", "[disk]\nwarn_free = \"lots\"\n");
+    let broken = robot.free_workspace(&[]);
+    assert_eq!(broken.code, 1, "{}", broken.stdout);
+    assert_eq!(broken.stdout.matches("error").count(), 1);
+    assert!(robot.is_running(orphan));
+    robot.end_orphan(orphan);
+}
+
+#[test]
 fn free_runs_keep_their_output_for_later_study() {
     let robot = subject();
     let artifact = robot.seed_project_artifact("web", "package.json", "node_modules", 4096);

@@ -5,7 +5,7 @@
 - **Id**: `free-ram-space.command`
 - **What**: Print a TOON list of reclaimable processes with id, memory, kind, status and reason, and free chosen ids or every safe item after a second check.
 - **State**: ready
-- **Where**: `src/commands/free_ram_space/mod.rs`, `src/wiring/ram.rs`, `src/engine/ram/mod.rs`, `src/engine/ram/item.rs`, `src/engine/ram/rules.rs`, `src/engine/ram/facts.rs`, `src/engine/ram/sources.rs`, `src/engine/ram/tree.rs`, `src/engine/ram/names.rs`, `src/engine/ram/orphans.rs`, `src/engine/ram/sessions.rs`, `src/engine/ram/apps.rs`, `src/engine/ram/clean.rs`, `src/engine/ram/report.rs`, `src/engine/ram/mothers.rs`, `src/engine/ram/rules_tests.rs`
+- **Where**: `src/commands/free_ram_space/mod.rs`, `src/wiring/ram.rs`, `src/engine/ram/mod.rs`, `src/engine/ram/item.rs`, `src/engine/ram/rules.rs`, `src/engine/ram/facts.rs`, `src/engine/ram/sources.rs`, `src/engine/ram/tree.rs`, `src/engine/ram/names.rs`, `src/engine/ram/orphans.rs`, `src/engine/ram/sessions.rs`, `src/engine/ram/apps.rs`, `src/engine/ram/clean.rs`, `src/engine/ram/service.rs`, `src/engine/ram/report.rs`, `src/engine/ram/mothers.rs`, `src/engine/ram/rules_tests.rs`
 - **Tests**: `tests/e2e_cli.rs` "free_ram_space_ends_a_leftover_by_id_and_keeps_what_is_protected", `src/engine/ram/rules_tests.rs` "nothing_protected_is_ever_offered"
 - **Spec**: [Free without asking only what is proven unused](../free-ram-space.md#free-without-asking-only-what-is-proven-unused)
 

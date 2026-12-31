@@ -1,5 +1,6 @@
 use super::tree::ProcTree;
 use crate::engine::classify::hash_id;
+use crate::engine::closed_sessions::ClosedSession;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -71,7 +72,7 @@ pub struct RamItem {
     pub bytes: u64,
     pub procs: Vec<ProcRef>,
     pub action: Action,
-    pub resume: Option<String>,
+    pub session: Option<ClosedSession>,
 }
 
 pub(crate) struct Draft {
@@ -80,7 +81,7 @@ pub(crate) struct Draft {
     pub status: Status,
     pub why: String,
     pub action: Action,
-    pub resume: Option<String>,
+    pub session: Option<ClosedSession>,
 }
 
 impl Draft {
@@ -91,7 +92,7 @@ impl Draft {
             status: verdict.0,
             why: verdict.1,
             action: Action::Signal,
-            resume: None,
+            session: None,
         }
     }
 
@@ -100,8 +101,8 @@ impl Draft {
         self
     }
 
-    pub fn resume(mut self, command: Option<String>) -> Self {
-        self.resume = command;
+    pub fn session(mut self, session: Option<ClosedSession>) -> Self {
+        self.session = session;
         self
     }
 
@@ -126,7 +127,7 @@ impl Draft {
             bytes: tree.bytes(pids),
             procs,
             action: self.action,
-            resume: self.resume,
+            session: self.session,
         }
     }
 }

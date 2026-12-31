@@ -1,8 +1,9 @@
 pub const DESCRIPTION: &str =
-    "Finds what eats a developer's disk and memory and frees it safely; agents use `dev agent` and `dev free-ram-space` without touching work in progress";
+    "Finds what eats a developer's disk and memory and frees it safely; agents use `dev free`, `dev agent` and `dev free-ram-space` without touching work in progress";
 
 pub fn home_hints() -> Vec<String> {
     vec![
+        "Run `dev free` to free all safe memory and disk now (`--dry-run` shows it)".into(),
         "Run `dev agent plan` to list what can be cleaned safely".into(),
         "Run `dev agent clean <id>...` or `dev agent clean --safe` to free space".into(),
         "Run `dev free-ram-space` when memory is low, then `dev free-ram-space clean --safe`"
@@ -14,6 +15,7 @@ pub fn home_hints() -> Vec<String> {
 pub fn instructions(dev: &str) -> Vec<String> {
     vec![
         "## Disk space and memory (dev)".to_string(),
+        format!("- Short of memory or disk and no time to choose: `{dev} free` frees every safe item of both at once and never asks (`--dry-run` shows them first)."),
         format!("- Disk low, `No space left on device`/ENOSPC, or before big builds: run `{dev} agent plan`, then `{dev} agent clean <id>...` (or `{dev} agent clean --safe`)."),
         "- Never `rm -rf` build dirs, caches or worktrees by hand: dev skips anything in use, uncommitted, recent or part of another session.".to_string(),
         format!("- Memory low, processes killed or leftovers of a finished task: run `{dev} free-ram-space`, then `{dev} free-ram-space clean --safe`. Free an `ask` item only when the user agrees; never `kill` or `pkill` by name."),
@@ -36,9 +38,12 @@ pub fn skill_md() -> String {
     for h in home_hints() {
         s.push_str(&format!("- {h}\n"));
     }
+    s.push_str("\n```sh\ndev free                         # memory and disk at once: every safe item, no prompts\n");
+    s.push_str("dev free --dry-run               # the same list, frees nothing\n");
     s.push_str(
-        "\n```sh\ndev agent status                 # free space per volume: ok / warn / critical\n",
+        "dev free ~/app --only projects   # disk part limited to a folder and categories\n\n",
     );
+    s.push_str("dev agent status                 # free space per volume: ok / warn / critical\n");
     s.push_str("dev agent plan                   # TOON list: id,size,path,status (safe | global | blocked: why)\n");
     s.push_str("dev agent plan --status blocked  # why things are kept\n");
     s.push_str(
@@ -76,7 +81,7 @@ mod tests {
     #[test]
     fn instructions_are_tiny() {
         assert!(instructions("dev").len() <= 6);
-        assert!(instructions("/x/dev")[1].contains("`/x/dev agent plan`"));
+        assert!(instructions("/x/dev")[2].contains("`/x/dev agent plan`"));
     }
 
     #[test]

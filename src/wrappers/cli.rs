@@ -6,8 +6,9 @@ use clap::{Args, Command, CommandFactory, Parser, Subcommand, ValueEnum};
 use super::cli_types::parse_size_arg;
 pub use super::cli_types::{
     CliAction, CliAgent, CliCategory, CliCleanReq, CliConfigAction, CliField, CliFreeDiskSpaceReq,
-    CliHookKind, CliInstallReq, CliMcpReq, CliMcpTool, CliParseOutcome, CliPlanReq, CliRamAction,
-    CliRamCleanReq, CliRamListReq, CliRamStatus, CliSkillReq, CliStatusFilter, CliStatusReq,
+    CliFreeReq, CliHookKind, CliInstallReq, CliMcpReq, CliMcpTool, CliParseOutcome, CliPlanReq,
+    CliRamAction, CliRamCleanReq, CliRamListReq, CliRamStatus, CliSkillReq, CliStatusFilter,
+    CliStatusReq,
 };
 use super::json::{obj, JsonVal};
 use super::toon;
@@ -76,7 +77,7 @@ pub(super) enum RawAgent {
     name = "dev",
     disable_version_flag = true,
     about = "dev — find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators.\nWith no command: disk status (agents: see `dev agent`).",
-    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev free-ram-space        # memory that can be freed\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
+    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free                  # free memory and disk now, safe items only\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev free-ram-space        # memory that can be freed\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
 )]
 pub(super) struct RawCli {
     #[command(subcommand)]
@@ -85,6 +86,11 @@ pub(super) struct RawCli {
 
 #[derive(Subcommand)]
 pub(super) enum RawCommands {
+    #[command(
+        about = "Free every safe memory and disk item now, both at the same time (TOON output, never prompts)",
+        after_help = "Never touches work in progress, apps, shared caches or anything that needs a yes.\n\nExamples:\n  dev free                    # projects under . + home-wide leftovers + idle processes\n  dev free --dry-run          # show it, free nothing\n  dev free ~/projects --only projects,worktrees"
+    )]
+    Free(RawFreeArgs),
     #[command(
         about = "Find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators (interactive)",
         after_help = "Examples:\n  dev free-disk-space\n  dev free-disk-space ~/projects --dry-run\n  dev free-disk-space --only projects,worktrees --yes\n  dev free-disk-space --log            # what the last run deleted"
@@ -101,6 +107,31 @@ pub(super) enum RawCommands {
     Config(RawConfigArgs),
     #[command(about = "Set up AI agents: session hook + a short instructions block")]
     Install(RawInstallArgs),
+}
+
+#[derive(Args)]
+pub(super) struct RawFreeArgs {
+    #[arg(help = "Folders to search for projects (default: the current one)")]
+    pub(super) paths: Vec<PathBuf>,
+    #[arg(short = 'n', long, help = "Show what would be freed and free nothing")]
+    pub(super) dry_run: bool,
+    #[arg(
+        long,
+        value_enum,
+        value_delimiter = ',',
+        conflicts_with = "skip",
+        help = "Free only these disk categories (memory is always freed)"
+    )]
+    pub(super) only: Vec<RawCategory>,
+    #[arg(
+        long,
+        value_enum,
+        value_delimiter = ',',
+        help = "Leave these disk categories alone"
+    )]
+    pub(super) skip: Vec<RawCategory>,
+    #[arg(long, default_value_t = 20, help = "Rows to print")]
+    pub(super) limit: usize,
 }
 
 #[derive(Args)]

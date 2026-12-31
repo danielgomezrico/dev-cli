@@ -6,7 +6,7 @@
 
 - `wiring` (`src/main.rs`, `src/lib.rs`, `src/wiring/*`, `tests/*`): entry points, dependency injection container wiring, and integration tests (`may_use: ["*"]`).
 - `logger` (`src/logger.rs`): bare-name logger `d`, `w`, `e` with secret scrubbing and pluggable sink (`seen_by_all: true`, `may_use: []`).
-- `commands` (`src/commands/<module>/*`): isolated CLI subcommand controllers (`free-disk-space`, `agent`, `config`, `install`), forbidden from importing sibling command modules (`may_use: ["engine"]`).
+- `commands` (`src/commands/<module>/*`): isolated CLI subcommand controllers (`free`, `free-disk-space`, `free-ram-space`, `agent`, `config`, `install`), forbidden from importing sibling command modules (`may_use: ["engine"]`).
 - `engine` (`src/engine/*`): domain models, pure safety/selection/classification rules, typed router, and scan/clean/config/install orchestration services (`may_use: ["wrappers"]`).
 - `wrappers` (`src/wrappers/*`): coarse domain-shaped wrappers over every third-party crate and OS/storage/process/terminal interface, exposing only our own types (`may_use: []`).
 
@@ -24,7 +24,7 @@
 
 ### Emit TOON for agent CLI reads and minified JSON for host hooks
 
-- **What**: Agent-facing CLI commands (`dev`, `dev agent status`, `dev agent plan`, `dev agent clean`, `dev config`, `dev install`) emit TOON on stdout, while Claude Code `PostToolUse`/`PostToolUseFailure` hooks emit single-line minified JSON and diagnostic logs go strictly to stderr.
+- **What**: Agent-facing CLI commands (`dev`, `dev free`, `dev agent status`, `dev agent plan`, `dev agent clean`, `dev config`, `dev install`) emit TOON on stdout, while Claude Code `PostToolUse`/`PostToolUseFailure` hooks emit single-line minified JSON and diagnostic logs go strictly to stderr.
 - **Why**: Measuring a real 50-row `dev agent plan` payload showed TOON uses 5,041 B (~1,260 tokens) versus 6,508 B for minified JSON (-22.5%) and 8,723 B for pretty JSON (-42.2%), while Claude Code's hook host requires strict JSON schema objects on stdout and any stray stdout log line corrupts agent parsing.
 - **Who**: AI coding agents reading `dev` stdout and Claude Code hook runners invoking `dev agent hook enospc`.
 - **When**: 2026-12-19, recorded.

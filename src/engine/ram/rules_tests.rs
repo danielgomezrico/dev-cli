@@ -140,7 +140,7 @@ fn session_idle_for_hours_is_safe_and_says_how_to_resume() {
     assert_eq!((item.kind, item.status), (Kind::Session, Status::Safe));
     assert_eq!(item.procs.len(), 2);
     assert_eq!(
-        item.resume.as_deref(),
+        item.session.map(|s| s.resume_command()).as_deref(),
         Some("cd '/work/shop' && claude --resume abc-123")
     );
 }

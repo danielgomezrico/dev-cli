@@ -2,6 +2,22 @@
 
 The full manual. The story lives in the [README](../README.md).
 
+## Free everything that is safe
+
+`dev free` frees memory and disk at the same time. It never prompts, and output is [TOON](https://toonformat.dev), as in `dev agent`.
+
+```sh
+dev free                                     # projects under . + home-wide leftovers + idle processes
+dev free --dry-run                           # the same list, frees nothing
+dev free ~/projects --only projects,temp     # folders, --only and --skip limit the disk part
+dev free --limit 100                         # rows to print, 20 by default
+```
+
+- It takes only `safe` items: those of `dev agent clean --safe` and of `dev free-ram-space clean --safe`. Items that need a yes and shared caches are counted, with the command that lists them.
+- One table, `from,id,size,what,result`, largest first. The totals are `freed_memory` and `freed_disk`, or `would_free_…` in a dry run. Failed items and resume commands are always shown.
+- The scan covers the home folder and can take a minute or more on a full disk; memory is freed first.
+- Exit 0 done or nothing to free, 1 when one half could not run (`memory_error`, `disk_error`) or no item could be freed, 2 usage error.
+
 ## How it works
 
 `dev free-disk-space [PATH...]` is the one command to keep a developer machine clean. It runs in five steps:
@@ -59,7 +75,7 @@ Every real run of `dev free-disk-space` and `dev agent clean` appends to `~/.cac
 
 ### Run log
 
-Every run of `dev free-disk-space` and `dev free-ram-space`, dry runs and usage errors included, adds one JSON object to `~/.cache/dev/free-runs.log` (`$XDG_CACHE_HOME/dev/free-runs.log` when set) with `ts`, `version`, `args`, `cwd`, `exit`, `elapsed_ms` and `output`. The output has no colors, secrets are redacted, and the tree of the full-screen view is added with its final marks. The file stays on this machine and rotates to `free-runs.log.1` at 10 MB. In this repository, `make logs_runs LAST=20` prints the last runs.
+Every run of `dev free`, `dev free-disk-space` and `dev free-ram-space`, dry runs and usage errors included, adds one JSON object to `~/.cache/dev/free-runs.log` (`$XDG_CACHE_HOME/dev/free-runs.log` when set) with `ts`, `version`, `args`, `cwd`, `exit`, `elapsed_ms` and `output`. The output has no colors, secrets are redacted, and the tree of the full-screen view is added with its final marks. The file stays on this machine and rotates to `free-runs.log.1` at 10 MB. In this repository, `make logs_runs LAST=20` prints the last runs.
 
 ### Safety
 
@@ -105,7 +121,7 @@ dev free-ram-space history [--days 7]             # biggest programs in the low-
 | `blocked` | Everything that contains the caller, a busy or waiting session, a running build, an emulator, `adb`, a terminal, Herdr or a process of another user. |
 
 - Memory is the physical footprint, compressed and swapped pages included, so it is higher than in `ps`.
-- `clean` scans again and compares pid and start time before each signal. Leftovers get TERM, then KILL after 3 s. Apps get a normal quit and are never forced. A closed session prints the command that resumes it; an unsent draft in its prompt is lost.
+- `clean` scans again and compares pid and start time before each signal. Leftovers get TERM, then KILL after 3 s. Apps get a normal quit and are never forced. A closed session prints the command that resumes it, and for 7 days `dev agent clean` and `dev free` keep its worktree and transcript; an unsent draft in its prompt is lost.
 - `mcp disable` on Claude and Gemini moves the entry to `~/.config/dev/mcp-off.json` (mode 0600), and `enable` moves it back; Codex and opencode have their own switch. Open sessions keep a server until they restart. Claude Code accepts `enable` only from a terminal outside its sessions; until then the entry stays in `mcp-off.json`. An entry with environment values or headers is never copied into a project file.
 - `startup disable` applies at the next login. System items print the `sudo` command and change nothing.
 - Freed items are added to `~/.cache/dev/free-ram-space.log`; the output of each run goes to the [run log](#run-log).

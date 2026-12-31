@@ -22,6 +22,7 @@ pub struct FreedRow {
     pub name: String,
     pub freed: bool,
     pub bytes: u64,
+    pub held: u64,
     pub note: String,
 }
 
@@ -162,13 +163,14 @@ fn row(probes: &Probes<'_>, item: &RamItem, started: Result<(), String>) -> Free
         name: item.name.clone(),
         freed,
         bytes: if freed { item.bytes } else { 0 },
+        held: item.bytes,
         note,
     }
 }
 
 fn after_note(item: &RamItem) -> String {
-    match (&item.resume, item.kind) {
-        (Some(command), _) => format!("resume: {command}"),
+    match (&item.session, item.kind) {
+        (Some(session), _) => format!("resume: {}", session.resume_command()),
         (None, Kind::Mcp) => "run /mcp in that session to reconnect".into(),
         _ => String::new(),
     }

@@ -22,6 +22,14 @@ pub fn with_thread_env<R>(pairs: &[(&str, &str)], f: impl FnOnce() -> R) -> R {
     out
 }
 
+pub fn inherit_thread_env<R>(f: impl FnOnce() -> R) -> impl FnOnce() -> R {
+    let env = THREAD_ENV.with(|slot| slot.borrow().clone());
+    move || {
+        THREAD_ENV.with(|slot| slot.replace(env));
+        f()
+    }
+}
+
 pub fn var(key: &str) -> Option<String> {
     if let Some(found) =
         THREAD_ENV.with(|slot| slot.borrow().as_ref().and_then(|m| m.get(key).cloned()))

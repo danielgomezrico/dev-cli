@@ -24,6 +24,16 @@
 - **How**: `Activity::capture` joins `lsof` PIDs with `ps -axo pid=,ppid=,args=` command lines and filters `is_non_build_daemon(&p.comm, &p.args)` before matching `WRITERS`.
 - **How much**: Covers 6 runtime families; 0 impact on `lsof` open-file or 10-minute recent-write guards.
 
+### Keep what a session that dev closed needs to resume
+
+- **What**: Before the memory clean ends an idle agent session, its id and folder are written to `closed-sessions.jsonl` in the cache dir; for 7 days its folder counts as in use and its transcript is no candidate.
+- **Why**: The memory clean prints a resume command, and the disk clean that ran after it, or in parallel under `dev free`, saw no live session and could remove the worktree that the command needs.
+- **Who**: People who resume a session that `dev` closed; `dev agent clean` and `dev free`.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/engine/closed_sessions.rs` (`add`, `read`), `src/engine/ram/service.rs` (`clean`), `src/engine/activity.rs` (`capture_snapshot`), `src/engine/scan/agents.rs` (`AgentsScanner`).
+- **How**: The writer records before the first signal and the readers read the file after they look for live sessions, so a session is always seen as one or the other. When the record cannot be written, nothing is closed.
+- **How much**: One line for each closed session, dropped after 7 days. A session that the user closes is not covered, and the interactive `dev free-disk-space` does not look at sessions.
+
 ### Inspect worktrees with no-optional-locks after reading mtimes
 
 - **What**: Worktree inspection stats `.git/worktrees/<name>` metadata (`HEAD`, `index`, `logs/HEAD`, `commondir`, `gitdir`) before running any `git` command, passes `--no-optional-locks` to every `git` invocation, and blocks on dirty/untracked files, non-artifact ignored files (like `.env`), nested `.git` repos inside `build`/`vendor`, submodules, stashes on the branch or untraceable stashes, locked state, or detached HEAD commits on no branch/remote.

@@ -1,14 +1,13 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use crate::engine::agent_service::{
-    disk_table, home_dir, load_config, path_exists, self_pid, watched_volumes, worst, CmdRunner,
+    disk_table, home_dir, load_config, path_exists, watched_volumes, worst, CmdRunner,
 };
 use crate::engine::candidate::{display_path, Category, Size};
 use crate::engine::classify::{self, Item, Status};
 use crate::engine::disk::{Level, Volume};
-use crate::engine::free_disk_space_service::{collect, ScanRequest};
+use crate::engine::disk_clean::build_plan;
 use crate::engine::fs_size::compact_size;
 use crate::engine::output::{self, Doc, JsonVal};
 use crate::engine::plan_cache::{self as cache, SavedPlan};
@@ -47,51 +46,6 @@ pub struct PlanArgs {
     pub critical: Option<u64>,
 }
 
-pub fn build(
-    paths: &[PathBuf],
-    only: &[Category],
-    skip: &[Category],
-    tmp_age: u64,
-    runner: &(dyn CmdRunner + Sync),
-) -> Result<(SavedPlan, Vec<String>), String> {
-    let home = home_dir();
-    let collected = collect(
-        &ScanRequest {
-            paths,
-            only,
-            skip,
-            tmp_age_days: tmp_age,
-        },
-        runner,
-    );
-    let act = crate::engine::activity::capture_live(runner, &home, self_pid());
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut items = Vec::with_capacity(collected.candidates.len());
-    for c in collected.candidates {
-        let id = classify::id_of(&c);
-        if !seen.insert(id.clone()) {
-            return Err(format!("id collision on {id}; report this bug"));
-        }
-        let status = classify::classify(&c, &act, &collected.projects);
-        let device = classify::device_of(&c, &home);
-        items.push(Item {
-            id,
-            status,
-            device,
-            candidate: c,
-        });
-    }
-    Ok((
-        SavedPlan {
-            created: cache::now_secs(),
-            roots: collected.roots,
-            projects: collected.projects,
-            items,
-        },
-        collected.warnings,
-    ))
-}
-
 pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
     if let Some(missing) = a.paths.iter().find(|p| !path_exists(p)) {
         return output::error(
@@ -102,10 +56,10 @@ pub fn run(a: &PlanArgs, runner: &(dyn CmdRunner + Sync)) -> i32 {
     }
     let cfg = match load_config(a.warn, a.critical) {
         Ok(c) => c,
-        Err(code) => return code,
+        Err(failure) => return failure.print(),
     };
     let home = home_dir();
-    let (mut plan, warnings) = match build(&a.paths, &a.only, &a.skip, a.tmp_age, runner) {
+    let (mut plan, warnings) = match build_plan(&a.paths, &a.only, &a.skip, a.tmp_age, runner) {
         Ok(p) => p,
         Err(e) => return output::error(&e, vec![], output::EXIT_ERROR),
     };
@@ -387,8 +341,4 @@ fn safe_scope(a: &PlanArgs) -> String {
         ));
     }
     s
-}
-
-pub fn ttl(cfg: &crate::engine::config::Config) -> Duration {
-    Duration::from_secs(cfg.get("plan.ttl_min") * 60)
 }

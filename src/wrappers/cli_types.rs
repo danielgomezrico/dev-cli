@@ -66,6 +66,15 @@ pub struct CliFreeDiskSpaceReq {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CliFreeReq {
+    pub paths: Vec<PathBuf>,
+    pub only: Vec<CliCategory>,
+    pub skip: Vec<CliCategory>,
+    pub limit: usize,
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CliStatusReq {
     pub warn: Option<u64>,
     pub critical: Option<u64>,
@@ -166,6 +175,7 @@ pub enum CliRamAction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliAction {
+    Free(CliFreeReq),
     Ram(CliRamAction),
     FreeDiskSpace(CliFreeDiskSpaceReq),
     AgentStatus(CliStatusReq),

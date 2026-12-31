@@ -66,6 +66,7 @@ pub fn route_from_argv(argv: &[String]) -> CliParseOutcome {
 pub fn action_to_argv(action: &CliAction) -> Vec<String> {
     let mut out = vec!["dev".to_string()];
     match action {
+        CliAction::Free(req) => append_free_argv(&mut out, req),
         CliAction::FreeDiskSpace(req) => append_free_disk_space_argv(&mut out, req),
         CliAction::Config(cfg) => append_config_argv(&mut out, cfg),
         CliAction::Install(req) => append_install_argv(&mut out, req),
@@ -129,6 +130,19 @@ fn push_csv<T: Copy>(out: &mut Vec<String>, flag: &str, vals: &[T], fmt: fn(T) -
         let joined = vals.iter().copied().map(fmt).collect::<Vec<_>>().join(",");
         out.extend([flag.to_string(), joined]);
     }
+}
+
+fn append_free_argv(out: &mut Vec<String>, req: &crate::wrappers::cli::CliFreeReq) {
+    out.push("free".into());
+    if req.dry_run {
+        out.push("--dry-run".into());
+    }
+    push_csv(out, "--only", &req.only, category_slug);
+    push_csv(out, "--skip", &req.skip, category_slug);
+    if req.limit != 20 {
+        out.extend(["--limit".into(), req.limit.to_string()]);
+    }
+    out.extend(req.paths.iter().map(|p| p.to_string_lossy().to_string()));
 }
 
 fn append_free_disk_space_argv(
@@ -258,7 +272,8 @@ fn append_agent_argv(out: &mut Vec<String>, action: &CliAction) {
 mod tests {
     use super::*;
     use crate::wrappers::cli::{
-        CliCleanReq, CliFreeDiskSpaceReq, CliInstallReq, CliPlanReq, CliSkillReq, CliStatusReq,
+        CliCleanReq, CliFreeDiskSpaceReq, CliFreeReq, CliInstallReq, CliPlanReq, CliSkillReq,
+        CliStatusReq,
     };
     use crate::wrappers::test_support::prop::*;
     use std::path::PathBuf;
@@ -359,7 +374,7 @@ mod tests {
 
         #[test]
         fn cli_action_address_round_trips_to_same_route(
-            variant in 0usize..8,
+            variant in 0usize..9,
             flag in any::<bool>(),
             use_only in any::<bool>(),
             cats in arb_categories(),
@@ -427,6 +442,13 @@ mod tests {
                     CliHookKind::SessionStart
                 } else {
                     CliHookKind::Enospc
+                }),
+                7 => CliAction::Free(CliFreeReq {
+                    paths: vec![PathBuf::from(format!("/tmp/{key}"))],
+                    only,
+                    skip,
+                    limit: (num % 500) as usize,
+                    dry_run: flag,
                 }),
                 6 => CliAction::Config(CliConfigAction::Set { key, value: val }),
                 _ => CliAction::Install(CliInstallReq {

@@ -1,3 +1,23 @@
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub items: usize,
+    pub bytes: u64,
+}
+
+impl Tally {
+    pub fn of(sizes: impl Iterator<Item = u64>) -> Self {
+        sizes.fold(Self::default(), |sum, bytes| Self {
+            items: sum.items + 1,
+            bytes: sum.bytes.saturating_add(bytes),
+        })
+    }
+
+    pub fn text(&self) -> String {
+        let plural = if self.items == 1 { "" } else { "s" };
+        format!("{} item{plural}, {}", self.items, compact_size(self.bytes))
+    }
+}
+
 pub fn human_size(bytes: u64) -> String {
     const KB: u64 = 1024;
     const MB: u64 = 1024 * KB;

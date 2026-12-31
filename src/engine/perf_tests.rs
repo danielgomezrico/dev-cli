@@ -117,6 +117,7 @@ fn run_scan(home: &Path, dirs: Vec<PathBuf>) -> Vec<Candidate> {
         roots: &roots,
         projects: &[],
         home: home.to_path_buf(),
+        cache_dir: home.join(".cache/dev"),
         tmp_roots: Vec::new(),
         app_roots: Vec::new(),
         tmp_age: Duration::ZERO,

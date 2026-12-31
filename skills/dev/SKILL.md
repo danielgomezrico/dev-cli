@@ -10,7 +10,7 @@ description: >
 
 # dev — free disk space and memory safely
 
-Finds what eats a developer's disk and memory and frees it safely; agents use `dev agent` and `dev free-ram-space` without touching work in progress.
+Finds what eats a developer's disk and memory and frees it safely; agents use `dev free`, `dev agent` and `dev free-ram-space` without touching work in progress.
 
 ## Install
 
@@ -22,12 +22,17 @@ Run `dev install --agent claude,codex,opencode --yes` to add the session hook as
 
 ## Use
 
+- Run `dev free` to free all safe memory and disk now (`--dry-run` shows it)
 - Run `dev agent plan` to list what can be cleaned safely
 - Run `dev agent clean <id>...` or `dev agent clean --safe` to free space
 - Run `dev free-ram-space` when memory is low, then `dev free-ram-space clean --safe`
 - Run `dev config` to see or change the warning thresholds
 
 ```sh
+dev free                         # memory and disk at once: every safe item, no prompts
+dev free --dry-run               # the same list, frees nothing
+dev free ~/app --only projects   # disk part limited to a folder and categories
+
 dev agent status                 # free space per volume: ok / warn / critical
 dev agent plan                   # TOON list: id,size,path,status (safe | global | blocked: why)
 dev agent plan --status blocked  # why things are kept
@@ -47,6 +52,7 @@ dev free-ram-space history              # what filled memory before
 
 ## Rules
 
+- Short of memory or disk and no time to choose: `dev free` frees every safe item of both at once and never asks (`--dry-run` shows them first).
 - Disk low, `No space left on device`/ENOSPC, or before big builds: run `dev agent plan`, then `dev agent clean <id>...` (or `dev agent clean --safe`).
 - Never `rm -rf` build dirs, caches or worktrees by hand: dev skips anything in use, uncommitted, recent or part of another session.
 - Memory low, processes killed or leftovers of a finished task: run `dev free-ram-space`, then `dev free-ram-space clean --safe`. Free an `ask` item only when the user agrees; never `kill` or `pkill` by name.

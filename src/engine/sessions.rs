@@ -11,6 +11,7 @@ const TAIL_BYTES: u64 = 1 << 20;
 pub struct Session {
     pub agent: &'static str,
     pub cwd: PathBuf,
+    pub live: bool,
 }
 
 impl Session {
@@ -18,6 +19,14 @@ impl Session {
         Self {
             agent,
             cwd: cwd.into(),
+            live: true,
+        }
+    }
+
+    pub fn closed(agent: &'static str, cwd: impl Into<PathBuf>) -> Self {
+        Self {
+            live: false,
+            ..Self::of(agent, cwd)
         }
     }
 }
@@ -36,18 +45,12 @@ pub fn live(home: &Path, now: SystemTime, alive: &dyn Fn(i32) -> bool) -> Vec<Se
         let pid = v.get("pid").and_then(JsonVal::as_i64).unwrap_or(0) as i32;
         let cwd = v.get("cwd").and_then(JsonVal::as_str).map(PathBuf::from);
         if let (true, Some(cwd)) = (alive(pid), cwd) {
-            out.push(Session {
-                agent: "claude",
-                cwd,
-            });
+            out.push(Session::of("claude", cwd));
         }
     }
     for f in recent_files(&home.join(".codex/sessions"), 4, now, "jsonl") {
         if let Some(cwd) = fs::read_head_line(&f, 64 * 1024).and_then(|l| find_cwd(&l)) {
-            out.push(Session {
-                agent: "codex",
-                cwd,
-            });
+            out.push(Session::of("codex", cwd));
         }
     }
     out

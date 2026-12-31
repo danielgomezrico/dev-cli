@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::commands;
@@ -11,6 +12,7 @@ use crate::engine::agent_service::ConfigReq;
 use crate::engine::candidate::Category;
 use crate::engine::free_disk_space_service::{FreeDiskSpaceOptions, FreeDiskSpaceRuntime};
 use crate::engine::output::{EXIT_OK, EXIT_USAGE};
+use crate::engine::ram::facts::Probes;
 use crate::engine::router::route_from_argv;
 use crate::engine::{run_log, trash};
 use crate::wrappers::analytics::{Analytics, AnalyticsEvent, LoggerAnalyticsService};
@@ -21,6 +23,7 @@ use crate::wrappers::cli::{
 use crate::wrappers::clock::{Clock, SystemClock};
 use crate::wrappers::di::Injector;
 use crate::wrappers::env;
+use crate::wrappers::fs;
 use crate::wrappers::monitoring::{LoggerMonitoringService, Monitoring};
 use crate::wrappers::proc_table::{ProcTable, SystemProcTable};
 use crate::wrappers::process::{ProcessRunner, Runner};
@@ -32,6 +35,17 @@ pub struct RuntimeServices {
     pub proc_table: Arc<dyn ProcTable>,
     pub analytics: Analytics,
     pub monitoring: Monitoring,
+}
+
+impl RuntimeServices {
+    pub(super) fn probes<'a>(&'a self, home: &'a Path) -> Probes<'a> {
+        Probes {
+            table: self.proc_table.as_ref(),
+            runner: self.runner.as_ref(),
+            clock: self.clock.as_ref(),
+            home,
+        }
+    }
 }
 
 pub fn build_injector() -> Injector {
@@ -115,7 +129,9 @@ pub fn dispatch_argv(argv: &[String], injector: &Injector) -> i32 {
             EXIT_OK
         }
         CliParseOutcome::UsageError(doc) => {
-            let free = argv.get(1).is_some_and(|a| a.starts_with("free-"));
+            let free = argv
+                .get(1)
+                .is_some_and(|a| a == "free" || a.starts_with("free-"));
             recorded_if(free, argv, &services, || {
                 println_out(&doc);
                 EXIT_USAGE
@@ -123,7 +139,7 @@ pub fn dispatch_argv(argv: &[String], injector: &Injector) -> i32 {
         }
         CliParseOutcome::Action(action) => {
             let free = match &action {
-                CliAction::Ram(_) => true,
+                CliAction::Free(_) | CliAction::Ram(_) => true,
                 CliAction::FreeDiskSpace(req) => !req.log,
                 _ => false,
             };
@@ -150,6 +166,16 @@ fn recorded_if(
 
 fn run_action(action: CliAction, services: &RuntimeServices) -> i32 {
     match action {
+        CliAction::Free(req) => commands::free::run(
+            &commands::free::FreeArgs {
+                paths: req.paths,
+                only: req.only.into_iter().map(map_category).collect(),
+                skip: req.skip.into_iter().map(map_category).collect(),
+                limit: req.limit,
+                dry_run: req.dry_run,
+            },
+            &services.probes(&fs::home_dir()),
+        ),
         CliAction::FreeDiskSpace(req) => run_free_disk_space_action(req, services),
         CliAction::Config(act) => {
             let mapped = match act {

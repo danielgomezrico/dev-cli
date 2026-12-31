@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::engine::closed_sessions;
 use crate::engine::scan_types::{
     child_dirs, process_running, tier_unless_busy, ScanContext, Scanner,
 };
@@ -73,12 +74,18 @@ impl Scanner for AgentsScanner {
     }
 
     fn scan(&self, ctx: &ScanContext) -> Vec<Candidate> {
+        let mut claude = claude_live(&ctx.home, &sys::pid_alive);
+        claude.ids.extend(
+            closed_sessions::read(&ctx.cache_dir, ctx.now)
+                .into_iter()
+                .map(|s| s.id),
+        );
         let guard = Guard {
             cutoff: ctx
                 .now
                 .checked_sub(ctx.tmp_age)
                 .unwrap_or(SystemTime::UNIX_EPOCH),
-            claude: claude_live(&ctx.home, &sys::pid_alive),
+            claude,
         };
         let mut out = Vec::new();
         for s in sources() {
@@ -364,6 +371,25 @@ mod tests {
                 format!("~/.claude/projects/-repo/{ID2}.jsonl"),
                 "~/.claude/projects/-repo/agent-a1b2c3.jsonl".to_string(),
             ]
+        );
+    }
+
+    #[test]
+    fn transcript_of_a_session_that_dev_closed_is_kept() {
+        let tmp = TempSandbox::new();
+        let h = tmp.path();
+        for id in [ID, ID2] {
+            put(&h.join(format!(".claude/projects/-repo/{id}.jsonl")));
+        }
+        let closed = closed_sessions::ClosedSession {
+            id: ID.into(),
+            cwd: "/repo".into(),
+        };
+        closed_sessions::add(&h.join(".cache/dev"), later(), &[closed]).unwrap();
+        let found = scan_at(h, later(), &FakeRunner::new(&[]));
+        assert_eq!(
+            paths(&found[0], h),
+            vec![format!("~/.claude/projects/-repo/{ID2}.jsonl")]
         );
     }
 

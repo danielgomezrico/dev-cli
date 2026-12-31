@@ -46,6 +46,34 @@ impl Doc {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub message: String,
+    pub help: Vec<String>,
+    pub code: i32,
+}
+
+impl Failure {
+    pub fn error(message: impl Into<String>, help: Vec<String>) -> Self {
+        Self {
+            message: message.into(),
+            help,
+            code: EXIT_ERROR,
+        }
+    }
+
+    pub fn usage(message: impl Into<String>, help: Vec<String>) -> Self {
+        Self {
+            code: EXIT_USAGE,
+            ..Self::error(message, help)
+        }
+    }
+
+    pub fn print(&self) -> i32 {
+        error(&self.message, self.help.clone(), self.code)
+    }
+}
+
 pub fn error(msg: &str, help: Vec<String>, code: i32) -> i32 {
     Doc::new().set("error", msg).help(help).print();
     code
