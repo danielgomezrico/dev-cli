@@ -164,17 +164,20 @@ impl Person for ScriptedPerson {
     }
 
     fn choose(&self, tree: &mut SelectionTree, title: &str) -> std::io::Result<SelectOutcome> {
-        let mut app = App::new(tree, title);
+        let mut app = App::new(std::mem::take(tree), title);
+        let mut outcome = Err(std::io::Error::other("the terminal went away"));
         for key in self.keys.lock().unwrap().take().unwrap_or_default() {
             let screen = render_app_frame(&mut app, 130, 26);
             self.screens.lock().unwrap().push(screen);
             match handle(&mut app, key) {
-                Flow::Continue => {}
-                Flow::Confirm => return Ok(SelectOutcome::Confirm),
-                Flow::Abort => return Ok(SelectOutcome::Abort),
+                Flow::Continue => continue,
+                Flow::Confirm => outcome = Ok(SelectOutcome::Confirm),
+                Flow::Abort => outcome = Ok(SelectOutcome::Abort),
             }
+            break;
         }
-        Err(std::io::Error::other("the terminal went away"))
+        *tree = app.tree;
+        outcome
     }
 }
 

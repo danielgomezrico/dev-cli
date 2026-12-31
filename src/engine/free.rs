@@ -6,6 +6,7 @@ use crate::engine::agent_service::{disk_table, home_dir, load_config, path_exist
 use crate::engine::candidate::Category;
 use crate::engine::classify;
 use crate::engine::disk_clean::{self, category_flags, Chosen, Cleaned};
+use crate::engine::install_service::is_interactive_terminal;
 use crate::engine::output::{self, Doc, Failure, JsonVal, EXIT_ERROR, EXIT_OK};
 use crate::engine::plan_cache;
 use crate::engine::ram::clean::FreedRow;
@@ -20,7 +21,7 @@ use crate::engine::tree_ui::select_tree;
 use crate::wrappers::parallel;
 use crate::wrappers::progress::{progress_bar, spinner};
 use crate::wrappers::stdio::transcribe;
-use crate::wrappers::tui::{stdout_is_tty, terminal_width, SelectOutcome};
+use crate::wrappers::tui::{terminal_width, SelectOutcome};
 
 const WHAT_MAX: usize = 100;
 
@@ -53,7 +54,7 @@ pub struct AtTerminal;
 
 impl Person for AtTerminal {
     fn is_there(&self) -> bool {
-        stdout_is_tty()
+        is_interactive_terminal()
     }
 
     fn choose(&self, tree: &mut SelectionTree, title: &str) -> std::io::Result<SelectOutcome> {

@@ -21,7 +21,7 @@
 - **Who**: The user decided it. Agents have no terminal, so they get the list and must ask their user.
 - **When**: 2026-12-31, accepted. Replaces the first version, which deleted safe disk items at once.
 - **Where**: `src/engine/free.rs` (`Person`, `AtTerminal`, `ask_and_delete`, `list_only`), `src/engine/tree_ui.rs` (`select_tree`), `src/wiring/container.rs` (`RuntimeServices`).
-- **How**: `clean.lock` is taken after the yes, so an open screen blocks nobody, and each item is checked again before its delete. With no terminal on `stdout`, and with `--dry-run`, the items are listed as `needs a yes` and saved as the plan, so that `dev agent clean <id>` works after the user agrees. A screen that breaks counts as a no with exit 1.
+- **How**: `clean.lock` is taken after the yes, so an open screen blocks nobody, and each item is checked again before its delete. With no terminal to draw on and read keys from, and with `--dry-run`, the items are listed as `needs a yes` and saved as the plan, so that `dev agent clean <id>` works after the user agrees. A screen that breaks counts as a no with exit 1.
 - **How much**: An answer of no, or no terminal, is exit 0 with `disk_kept` or `disk_to_confirm`. `dev agent clean` and `dev free-disk-space --yes` still delete without a question. An agent that runs inside a real terminal sees the screen too.
 
 ### One short table with the largest items first
