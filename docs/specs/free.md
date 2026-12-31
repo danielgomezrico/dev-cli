@@ -11,7 +11,7 @@
 - **Who**: Agents, and people who want space now.
 - **When**: 2026-12-31, accepted.
 - **Where**: `src/engine/free.rs` (`free`), `src/commands/free/mod.rs` (`run`), `src/wrappers/parallel.rs` (`both`), `src/engine/ram/service.rs` (`clean`), `src/engine/disk_clean.rs` (`clean`).
-- **How**: Both cleaners return results and print nothing. Paths and config are checked before either starts, so a typing error frees nothing. The memory clean takes `ram.lock` and the disk clean `clean.lock`, so they never wait for each other.
+- **How**: Both cleaners return results and print nothing. Paths and config are checked before either starts, so a typing error frees nothing. The memory clean takes `ram.lock` and the disk clean `clean.lock`, so they never wait for each other. A session that the memory half closes is written down first, and the disk half [keeps its worktree](activity.md#keep-what-a-session-that-dev-closed-needs-to-resume).
 - **How much**: As long as the slower half, the scan of the disk. The folder arguments, `--only` and `--skip` limit the disk half only.
 
 ### Free without a second flag

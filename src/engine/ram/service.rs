@@ -6,7 +6,7 @@ use super::item::{RamItem, Status};
 use super::rules::classify;
 use crate::engine::output::{Failure, EXIT_ERROR, EXIT_OK};
 use crate::engine::size_fmt::Tally;
-use crate::engine::{agent_service, trash};
+use crate::engine::{agent_service, closed_sessions, trash};
 use crate::wrappers::proc_table::MemoryState;
 
 #[derive(Debug, Clone, Default)]
@@ -83,6 +83,8 @@ pub fn clean(args: &CleanArgs, probes: &Probes<'_>) -> Result<Cleaned, Failure> 
         });
     }
     let now = probes.clock.now_system();
+    let closing: Vec<_> = chosen.iter().filter_map(|i| i.session.clone()).collect();
+    closed_sessions::add(&cache_dir, now, &closing).map_err(|e| Failure::error(e, vec![]))?;
     rows.extend(clean::free(probes, &chosen));
     let log = rows
         .iter()
@@ -125,4 +127,84 @@ fn choose(args: &CleanArgs, items: Vec<RamItem>) -> (Vec<RamItem>, Vec<FreedRow>
         }
     }
     (chosen, rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::activity::capture_live;
+    use crate::engine::ram::mothers::{ProcMother, NOW_S};
+    use crate::engine::scan_types::test_support::FakeRunner;
+    use crate::wrappers::clock::FakeClock;
+    use crate::wrappers::env::with_thread_env;
+    use crate::wrappers::fs;
+    use crate::wrappers::proc_table::FakeProcTable;
+    use crate::wrappers::process::RunResult;
+    use crate::wrappers::test_support::TempSandbox;
+    use std::path::Path;
+
+    const DEV: i32 = 900;
+    const CLAUDE: i32 = 2_000_000_001;
+    const RECORD: &str = r#"{"pid":2000000001,"procStart":"Wed Jan 13 08:00:00 2027","status":"idle","kind":"interactive","sessionId":"abc-123","cwd":"/work/shop/wt","statusUpdatedAt":1}"#;
+
+    fn subject(home: &Path, safe: bool) -> (Result<Cleaned, Failure>, Option<String>) {
+        let table = FakeProcTable::new(
+            vec![
+                ProcMother::old(5, 1, "/bin/zsh"),
+                ProcMother::old(CLAUDE, 5, "claude"),
+            ],
+            DEV,
+        );
+        let lsof = RunResult::success(format!("p{DEV}\ncdev\n"));
+        let runner = FakeRunner::new(&[])
+            .respond("/usr/sbin/lsof", lsof.clone())
+            .respond("/usr/bin/lsof", lsof.clone())
+            .respond("lsof", lsof);
+        let clock = FakeClock::new(NOW_S);
+        let probes = Probes {
+            table: &table,
+            runner: &runner,
+            clock: &clock,
+            home,
+        };
+        let root = home.to_string_lossy();
+        let vars = [
+            ("HOME", &*root),
+            ("XDG_CACHE_HOME", &*root),
+            ("XDG_CONFIG_HOME", &*root),
+        ];
+        with_thread_env(&vars, || {
+            let args = CleanArgs {
+                safe,
+                ..CleanArgs::default()
+            };
+            let done = clean(&args, &probes);
+            let in_use = capture_live(&runner, home, DEV).in_use(Path::new("/work/shop/wt"));
+            (done, in_use)
+        })
+    }
+
+    #[test]
+    fn a_closed_session_keeps_its_worktree_so_that_its_resume_command_works() {
+        let home = TempSandbox::new();
+        fs::atomic_write(&home.path().join(".claude/sessions/1.json"), "seed", RECORD).unwrap();
+        let (done, in_use) = subject(home.path(), true);
+        let done = done.unwrap_or_else(|f| panic!("{f:?}"));
+        assert_eq!(done.exit_code(), EXIT_OK);
+        assert!(done.rows[0].freed, "{:?}", done.rows);
+        assert_eq!(
+            done.rows[0].note,
+            "resume: cd '/work/shop/wt' && claude --resume abc-123"
+        );
+        let why = in_use.expect("worktree is kept");
+        assert!(why.contains("session that dev closed"), "{why}");
+    }
+
+    #[test]
+    fn no_choice_is_a_usage_error_and_closes_nothing() {
+        let home = TempSandbox::new();
+        let (done, in_use) = subject(home.path(), false);
+        assert_eq!(done.err().map(|f| f.code), Some(2));
+        assert_eq!(in_use, None);
+    }
 }

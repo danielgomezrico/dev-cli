@@ -38,6 +38,7 @@ pub mod engine {
     pub mod app_detector;
     pub mod candidate;
     pub mod classify;
+    pub mod closed_sessions;
     pub mod config;
     pub mod deletion_log;
     pub mod disk;

@@ -2,6 +2,7 @@ use super::facts::Facts;
 use super::item::{ago, Action, Draft, Kind, RamItem, Status};
 use super::names;
 use super::sources::{AgentRecord, Terminal};
+use crate::engine::closed_sessions::ClosedSession;
 use crate::wrappers::proc_table::ProcInfo;
 
 const HERDR_IDLE: &[&str] = &["idle", "done"];
@@ -54,14 +55,12 @@ fn items_of(facts: &Facts, p: &ProcInfo, agent: &'static str) -> Vec<RamItem> {
         .and_then(|r| r.cwd.rsplit('/').next())
         .filter(|folder| !folder.is_empty())
         .map_or(agent.to_string(), |folder| format!("{agent} {folder}"));
-    let resume = record
-        .and_then(|r| r.session_id.as_ref().map(|id| (id, &r.cwd)))
-        .map(|(id, cwd)| {
-            format!(
-                "cd '{}' && claude --resume {id}",
-                cwd.replace('\'', "'\\''")
-            )
-        });
+    let resumable = record.and_then(|r| {
+        Some(ClosedSession {
+            id: r.session_id.clone()?,
+            cwd: r.cwd.clone().into(),
+        })
+    });
     let idle = idle_of(facts, &pids, record, terminal);
     let verdict = match &idle {
         Err(why) => (Status::Blocked, why.clone()),
@@ -69,7 +68,7 @@ fn items_of(facts: &Facts, p: &ProcInfo, agent: &'static str) -> Vec<RamItem> {
             Status::Blocked,
             format!("idle for only {}", ago(idle.seconds)),
         ),
-        Ok(idle) if resume.is_none() => (
+        Ok(idle) if resumable.is_none() => (
             Status::Ask,
             format!("idle {}, no known way to resume it", ago(idle.seconds)),
         ),
@@ -89,7 +88,7 @@ fn items_of(facts: &Facts, p: &ProcInfo, agent: &'static str) -> Vec<RamItem> {
     let rest: Vec<i32> = pids.into_iter().filter(|x| !kept.contains(x)).collect();
     let session = Draft::new(Kind::Session, name, verdict)
         .action(action)
-        .resume(resume)
+        .session(resumable)
         .over(&facts.tree, &rest);
     std::iter::once(session).chain(servers).collect()
 }

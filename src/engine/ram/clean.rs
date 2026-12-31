@@ -169,8 +169,8 @@ fn row(probes: &Probes<'_>, item: &RamItem, started: Result<(), String>) -> Free
 }
 
 fn after_note(item: &RamItem) -> String {
-    match (&item.resume, item.kind) {
-        (Some(command), _) => format!("resume: {command}"),
+    match (&item.session, item.kind) {
+        (Some(session), _) => format!("resume: {}", session.resume_command()),
         (None, Kind::Mcp) => "run /mcp in that session to reconnect".into(),
         _ => String::new(),
     }

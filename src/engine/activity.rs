@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::sessions;
+use super::{closed_sessions, sessions, trash};
 use crate::wrappers::process::Runner;
 use crate::wrappers::{env, fs, sys};
 
@@ -204,9 +204,14 @@ impl Activity {
         }
         let now = SystemTime::now();
         let caller_cwds = ancestor_cwds(&procs, &parents, self_pid);
-        let sessions = sessions::live(home, now, &|pid| {
+        let mut sessions = sessions::live(home, now, &|pid| {
             procs.iter().any(|p| p.pid == pid) || sys::pid_alive(pid)
         });
+        sessions.extend(
+            closed_sessions::read(&trash::cache_dir(), now)
+                .into_iter()
+                .map(|s| sessions::Session::closed("claude", s.cwd)),
+        );
         let transcripts = sessions::recent_transcripts(home, now);
         Self {
             procs,
@@ -245,7 +250,11 @@ impl Activity {
             return Some("contains the calling agent's working dir".to_string());
         }
         if let Some(s) = self.sessions.iter().find(|s| s.cwd.starts_with(path)) {
-            return Some(format!("contains a live {} session", s.agent));
+            return Some(if s.live {
+                format!("contains a live {} session", s.agent)
+            } else {
+                format!("a {} session that dev closed can resume here", s.agent)
+            });
         }
         None
     }

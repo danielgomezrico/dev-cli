@@ -121,7 +121,7 @@ dev free-ram-space history [--days 7]             # biggest programs in the low-
 | `blocked` | Everything that contains the caller, a busy or waiting session, a running build, an emulator, `adb`, a terminal, Herdr or a process of another user. |
 
 - Memory is the physical footprint, compressed and swapped pages included, so it is higher than in `ps`.
-- `clean` scans again and compares pid and start time before each signal. Leftovers get TERM, then KILL after 3 s. Apps get a normal quit and are never forced. A closed session prints the command that resumes it; an unsent draft in its prompt is lost.
+- `clean` scans again and compares pid and start time before each signal. Leftovers get TERM, then KILL after 3 s. Apps get a normal quit and are never forced. A closed session prints the command that resumes it, and for 7 days `dev agent clean` and `dev free` keep its worktree and transcript; an unsent draft in its prompt is lost.
 - `mcp disable` on Claude and Gemini moves the entry to `~/.config/dev/mcp-off.json` (mode 0600), and `enable` moves it back; Codex and opencode have their own switch. Open sessions keep a server until they restart. Claude Code accepts `enable` only from a terminal outside its sessions; until then the entry stays in `mcp-off.json`. An entry with environment values or headers is never copied into a project file.
 - `startup disable` applies at the next login. System items print the `sudo` command and change nothing.
 - Freed items are added to `~/.cache/dev/free-ram-space.log`; the output of each run goes to the [run log](#run-log).
