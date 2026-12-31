@@ -2,6 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use dev::engine::free::Person;
+use dev::engine::tree::SelectionTree;
 use dev::wiring::container::{dispatch_argv, RuntimeServices};
 use dev::wrappers::analytics::{Analytics, LoggerAnalyticsService};
 use dev::wrappers::clock::SystemClock;
@@ -13,6 +15,7 @@ use dev::wrappers::monitoring::{LoggerMonitoringService, Monitoring};
 use dev::wrappers::proc_table::FakeProcTable;
 use dev::wrappers::process::{RunResult, Runner};
 use dev::wrappers::stdio::with_captured_io;
+use dev::wrappers::tui::SelectOutcome;
 use tempfile::TempDir;
 
 struct WireMockRunner;
@@ -32,6 +35,18 @@ impl Runner for WireMockRunner {
 
     fn which(&self, _executable: &str) -> Option<String> {
         None
+    }
+}
+
+struct NobodyThere;
+
+impl Person for NobodyThere {
+    fn is_there(&self) -> bool {
+        false
+    }
+
+    fn choose(&self, _: &mut SelectionTree, _: &str) -> std::io::Result<SelectOutcome> {
+        unreachable!("nobody is there to ask")
     }
 }
 
@@ -60,6 +75,7 @@ impl WireRobot {
             runner: Arc::new(WireMockRunner),
             clock: Arc::new(SystemClock::new()),
             proc_table: Arc::new(FakeProcTable::new(Vec::new(), 1)),
+            person: Arc::new(NobodyThere),
             analytics: Analytics::new(vec![Arc::new(LoggerAnalyticsService::new())]),
             monitoring: Monitoring::new(vec![Arc::new(LoggerMonitoringService::new())]),
         });

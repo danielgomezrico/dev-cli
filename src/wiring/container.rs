@@ -33,6 +33,7 @@ pub struct RuntimeServices {
     pub runner: Arc<dyn Runner + Sync>,
     pub clock: Arc<dyn Clock>,
     pub proc_table: Arc<dyn ProcTable>,
+    pub person: Arc<dyn commands::free::Person>,
     pub analytics: Analytics,
     pub monitoring: Monitoring,
 }
@@ -61,6 +62,7 @@ pub fn build_injector() -> Injector {
         runner,
         clock,
         proc_table: Arc::new(SystemProcTable::new()),
+        person: Arc::new(commands::free::AtTerminal),
         analytics,
         monitoring,
     });
@@ -175,6 +177,7 @@ fn run_action(action: CliAction, services: &RuntimeServices) -> i32 {
                 dry_run: req.dry_run,
             },
             &services.probes(&fs::home_dir()),
+            services.person.as_ref(),
         ),
         CliAction::FreeDiskSpace(req) => run_free_disk_space_action(req, services),
         CliAction::Config(act) => {
@@ -303,6 +306,7 @@ mod tests {
             runner: Arc::new(FakeRunner::new()),
             clock: Arc::new(FakeClock::new(1_700_000_000)),
             proc_table: Arc::new(FakeProcTable::new(Vec::new(), 1)),
+            person: Arc::new(commands::free::AtTerminal),
             analytics: Analytics::default(),
             monitoring: Monitoring::new(vec![mon_sink.clone()]),
         });

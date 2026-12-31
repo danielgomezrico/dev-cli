@@ -1,15 +1,26 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
+use crate::engine::agent_clean::CleanRow;
 use crate::engine::agent_service::{disk_table, home_dir, load_config, path_exists};
 use crate::engine::candidate::Category;
-use crate::engine::disk_clean::{self, category_flags};
+use crate::engine::classify;
+use crate::engine::disk_clean::{self, category_flags, Chosen, Cleaned};
 use crate::engine::output::{self, Doc, Failure, JsonVal, EXIT_ERROR, EXIT_OK};
+use crate::engine::plan_cache;
 use crate::engine::ram::clean::FreedRow;
 use crate::engine::ram::facts::Probes;
 use crate::engine::ram::report::memory_line;
 use crate::engine::ram::service;
 use crate::engine::size_fmt::{compact_size, Tally};
+use crate::engine::text_ui;
+use crate::engine::trash;
+use crate::engine::tree::SelectionTree;
+use crate::engine::tree_ui::select_tree;
 use crate::wrappers::parallel;
+use crate::wrappers::progress::{progress_bar, spinner};
+use crate::wrappers::stdio::transcribe;
+use crate::wrappers::tui::{stdout_is_tty, terminal_width, SelectOutcome};
 
 const WHAT_MAX: usize = 100;
 
@@ -22,9 +33,32 @@ pub struct FreeArgs {
     pub dry_run: bool,
 }
 
+pub struct Disk {
+    pub cleaned: Cleaned,
+    pub waiting: Vec<CleanRow>,
+    pub kept: Tally,
+}
+
 pub struct Halves {
     pub memory: Result<service::Cleaned, Failure>,
-    pub disk: Result<disk_clean::Cleaned, Failure>,
+    pub disk: Result<Disk, Failure>,
+}
+
+pub trait Person: Send + Sync {
+    fn is_there(&self) -> bool;
+    fn choose(&self, tree: &mut SelectionTree, title: &str) -> std::io::Result<SelectOutcome>;
+}
+
+pub struct AtTerminal;
+
+impl Person for AtTerminal {
+    fn is_there(&self) -> bool {
+        stdout_is_tty()
+    }
+
+    fn choose(&self, tree: &mut SelectionTree, title: &str) -> std::io::Result<SelectOutcome> {
+        select_tree(tree, title)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +73,7 @@ struct Row {
     must_show: bool,
 }
 
-pub fn free(args: &FreeArgs, probes: &Probes<'_>) -> Result<Halves, Failure> {
+pub fn free(args: &FreeArgs, probes: &Probes<'_>, person: &dyn Person) -> Result<Halves, Failure> {
     if let Some(missing) = args.paths.iter().find(|p| !path_exists(p)) {
         return Err(Failure::usage(
             format!("path does not exist: {}", missing.display()),
@@ -52,20 +86,115 @@ pub fn free(args: &FreeArgs, probes: &Probes<'_>) -> Result<Halves, Failure> {
         safe: true,
         dry_run: args.dry_run,
     };
-    let disk = disk_clean::CleanArgs {
-        ids: Vec::new(),
+    let scope = disk_scope(args);
+    let can_ask = !args.dry_run && person.is_there();
+    let busy = can_ask.then(|| spinner("Freeing memory and scanning the disk…"));
+    let (memory, scanned) = parallel::both(
+        || service::clean(&memory, probes),
+        || disk_clean::scan_safe(&scope, probes.runner),
+    );
+    if let Some(busy) = busy {
+        busy.finish_and_clear();
+    }
+    let disk = scanned.and_then(|chosen| {
+        if can_ask && !chosen.plan.items.is_empty() {
+            let bytes = memory
+                .as_ref()
+                .map_or(0, |m| m.rows.iter().map(|r| r.bytes).sum());
+            let title = format!("dev free · {} memory freed", compact_size(bytes));
+            ask_and_delete(args, chosen, probes, person, &title)
+        } else {
+            list_only(&chosen)
+        }
+    });
+    Ok(Halves { memory, disk })
+}
+
+fn disk_scope(args: &FreeArgs) -> disk_clean::CleanArgs {
+    disk_clean::CleanArgs {
         safe: true,
         path: args.paths.clone(),
         only: args.only.clone(),
         skip: args.skip.clone(),
-        global: false,
-        dry_run: args.dry_run,
+        ..disk_clean::CleanArgs::default()
+    }
+}
+
+fn list_only(chosen: &Chosen) -> Result<Disk, Failure> {
+    plan_cache::save(&trash::cache_dir(), &chosen.plan).map_err(|e| Failure::error(e, vec![]))?;
+    let home = home_dir();
+    let waiting = chosen.plan.items.iter().map(|i| CleanRow {
+        what: classify::shown_path(&i.candidate, &home),
+        ..CleanRow::new(&i.id, "needs a yes", i.candidate.size.bytes())
+    });
+    Ok(Disk {
+        waiting: waiting.collect(),
+        cleaned: disk_clean::leave(chosen)?,
+        kept: Tally::default(),
+    })
+}
+
+fn ask_and_delete(
+    args: &FreeArgs,
+    mut chosen: Chosen,
+    probes: &Probes<'_>,
+    person: &dyn Person,
+    title: &str,
+) -> Result<Disk, Failure> {
+    let candidates = chosen.plan.items.iter().map(|i| i.candidate.clone());
+    let mut tree = SelectionTree::build(candidates.collect());
+    let answer = person.choose(&mut tree, title);
+    transcribe(&text_ui::render(&tree, terminal_width().unwrap_or(100)));
+    let answer = answer.map_err(|e| {
+        Failure::error(
+            format!("the question could not be shown, so nothing was deleted from the disk: {e}"),
+            vec![format!(
+                "Run `dev free{} --dry-run` to list the items",
+                scope(args)
+            )],
+        )
+    })?;
+    let approved: HashSet<String> = match answer {
+        SelectOutcome::Abort => HashSet::new(),
+        SelectOutcome::Confirm => tree
+            .selected_items()
+            .into_iter()
+            .map(|i| classify::id_of(tree.candidate(i)))
+            .collect(),
     };
-    let (memory, disk) = parallel::both(
-        || service::clean(&memory, probes),
-        || disk_clean::clean(&disk, probes.runner),
-    );
-    Ok(Halves { memory, disk })
+    let (yes, no): (Vec<_>, Vec<_>) = chosen
+        .plan
+        .items
+        .into_iter()
+        .partition(|i| approved.contains(&i.id));
+    chosen.plan.items = yes;
+    let cleaned = if chosen.plan.items.is_empty() {
+        disk_clean::leave(&chosen)?
+    } else {
+        delete_with_progress(args, chosen, probes)?
+    };
+    Ok(Disk {
+        cleaned,
+        waiting: Vec::new(),
+        kept: Tally::of(no.iter().map(|i| i.candidate.size.bytes())),
+    })
+}
+
+fn delete_with_progress(
+    args: &FreeArgs,
+    chosen: Chosen,
+    probes: &Probes<'_>,
+) -> Result<Cleaned, Failure> {
+    let bar = progress_bar(chosen.plan.items.len() as u64, "deleting…");
+    let cleaned = disk_clean::delete(&disk_scope(args), chosen, probes.runner, &|row| {
+        bar.inc(1);
+        bar.set_message(row.what.clone());
+    });
+    bar.finish_and_clear();
+    cleaned.map_err(|failure| Failure {
+        help: vec![format!("Run `dev free{}` again later", scope(args))],
+        ..failure
+    })
 }
 
 pub fn report(args: &FreeArgs, halves: &Halves) -> (Doc, i32) {
@@ -90,37 +219,53 @@ pub fn report(args: &FreeArgs, halves: &Halves) -> (Doc, i32) {
     }
     match &halves.disk {
         Ok(d) => {
-            let found: Vec<Row> = d.rows.iter().map(disk_row).collect();
-            doc.put(&format!("{verb}_disk"), compact_size(freed_bytes(&found)));
-            doc.put("disk", disk_table(&d.volumes, &home_dir()));
-            logs.extend(
-                d.log
-                    .iter()
-                    .filter(|_| !found.is_empty())
-                    .map(|path| path.display().to_string()),
-            );
+            let found: Vec<Row> = d.cleaned.rows.iter().map(disk_row).collect();
+            if d.waiting.is_empty() {
+                doc.put(&format!("{verb}_disk"), compact_size(freed_bytes(&found)));
+            } else {
+                doc.put("disk_to_confirm", waiting(d).text());
+            }
+            if d.kept.items > 0 {
+                doc.put("disk_kept", format!("{}, not confirmed", d.kept.text()));
+            }
+            doc.put("disk", disk_table(&d.cleaned.volumes, &home_dir()));
+            logs.extend(d.cleaned.log.iter().map(|path| path.display().to_string()));
             rows.extend(found);
-            if let Some(e) = &d.log_error {
+            rows.extend(d.waiting.iter().map(waiting_row));
+            if let Some(e) = &d.cleaned.log_error {
                 help.push(format!("The deletion log could not be written: {e}"));
             }
         }
         Err(failure) => put_failure(&mut doc, &mut help, "disk_error", failure),
     }
+    let any_done = rows.iter().any(|r| r.done);
+    let nothing_worked = !any_done && rows.iter().any(|r| !r.noop);
     let (shown, hidden) = cut(rows, args.limit);
-    put_items(&mut doc, &shown, hidden);
+    let kept = halves.disk.as_ref().is_ok_and(|d| d.kept.items > 0);
+    put_items(&mut doc, &shown, hidden, kept);
     if !logs.is_empty() {
         doc.put("logs", logs);
     }
-    let any_done = shown.iter().any(|r| r.done) || hidden.items > 0;
-    help.extend(next_steps(args, halves, hidden, any_done));
+    help.extend(next_steps(args, halves, hidden));
     let half_failed = halves.memory.is_err() || halves.disk.is_err();
-    let nothing_worked = !any_done && shown.iter().any(|r| !r.noop);
     let code = if half_failed || nothing_worked {
         EXIT_ERROR
     } else {
         EXIT_OK
     };
     (doc.help(help), code)
+}
+
+fn waiting(d: &Disk) -> Tally {
+    Tally::of(d.waiting.iter().map(|r| r.freed))
+}
+
+fn waiting_row(r: &CleanRow) -> Row {
+    Row {
+        noop: true,
+        must_show: false,
+        ..disk_row(r)
+    }
 }
 
 fn put_failure(doc: &mut Doc, help: &mut Vec<String>, key: &str, failure: &Failure) {
@@ -147,7 +292,7 @@ fn memory_row(r: &FreedRow, dry_run: bool) -> Row {
     }
 }
 
-fn disk_row(r: &crate::engine::agent_clean::CleanRow) -> Row {
+fn disk_row(r: &CleanRow) -> Row {
     let result = match r.result.as_str() {
         "deleted" => "freed",
         "would delete" => "would free",
@@ -177,9 +322,14 @@ fn cut(mut rows: Vec<Row>, limit: usize) -> (Vec<Row>, Tally) {
     (rows, hidden)
 }
 
-fn put_items(doc: &mut Doc, shown: &[Row], hidden: Tally) {
+fn put_items(doc: &mut Doc, shown: &[Row], hidden: Tally, kept: bool) {
     if shown.is_empty() && hidden.items == 0 {
-        doc.put("items", "0 items: nothing safe to free right now");
+        let none = if kept {
+            "0 items freed"
+        } else {
+            "0 items: nothing safe to free right now"
+        };
+        doc.put("items", none);
         return;
     }
     let table = shown
@@ -210,12 +360,21 @@ fn scope(args: &FreeArgs) -> String {
     paths + &category_flags(&args.only, &args.skip)
 }
 
-fn next_steps(args: &FreeArgs, halves: &Halves, hidden: Tally, any_done: bool) -> Vec<String> {
+fn next_steps(args: &FreeArgs, halves: &Halves, hidden: Tally) -> Vec<String> {
     let mut help = Vec::new();
-    if args.dry_run && any_done {
-        help.push(format!("Run `dev free{}` to free them", scope(args)));
+    let waiting = halves.disk.as_ref().map_or(0, |d| d.waiting.len());
+    if args.dry_run {
+        help.push(format!(
+            "Run `dev free{}` in a terminal: it frees the memory and asks on a screen what to delete from the disk",
+            scope(args)
+        ));
+    } else if waiting > 0 {
+        help.push(format!(
+            "Disk: nothing was deleted, because nobody could be asked here. Ask the user; only after a yes run `{}` for all {waiting}, or `dev agent clean <id>...` for some",
+            disk_clean::rerun(&disk_scope(args))
+        ));
     }
-    if args.dry_run && hidden.items > 0 {
+    if (args.dry_run || waiting > 0) && hidden.items > 0 {
         help.push(format!(
             "Run `dev free{} --dry-run --limit {}` to see all",
             scope(args),
@@ -228,10 +387,15 @@ fn next_steps(args: &FreeArgs, halves: &Halves, hidden: Tally, any_done: bool) -
             m.ask.text()
         ));
     }
-    if let Some(d) = halves.disk.as_ref().ok().filter(|d| d.shared.items > 0) {
+    if let Some(d) = halves
+        .disk
+        .as_ref()
+        .ok()
+        .filter(|d| d.cleaned.shared.items > 0)
+    {
         help.push(format!(
             "Disk: {} more in shared caches; run `dev agent plan{}` to list them",
-            d.shared.text(),
+            d.cleaned.shared.text(),
             scope(args)
         ));
     }
@@ -241,7 +405,6 @@ fn next_steps(args: &FreeArgs, halves: &Halves, hidden: Tally, any_done: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::agent_clean::CleanRow;
     use crate::wrappers::test_support::prop::*;
 
     const GB: u64 = 1 << 30;
@@ -271,13 +434,17 @@ mod tests {
         }
     }
 
-    fn disk(rows: Vec<CleanRow>) -> disk_clean::Cleaned {
-        disk_clean::Cleaned {
-            rows,
-            volumes: Vec::new(),
-            shared: Tally::default(),
-            log: None,
-            log_error: None,
+    fn disk(rows: Vec<CleanRow>) -> Disk {
+        Disk {
+            cleaned: Cleaned {
+                rows,
+                volumes: Vec::new(),
+                shared: Tally::default(),
+                log: None,
+                log_error: None,
+            },
+            waiting: Vec::new(),
+            kept: Tally::default(),
         }
     }
 
@@ -350,6 +517,44 @@ mod tests {
             ..none
         };
         assert_eq!(subject(20, &refused).1, EXIT_ERROR);
+    }
+
+    #[test]
+    fn disk_items_without_an_answer_are_listed_as_waiting_and_say_to_ask_the_user() {
+        let mut waiting = disk(Vec::new());
+        waiting.waiting = vec![CleanRow::new("ccc", "needs a yes", GB)];
+        let halves = Halves {
+            memory: Ok(memory(Vec::new(), Tally::default())),
+            disk: Ok(waiting),
+        };
+        let (doc, code) = subject(20, &halves);
+        assert_eq!(code, EXIT_OK);
+        assert!(doc.contains("disk_to_confirm: \"1 item, 1GB\""), "{doc}");
+        assert!(!doc.contains("freed_disk"), "{doc}");
+        assert!(
+            doc.contains("only after a yes run `dev agent clean --safe`"),
+            "{doc}"
+        );
+    }
+
+    #[test]
+    fn a_no_on_the_screen_is_a_success_that_names_what_stayed() {
+        let mut declined = disk(Vec::new());
+        declined.kept = Tally {
+            items: 2,
+            bytes: GB,
+        };
+        let halves = Halves {
+            memory: Ok(memory(Vec::new(), Tally::default())),
+            disk: Ok(declined),
+        };
+        let (doc, code) = subject(20, &halves);
+        assert_eq!(code, EXIT_OK);
+        assert!(
+            doc.contains("disk_kept: \"2 items, 1GB, not confirmed\""),
+            "{doc}"
+        );
+        assert!(doc.contains("0 items freed"), "{doc}");
     }
 
     proptest! {

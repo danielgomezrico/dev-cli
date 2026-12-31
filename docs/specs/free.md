@@ -1,28 +1,28 @@
 # Free memory and disk in one run
 
-`dev free` frees every safe memory item and every safe disk item at the same time, asks nothing, and prints one TOON answer.
+`dev free` frees safe memory at once, asks on a screen which safe disk items to delete, and prints one TOON answer.
 
 ## Decisions
 
 ### Free memory and disk at the same time and only what is safe
 
-- **What**: `dev free` runs the memory clean and the disk clean in parallel, each with its own rules for `safe`; it has no flag for `ask` items or shared caches and only names them with the command that lists them.
-- **Why**: An agent that is short of space needs one call with no choices; a call that also took apps or shared caches would need a yes, and then it could not run alone.
+- **What**: `dev free` runs the memory clean beside the scan of the disk, each with its own rules for `safe`; it has no flag for `ask` items or shared caches and only names them with the command that lists them.
+- **Why**: One call covers both shortages, and the question about the disk is ready when the memory is already free.
 - **Who**: Agents, and people who want space now.
 - **When**: 2026-12-31, accepted.
-- **Where**: `src/engine/free.rs` (`free`), `src/commands/free/mod.rs` (`run`), `src/wrappers/parallel.rs` (`both`), `src/engine/ram/service.rs` (`clean`), `src/engine/disk_clean.rs` (`clean`).
-- **How**: Both cleaners return results and print nothing. Paths and config are checked before either starts, so a typing error frees nothing. The memory clean takes `ram.lock` and the disk clean `clean.lock`, so they never wait for each other. A session that the memory half closes is written down first, and the disk half [keeps its worktree](activity.md#keep-what-a-session-that-dev-closed-needs-to-resume).
+- **Where**: `src/engine/free.rs` (`free`), `src/commands/free/mod.rs` (`run`), `src/wrappers/parallel.rs` (`both`), `src/engine/ram/service.rs` (`clean`), `src/engine/disk_clean.rs` (`scan_safe`, `delete`).
+- **How**: Both halves return results and print nothing. Paths and config are checked before either starts, so a typing error frees nothing. A session that the memory half closes is written down first, and the disk half [keeps its worktree](activity.md#keep-what-a-session-that-dev-closed-needs-to-resume).
 - **How much**: As long as the slower half, the scan of the disk. The folder arguments, `--only` and `--skip` limit the disk half only.
 
-### Free without a second flag
+### Disk items wait for a yes on a screen
 
-- **What**: `dev free` frees at once; `--dry-run` shows the same list and frees nothing. `dev free-ram-space` and `dev agent plan` still only list.
-- **Why**: The name is an order, and a run that only listed would cost each agent a second call for the thing that it asked for.
-- **Who**: Whoever types `dev free`.
-- **When**: 2026-12-31, accepted.
-- **Where**: `src/wrappers/cli.rs` (`RawFreeArgs`), `src/engine/guide.rs` (`home_hints`, `instructions`).
-- **How**: `safe` is always set for both halves; the help says what it never touches.
-- **How much**: No undo for disk items; all of them can be built or downloaded again.
+- **What**: `dev free` deletes a disk item only after a person confirms it on the ratatui checklist of `dev free-disk-space`. No flag skips the question. Safe memory needs no answer.
+- **Why**: A deleted disk item cannot be undone; a freed process can be started again.
+- **Who**: The user decided it. Agents have no terminal, so they get the list and must ask their user.
+- **When**: 2026-12-31, accepted. Replaces the first version, which deleted safe disk items at once.
+- **Where**: `src/engine/free.rs` (`Person`, `AtTerminal`, `ask_and_delete`, `list_only`), `src/engine/tree_ui.rs` (`select_tree`), `src/wiring/container.rs` (`RuntimeServices`).
+- **How**: `clean.lock` is taken after the yes, so an open screen blocks nobody, and each item is checked again before its delete. With no terminal on `stdout`, and with `--dry-run`, the items are listed as `needs a yes` and saved as the plan, so that `dev agent clean <id>` works after the user agrees. A screen that breaks counts as a no with exit 1.
+- **How much**: An answer of no, or no terminal, is exit 0 with `disk_kept` or `disk_to_confirm`. `dev agent clean` and `dev free-disk-space --yes` still delete without a question. An agent that runs inside a real terminal sees the screen too.
 
 ### One short table with the largest items first
 
@@ -31,7 +31,7 @@
 - **Who**: Agents that read the output.
 - **When**: 2026-12-31, accepted.
 - **Where**: `src/engine/free.rs` (`report`, `cut`), `src/engine/size_fmt.rs` (`Tally`).
-- **How**: `cut` sorts by must-show, then done, then size. All rows are in the two deletion logs, whose paths are printed.
+- **How**: `cut` sorts by must-show, then done, then size. All freed rows are in the two deletion logs, whose paths are printed.
 - **How much**: 50 items print less than 2,400 B, checked in `tests/wire_contract.rs`.
 
 ### Exit 1 when a half could not run
