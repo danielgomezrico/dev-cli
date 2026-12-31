@@ -7,6 +7,7 @@ use crate::engine::router::{ConfirmParams, Router, TuiScreen};
 use crate::engine::text_ui::{branch_bar, category_note, mark, size_text, truncate, BAR_COL};
 use crate::engine::tree::{Check, NodeId, NodeKind, SelectionTree, Totals};
 use crate::engine::tree_ui_confirm::{branch_lines, confirm_modal_lines, item_lines, keys_row};
+use crate::engine::ui::tween::{Tween, EASE};
 use crate::wrappers::tui::{
     confirm_inner_width_for, render_buffer, run_app, tree_width_for, Flow, Key, SelectOutcome,
     TuiApp, TuiColor, TuiCursor, TuiFrameView, TuiInputMode, TuiLine, TuiModal, TuiSpan, TuiStyle,
@@ -14,7 +15,6 @@ use crate::wrappers::tui::{
 };
 
 const PAGE: usize = 10;
-const TWEEN: Duration = Duration::from_millis(180);
 
 pub struct App {
     pub tree: SelectionTree,
@@ -25,52 +25,6 @@ pub struct App {
     counter: Tween,
     width: u16,
     stats: Vec<Totals>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Tween {
-    from: u64,
-    to: u64,
-    since: Instant,
-    dur: Duration,
-}
-
-impl Tween {
-    fn new(value: u64, dur: Duration) -> Self {
-        Self {
-            from: value,
-            to: value,
-            since: Instant::now(),
-            dur,
-        }
-    }
-
-    fn value(&self, now: Instant) -> u64 {
-        let t = self.progress(now);
-        let eased = 1.0 - (1.0 - t).powi(3);
-        let (a, b) = (self.from as f64, self.to as f64);
-        (a + (b - a) * eased).round() as u64
-    }
-
-    fn progress(&self, now: Instant) -> f64 {
-        if self.dur.is_zero() {
-            return 1.0;
-        }
-        (now.saturating_duration_since(self.since).as_secs_f64() / self.dur.as_secs_f64())
-            .clamp(0.0, 1.0)
-    }
-
-    fn retarget(&mut self, to: u64, now: Instant) {
-        if to != self.to {
-            self.from = self.value(now);
-            self.to = to;
-            self.since = now;
-        }
-    }
-
-    fn running(&self, now: Instant) -> bool {
-        self.progress(now) < 1.0
-    }
 }
 
 impl App {
@@ -95,7 +49,12 @@ impl App {
         }
     }
 
-    fn animating(&self) -> bool {
+    pub fn animated(mut self) -> Self {
+        self.counter.dur = EASE;
+        self
+    }
+
+    pub fn animating(&self) -> bool {
         self.counter.running(Instant::now())
     }
 
@@ -443,18 +402,11 @@ fn footer_lines(app: &App) -> Vec<TuiLine> {
     vec![filter_line, keys_line]
 }
 
-fn with_app<R>(tree: &mut SelectionTree, title: &str, run: impl FnOnce(&mut App) -> R) -> R {
-    let mut app = App::new(std::mem::take(tree), title);
-    let out = run(&mut app);
-    *tree = app.tree;
-    out
-}
-
 pub fn select_tree(tree: &mut SelectionTree, title: &str) -> std::io::Result<SelectOutcome> {
-    with_app(tree, title, |app| {
-        app.counter.dur = TWEEN;
-        run_app(app)
-    })
+    let mut app = App::new(std::mem::take(tree), title).animated();
+    let outcome = run_app(&mut app);
+    *tree = app.tree;
+    outcome
 }
 
 pub fn render_app_frame(app: &mut App, width: u16, height: u16) -> String {
@@ -463,9 +415,10 @@ pub fn render_app_frame(app: &mut App, width: u16, height: u16) -> String {
 }
 
 pub fn render_to_string(tree: &mut SelectionTree, width: u16, height: u16) -> String {
-    with_app(tree, "dev free-disk-space", |app| {
-        render_app_frame(app, width, height)
-    })
+    let mut app = App::new(std::mem::take(tree), "dev free-disk-space");
+    let frame = render_app_frame(&mut app, width, height);
+    *tree = app.tree;
+    frame
 }
 
 #[cfg(test)]

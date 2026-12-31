@@ -26,7 +26,9 @@ pub const IDLE: Duration = Duration::from_millis(250);
 pub trait TuiApp {
     fn view(&mut self, width: u16, height: u16) -> (TuiFrameView, &mut TuiCursor);
     fn on_key(&mut self, key: Key) -> Flow;
-    fn on_tick(&mut self) {}
+    fn on_tick(&mut self) -> Flow {
+        Flow::Continue
+    }
     fn input_mode(&self) -> TuiInputMode;
     fn wait(&self) -> Duration;
 }
@@ -336,7 +338,9 @@ fn next_key(wait: Duration, input_mode: TuiInputMode) -> std::io::Result<Option<
 pub fn run_app(app: &mut impl TuiApp) -> std::io::Result<SelectOutcome> {
     let mut terminal = ratatui::init();
     restoring(ratatui::restore, || loop {
-        app.on_tick();
+        if app.on_tick() == Flow::Abort {
+            return Ok(SelectOutcome::Abort);
+        }
         terminal.draw(|frame| {
             let area = frame.area();
             let (view, cursor) = app.view(area.width, area.height);

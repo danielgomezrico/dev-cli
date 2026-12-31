@@ -23,6 +23,10 @@ where
     })
 }
 
+pub fn spawn(work: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(work);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
