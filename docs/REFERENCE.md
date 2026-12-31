@@ -2,21 +2,22 @@
 
 The full manual. The story lives in the [README](../README.md).
 
-## Free everything that is safe
+## Free memory and disk
 
-`dev free` frees memory and disk at the same time. It never prompts, and output is [TOON](https://toonformat.dev), as in `dev agent`.
+`dev free` frees safe memory at once and scans the disk at the same time. Then it opens the full-screen checklist and deletes only the disk items that you confirm. No flag skips the question. The result is [TOON](https://toonformat.dev), as in `dev agent`.
 
 ```sh
 dev free                                     # projects under . + home-wide leftovers + idle processes
-dev free --dry-run                           # the same list, frees nothing
+dev free --dry-run                           # lists both, frees nothing, asks nothing
 dev free ~/projects --only projects,temp     # folders, --only and --skip limit the disk part
 dev free --limit 100                         # rows to print, 20 by default
 ```
 
-- It takes only `safe` items: those of `dev agent clean --safe` and of `dev free-ram-space clean --safe`. Items that need a yes and shared caches are counted, with the command that lists them.
-- One table, `from,id,size,what,result`, largest first. The totals are `freed_memory` and `freed_disk`, or `would_free_…` in a dry run. Failed items and resume commands are always shown.
+- It takes only `safe` items: those of `dev agent clean --safe` and of `dev free-ram-space clean --safe`. Memory items that need a yes and shared caches are counted, with the command that lists them.
+- Without a terminal (agents, pipes) nobody can answer: memory is freed, disk items are listed as `needs a yes`, and the output names the `dev agent clean` command to run after the user agrees.
+- One table, `from,id,size,what,result`, largest first. The totals are `freed_memory`, `freed_disk`, `disk_to_confirm` and `disk_kept`. Failed items and resume commands are always shown.
 - The scan covers the home folder and can take a minute or more on a full disk; memory is freed first.
-- Exit 0 done or nothing to free, 1 when one half could not run (`memory_error`, `disk_error`) or no item could be freed, 2 usage error.
+- Exit 0 done, nothing to free, or no yes; 1 when one half could not run (`memory_error`, `disk_error`) or no item could be freed; 2 usage error.
 
 ## One screen for everything
 

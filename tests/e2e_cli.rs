@@ -136,34 +136,53 @@ fn dev_ui_without_a_terminal_names_the_commands_that_need_none() {
 }
 
 #[test]
-fn free_command_frees_memory_and_disk_in_one_run() {
+fn free_command_deletes_only_the_disk_items_that_a_person_confirms() {
+    let robot = CliRobot::alone_hours_from_now(2);
+    let orphan = robot.start_orphan();
+    let big = robot.seed_project_artifact("big", "package.json", "node_modules", 65_536);
+    let small = robot.seed_project_artifact("small", "package.json", "node_modules", 4096);
+
+    let (done, screens) = robot.free_all_but_the_first_item();
+    assert_eq!(done.code, 0, "{}", done.stdout);
+    assert!(screens.contains("memory freed"), "{screens}");
+    assert!(screens.contains("node_modules"), "{screens}");
+    assert!(done.stdout.contains(robot.orphan_file()), "{}", done.stdout);
+    assert!(done.stdout.contains("small/node_modules,freed"));
+    assert!(done.stdout.contains("disk_kept: \"1 item, "));
+    assert!(!robot.is_running(orphan), "{}", done.stdout);
+    assert!(!robot.path_exists(&small) && robot.path_exists(&big));
+    let recorded = robot.recorded_runs();
+    assert!(recorded[0].output.ends_with(&done.stdout));
+
+    let declined = robot.free_and_quit_the_screen();
+    assert_eq!(declined.code, 0, "{}", declined.stdout);
+    assert!(declined.stdout.contains("0 items freed"));
+    let broken = robot.free_and_lose_the_screen();
+    assert_eq!(broken.code, 1, "{}", broken.stdout);
+    assert!(broken.stdout.contains("nothing was deleted from the disk"));
+    assert!(robot.path_exists(&big));
+}
+
+#[test]
+fn free_command_with_nobody_to_ask_frees_memory_and_only_lists_the_disk() {
     let robot = CliRobot::alone_hours_from_now(2);
     let orphan = robot.start_orphan();
     let modules = robot.seed_project_artifact("web-app", "package.json", "node_modules", 4096);
 
     let preview = robot.free_workspace(&["--dry-run"]);
     assert_eq!(preview.code, 0, "{}", preview.stdout);
-    assert_eq!(preview.stdout.matches(",would free").count(), 2);
-    assert!(robot.is_running(orphan) && robot.path_exists(&modules));
+    assert!(robot.is_running(orphan), "{}", preview.stdout);
 
     let done = robot.free_workspace(&[]);
     assert_eq!(done.code, 0, "{}", done.stdout);
-    assert!(done.stdout.contains(robot.orphan_file()), "{}", done.stdout);
-    assert!(done.stdout.contains("node_modules"), "{}", done.stdout);
     assert!(!robot.is_running(orphan), "{}", done.stdout);
-    assert!(!robot.path_exists(&modules), "{}", done.stdout);
+    assert!(done.stdout.contains("node_modules,needs a yes"));
+    assert!(done.stdout.contains("Ask the user"), "{}", done.stdout);
+    assert!(robot.path_exists(&modules), "{}", done.stdout);
 
-    let recorded = robot.recorded_runs();
-    assert_eq!(recorded.len(), 2);
-    assert_eq!(recorded[1].output, done.stdout);
-
-    let again = robot.free_workspace(&[]);
-    assert_eq!(again.code, 0, "{}", again.stdout);
-    assert!(
-        again.stdout.contains("nothing safe to free"),
-        "{}",
-        again.stdout
-    );
+    let after_a_yes = robot.delete_listed_item(&done, "node_modules");
+    assert_eq!(after_a_yes.code, 0, "{}", after_a_yes.stdout);
+    assert!(!robot.path_exists(&modules), "{}", after_a_yes.stdout);
 }
 
 #[test]

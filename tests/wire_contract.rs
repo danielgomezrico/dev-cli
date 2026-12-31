@@ -96,5 +96,6 @@ fn free_of_fifty_items_prints_one_short_toon_table() {
     );
     assert!(out.contains("count: 50"), "{out}");
     assert!(out.contains("hidden: \"30 items, "), "{out}");
+    assert!(out.contains("disk_to_confirm: \"50 items, "), "{out}");
     assert!(out.len() <= 2_400, "{} B:\n{out}", out.len());
 }

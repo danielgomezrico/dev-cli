@@ -11,6 +11,7 @@ use crate::engine::agent_service::{
 };
 use crate::engine::candidate::{Category, Size};
 use crate::engine::classify::{self, Item, Status};
+use crate::engine::config::Config;
 use crate::engine::deletion_log::{self, DeletionLog};
 use crate::engine::disk::{Level, Volume};
 use crate::engine::free_disk_space_service::{collect, ScanRequest};
@@ -20,6 +21,7 @@ use crate::engine::plan_cache::{self as cache, Loaded, SavedPlan};
 use crate::engine::safety::SafetyCtx;
 use crate::engine::scan;
 use crate::engine::size_fmt::Tally;
+use crate::engine::trash;
 
 #[derive(Debug, Clone, Default)]
 pub struct CleanArgs {
@@ -40,41 +42,87 @@ pub struct Cleaned {
     pub log_error: Option<String>,
 }
 
+pub struct Chosen {
+    pub plan: SavedPlan,
+    pub shared: Tally,
+}
+
 struct CleanRunEnv<'a> {
-    cfg: &'a crate::engine::config::Config,
+    cfg: &'a Config,
     cache_dir: &'a Path,
     roots: &'a [PathBuf],
     projects: &'a [PathBuf],
     runner: &'a (dyn CmdRunner + Sync),
     log: &'a Option<DeletionLog>,
+    on_row: &'a dyn Fn(&CleanRow),
 }
 
 pub fn clean(a: &CleanArgs, runner: &(dyn CmdRunner + Sync)) -> Result<Cleaned, Failure> {
     validate_clean_args(a)?;
     let cfg = load_config(None, None)?;
-    let cache_dir = crate::engine::trash::cache_dir();
+    let cache_dir = trash::cache_dir();
     let _lock = acquire_clean_lock(&cache_dir, a)?;
-    crate::engine::trash::sweep(&cache_dir);
-    let log = (!a.dry_run).then(|| deletion_log::open_in(&cache_dir, "agent-clean"));
-
+    trash::sweep(&cache_dir);
     let mut rows: Vec<CleanRow> = Vec::new();
-    let selected = select_items_to_clean(a, &cfg, &cache_dir, runner, &mut rows)?;
+    let chosen = if a.safe {
+        scan_safe(a, runner)?
+    } else {
+        saved_items(a, &cfg, &cache_dir, &mut rows)?
+    };
+    Ok(run_locked(a, &cfg, chosen, rows, runner, &|_| {}))
+}
+
+pub fn delete(
+    a: &CleanArgs,
+    chosen: Chosen,
+    runner: &(dyn CmdRunner + Sync),
+    on_row: &dyn Fn(&CleanRow),
+) -> Result<Cleaned, Failure> {
+    let cfg = load_config(None, None)?;
+    let cache_dir = trash::cache_dir();
+    let _lock = acquire_clean_lock(&cache_dir, a)?;
+    trash::sweep(&cache_dir);
+    Ok(run_locked(a, &cfg, chosen, Vec::new(), runner, on_row))
+}
+
+pub fn leave(chosen: &Chosen) -> Result<Cleaned, Failure> {
+    let cfg = load_config(None, None)?;
+    Ok(Cleaned {
+        rows: Vec::new(),
+        volumes: watched_volumes(&cfg, &chosen.plan.roots),
+        shared: chosen.shared,
+        log: None,
+        log_error: None,
+    })
+}
+
+fn run_locked(
+    a: &CleanArgs,
+    cfg: &Config,
+    chosen: Chosen,
+    mut rows: Vec<CleanRow>,
+    runner: &(dyn CmdRunner + Sync),
+    on_row: &dyn Fn(&CleanRow),
+) -> Cleaned {
+    let cache_dir = trash::cache_dir();
+    let log = (!a.dry_run).then(|| deletion_log::open_in(&cache_dir, "agent-clean"));
     let env = CleanRunEnv {
-        cfg: &cfg,
+        cfg,
         cache_dir: &cache_dir,
-        roots: &selected.roots,
-        projects: &selected.projects,
+        roots: &chosen.plan.roots,
+        projects: &chosen.plan.projects,
         runner,
         log: &log,
+        on_row,
     };
-    execute_chosen_items(a, &env, selected.chosen, &mut rows);
-    Ok(Cleaned {
+    execute_chosen_items(a, &env, chosen.plan.items, &mut rows);
+    Cleaned {
         rows,
-        volumes: watched_volumes(&cfg, &selected.roots),
-        shared: selected.shared,
+        volumes: watched_volumes(cfg, &chosen.plan.roots),
+        shared: chosen.shared,
         log: log.as_ref().map(|l| l.path().to_path_buf()),
         log_error: log.and_then(DeletionLog::finish),
-    })
+    }
 }
 
 fn validate_clean_args(a: &CleanArgs) -> Result<(), Failure> {
@@ -96,11 +144,8 @@ fn validate_clean_args(a: &CleanArgs) -> Result<(), Failure> {
     Ok(())
 }
 
-fn acquire_clean_lock(
-    cache_dir: &Path,
-    a: &CleanArgs,
-) -> Result<crate::engine::trash::CleanLock, Failure> {
-    match crate::engine::trash::lock(cache_dir) {
+fn acquire_clean_lock(cache_dir: &Path, a: &CleanArgs) -> Result<trash::CleanLock, Failure> {
+    match trash::lock(cache_dir) {
         Ok(Some(l)) => Ok(l),
         Ok(None) => Err(Failure::error(
             "another dev free-disk-space / dev agent clean is deleting right now",
@@ -113,46 +158,26 @@ fn acquire_clean_lock(
     }
 }
 
-struct SelectedClean {
-    roots: Vec<PathBuf>,
-    projects: Vec<PathBuf>,
-    chosen: Vec<Item>,
-    shared: Tally,
+pub fn scan_safe(a: &CleanArgs, runner: &(dyn CmdRunner + Sync)) -> Result<Chosen, Failure> {
+    let (mut plan, _) =
+        build_plan(&a.path, &a.only, &a.skip, 3, runner).map_err(|e| Failure::error(e, vec![]))?;
+    let shared = Tally::of(
+        plan.items
+            .iter()
+            .filter(|i| !a.global && i.status == Status::Global)
+            .map(|i| i.candidate.size.bytes()),
+    );
+    plan.items
+        .retain(|i| i.status == Status::Safe || (a.global && i.status == Status::Global));
+    Ok(Chosen { plan, shared })
 }
 
-fn select_items_to_clean(
+fn saved_items(
     a: &CleanArgs,
-    cfg: &crate::engine::config::Config,
+    cfg: &Config,
     cache_dir: &Path,
-    runner: &(dyn CmdRunner + Sync),
     rows: &mut Vec<CleanRow>,
-) -> Result<SelectedClean, Failure> {
-    if a.safe {
-        return match build_plan(&a.path, &a.only, &a.skip, 3, runner) {
-            Ok((p, _)) => {
-                let shared = Tally::of(
-                    p.items
-                        .iter()
-                        .filter(|i| !a.global && i.status == Status::Global)
-                        .map(|i| i.candidate.size.bytes()),
-                );
-                let selected = p
-                    .items
-                    .into_iter()
-                    .filter(|i| {
-                        i.status == Status::Safe || (a.global && i.status == Status::Global)
-                    })
-                    .collect();
-                Ok(SelectedClean {
-                    roots: p.roots,
-                    projects: p.projects,
-                    chosen: selected,
-                    shared,
-                })
-            }
-            Err(e) => Err(Failure::error(e, vec![])),
-        };
-    }
+) -> Result<Chosen, Failure> {
     match cache::load(cache_dir, ttl(cfg)) {
         Loaded::Missing => Err(Failure::error(
             "no saved plan",
@@ -165,22 +190,20 @@ fn select_items_to_clean(
             ),
             vec!["Run `dev agent plan` again to get current ids".into()],
         )),
-        Loaded::Ok(p) => {
+        Loaded::Ok(mut plan) => {
             let mut by_id: HashMap<String, Item> =
-                p.items.into_iter().map(|i| (i.id.clone(), i)).collect();
-            let mut chosen: Vec<Item> = Vec::new();
+                plan.items.into_iter().map(|i| (i.id.clone(), i)).collect();
+            plan.items = Vec::new();
             for id in &a.ids {
                 let id = id.trim();
                 match by_id.remove(id) {
-                    Some(i) => chosen.push(i),
-                    None if chosen.iter().any(|c| c.id == id) => {}
+                    Some(i) => plan.items.push(i),
+                    None if plan.items.iter().any(|c| c.id == id) => {}
                     None => rows.push(CleanRow::new(id, "unknown id", 0)),
                 }
             }
-            Ok(SelectedClean {
-                roots: p.roots,
-                projects: p.projects,
-                chosen,
+            Ok(Chosen {
+                plan,
                 shared: Tally::default(),
             })
         }
@@ -232,7 +255,7 @@ pub fn build_plan(
     ))
 }
 
-pub fn ttl(cfg: &crate::engine::config::Config) -> Duration {
+pub fn ttl(cfg: &Config) -> Duration {
     Duration::from_secs(cfg.get("plan.ttl_min") * 60)
 }
 
@@ -292,6 +315,7 @@ fn execute_chosen_items(
         if let (Some(l), Some(entry)) = (env.log, log_clean_entry(&item, &row)) {
             l.record(&entry);
         }
+        (env.on_row)(&row);
         rows.push(row);
     }
 }

@@ -10,7 +10,7 @@ pub fn run(backend: LiveBackend) -> i32 {
         return output::error(
             "dev ui needs a terminal",
             vec![
-                "Run `dev free` to free every safe item without a screen".into(),
+                "Run `dev free` to free safe memory and list the safe disk items".into(),
                 "Run `dev agent plan` or `dev free-ram-space` to list what can be freed".into(),
             ],
             EXIT_USAGE,

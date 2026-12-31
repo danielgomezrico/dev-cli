@@ -77,7 +77,7 @@ pub(super) enum RawAgent {
     name = "dev",
     disable_version_flag = true,
     about = "dev — find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators.\nWith no command: disk status (agents: see `dev agent`).",
-    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free                  # free memory and disk now, safe items only\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev free-ram-space        # memory that can be freed\n  dev ui                    # all of it on one screen\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
+    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free                  # free memory now, choose on a screen what to delete from the disk\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev free-ram-space        # memory that can be freed\n  dev ui                    # all of it on one screen\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
 )]
 pub(super) struct RawCli {
     #[command(subcommand)]
@@ -87,8 +87,8 @@ pub(super) struct RawCli {
 #[derive(Subcommand)]
 pub(super) enum RawCommands {
     #[command(
-        about = "Free every safe memory and disk item now, both at the same time (TOON output, never prompts)",
-        after_help = "Never touches work in progress, apps, shared caches or anything that needs a yes.\n\nExamples:\n  dev free                    # projects under . + home-wide leftovers + idle processes\n  dev free --dry-run          # show it, free nothing\n  dev free ~/projects --only projects,worktrees"
+        about = "Free safe memory now and ask on a screen before anything is deleted from the disk",
+        after_help = "Disk items are deleted only after a yes; no flag skips the question. Without a terminal they are only listed.\nNever touches work in progress, apps or shared caches.\n\nExamples:\n  dev free                    # projects under . + home-wide leftovers + idle processes\n  dev free --dry-run          # show it, free nothing\n  dev free ~/projects --only projects,worktrees"
     )]
     Free(RawFreeArgs),
     #[command(
