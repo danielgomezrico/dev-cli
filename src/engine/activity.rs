@@ -82,6 +82,7 @@ const INTERPRETERS: &[&str] = &[
     "node", "python", "python3", "ruby", "java", "dart", "deno", "bun",
 ];
 
+pub const FRESH: Duration = Duration::from_secs(2);
 pub const RECENT_WRITE: Duration = Duration::from_secs(10 * 60);
 const WRITE_SCAN_BUDGET: usize = 50_000;
 
@@ -223,7 +224,10 @@ impl Activity {
         }
     }
 
-    pub fn refresh_procs(&mut self, runner: &dyn Runner, self_pid: i32) {
+    pub fn refresh_procs_after(&mut self, max_age: Duration, runner: &dyn Runner, self_pid: i32) {
+        if self.now.elapsed().is_ok_and(|age| age < max_age) {
+            return;
+        }
         match snapshot_procs(runner, self_pid) {
             Ok(p) => {
                 self.procs = p;
@@ -670,6 +674,24 @@ mod tests {
             .unwrap()
             .contains("cannot check"));
         assert!(a.any_build(&[]).is_some());
+    }
+
+    #[test]
+    fn processes_are_read_again_only_when_the_last_read_is_old() {
+        let r = FakeRunner::new(&[]);
+        let mut a = subject();
+        a.now = SystemTime::now();
+        a.refresh_procs_after(Duration::from_secs(3600), &r, 1);
+        assert!(r.calls().is_empty() && a.blind.is_none());
+        for stale in [
+            SystemTime::now() - FRESH,
+            SystemTime::now() + Duration::from_secs(3600),
+        ] {
+            a.now = stale;
+            a.refresh_procs_after(FRESH, &r, 1);
+        }
+        assert_eq!(r.calls().len(), 2);
+        assert!(a.blind.is_some());
     }
 
     #[test]

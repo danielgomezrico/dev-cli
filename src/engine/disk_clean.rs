@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::engine::activity::FRESH;
 use crate::engine::agent_clean::{
     delete_one, log_clean_entry, recheck, remove_worktree, CleanRow, Ctx, Verdict,
 };
@@ -259,13 +260,13 @@ fn execute_chosen_items(
         active: Duration::from_secs(env.cfg.get("worktree.active_hours") * 3600),
         allow_global: a.global,
     };
-    for (n, mut item) in chosen.into_iter().enumerate() {
+    for mut item in chosen {
         let level = item
             .device
             .and_then(|d| levels.get(&d).copied())
             .unwrap_or(Level::Ok);
-        if n > 0 && !a.dry_run {
-            act.refresh_procs(env.runner, cur_pid);
+        if !a.dry_run {
+            act.refresh_procs_after(FRESH, env.runner, cur_pid);
         }
         let verdict = recheck(&item, &act, level, &ctx);
         if matches!(verdict, Verdict::Go { .. }) && item.candidate.size == Size::Skipped {
