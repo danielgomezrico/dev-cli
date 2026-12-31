@@ -71,6 +71,7 @@ pub mod engine {
     pub mod tree;
     pub mod tree_ui;
     pub mod tree_ui_confirm;
+    pub mod ui;
     pub mod worktree_inspect;
     pub mod worktree_rules;
 }
