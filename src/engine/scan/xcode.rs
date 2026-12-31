@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
@@ -177,6 +177,19 @@ fn platform_name(runtime_identifier: &str) -> &str {
         .unwrap_or("Simulator")
 }
 
+fn newest_of_each_platform(installed: &[SimRuntime]) -> HashSet<String> {
+    let mut newest: HashMap<&str, &SimRuntime> = HashMap::new();
+    for runtime in installed {
+        let best = newest
+            .entry(platform_name(&runtime.runtime_identifier))
+            .or_insert(runtime);
+        if leading_version(&runtime.version) > leading_version(&best.version) {
+            *best = runtime;
+        }
+    }
+    newest.into_values().map(|r| r.id.clone()).collect()
+}
+
 fn runtimes(ctx: &ScanContext) -> Vec<Candidate> {
     if ctx.runner.which("xcrun").is_none() {
         return Vec::new();
@@ -196,9 +209,11 @@ fn runtimes(ctx: &ScanContext) -> Vec<Candidate> {
     } else {
         HashMap::new()
     };
-    parse_runtimes(&listed.stdout)
+    let installed = parse_runtimes(&listed.stdout);
+    let kept = newest_of_each_platform(&installed);
+    installed
         .into_iter()
-        .filter(|r| r.deletable)
+        .filter(|r| r.deletable && !kept.contains(&r.id))
         .filter_map(|r| {
             let (count, booted) = per_runtime
                 .get(&r.runtime_identifier)
@@ -369,5 +384,42 @@ mod tests {
             "iOS 26.3 (23D8133) · 2 device(s) · last used 2026-07-08"
         );
         assert_eq!(rts[0].size, Size::Bytes(8000));
+    }
+
+    fn runtime(platform: &str, version: &str) -> String {
+        format!(
+            r#""{platform}-{version}": {{"runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.{platform}-{}",
+               "version":"{version}","build":"1","sizeBytes":1,"deletable":true}}"#,
+            version.replace('.', "-")
+        )
+    }
+
+    fn offered_runtimes(installed: &[(&str, &str)]) -> Vec<String> {
+        let entries: Vec<String> = installed.iter().map(|(p, v)| runtime(p, v)).collect();
+        let listed = format!("{{{}}}", entries.join(","));
+        let home = TempSandbox::new();
+        fs::create_dir_all(&home.path().join("Library/Developer/Xcode")).unwrap();
+        let runner = FakeRunner::new(&["xcrun"])
+            .respond_if("xcrun", "runtime", RunResult::success(listed))
+            .respond_if("xcrun", "devices", RunResult::success("{}".into()));
+        XcodeScanner
+            .scan(&ctx(&[], &[], home.path(), vec![], &runner))
+            .iter()
+            .map(|c| c.label.split(" (").next().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn newest_runtime_of_each_platform_is_not_offered() {
+        assert!(offered_runtimes(&[("iOS", "27.2")]).is_empty());
+        assert_eq!(
+            offered_runtimes(&[
+                ("iOS", "9.3"),
+                ("iOS", "27.2"),
+                ("iOS", "27.10"),
+                ("watchOS", "11.0"),
+            ]),
+            vec!["iOS 27.2", "iOS 9.3"]
+        );
     }
 }

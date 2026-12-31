@@ -64,6 +64,16 @@
 - **How**: `INDEX_DIRS` maps a folder name to `Only` parts or `AllExcept` kept ones; the walk does not descend into an index; `find_outside_projects` covers the rest of each scan root, since a repository with no language marker is no detected project; `git ls-files` must succeed with no output or say that there is no repository; indexes are deduplicated by folder because `dedupe_covered` ignores `Target::Paths`.
 - **How much**: 12 folder names and 2 home folders; one `git` call for each index found.
 
+### Keep the newest simulator runtime of each platform
+
+- **What**: `XcodeScanner` never lists the installed simulator runtime with the highest version of each platform; older ones stay in the `Global` tier.
+- **Why**: A cleanup on 2026-12-31 deleted iOS 27.2, the only runtime, and no simulator could start until about 8 GB were downloaded again.
+- **Who**: Developers who run `dev free-disk-space`; agents that test on a simulator.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/engine/scan/xcode.rs` (`runtimes`, `newest_of_each_platform`).
+- **How**: Versions compare by number, so 27.10 is newer than 27.2; a runtime that cannot be deleted or has a booted device still counts as the newest.
+- **How much**: One runtime for each platform stays, about 8 GB for iOS; `xcrun simctl runtime delete` removes it by hand.
+
 ### List local APFS snapshots as held restore points
 
 - **What**: `SnapshotsScanner` lists the local Time Machine snapshots of each writable APFS volume, and the snapshots of other backup tools only on the startup data volume; every one is unchecked and `[held]`, so agents never delete it.
