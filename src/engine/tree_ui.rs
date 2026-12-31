@@ -16,8 +16,8 @@ use crate::wrappers::tui::{
 const PAGE: usize = 10;
 const TWEEN: Duration = Duration::from_millis(180);
 
-pub struct App<'a> {
-    pub tree: &'a mut SelectionTree,
+pub struct App {
+    pub tree: SelectionTree,
     pub cursor: TuiCursor,
     pub filter: String,
     pub router: Router<TuiScreen>,
@@ -73,8 +73,8 @@ impl Tween {
     }
 }
 
-impl<'a> App<'a> {
-    pub fn new(tree: &'a mut SelectionTree, title: &str) -> Self {
+impl App {
+    pub fn new(tree: SelectionTree, title: &str) -> Self {
         let mut cursor = TuiCursor::new();
         for root in tree.roots() {
             cursor.open(vec![root.0]);
@@ -93,11 +93,6 @@ impl<'a> App<'a> {
             width: 100,
             stats: Vec::new(),
         }
-    }
-
-    fn animated(mut self) -> Self {
-        self.counter.dur = TWEEN;
-        self
     }
 
     fn animating(&self) -> bool {
@@ -174,11 +169,11 @@ impl<'a> App<'a> {
                 ));
             }
         }
-        if let Some(note) = category_note(self.tree, &self.stats, id) {
+        if let Some(note) = category_note(&self.tree, &self.stats, id) {
             tags.push(TuiSpan::styled(format!("  {note}"), TuiStyle::new().dim()));
         }
         let size = size_text(&self.stats[id.0]);
-        let bar = branch_bar(self.tree, &self.stats, id);
+        let bar = branch_bar(&self.tree, &self.stats, id);
         let fixed = 2 + depth * 2 + 2 + 4;
         let tag_len: usize = tags.iter().map(TuiSpan::char_count).sum();
         let right = BAR_COL + 1 + size.chars().count().max(10);
@@ -221,7 +216,7 @@ impl<'a> App<'a> {
         let details = details_lines(self);
         let footer = footer_lines(self);
         let modal = self.is_confirming().then(|| {
-            let p = preview::build(self.tree);
+            let p = preview::build(&self.tree);
             TuiModal {
                 title: "confirm delete".into(),
                 color: TuiColor::Red,
@@ -240,7 +235,7 @@ impl<'a> App<'a> {
     }
 }
 
-impl TuiApp for App<'_> {
+impl TuiApp for App {
     fn view(&mut self, width: u16, height: u16) -> (TuiFrameView, &mut TuiCursor) {
         let view = self.build_view(width, height);
         (view, &mut self.cursor)
@@ -267,14 +262,14 @@ impl TuiApp for App<'_> {
     }
 }
 
-pub fn handle(app: &mut App<'_>, key: Key) -> Flow {
+pub fn handle(app: &mut App, key: Key) -> Flow {
     let flow = handle_inner(app, key);
     let selected = app.tree.totals().selected_bytes;
     app.counter.retarget(selected, Instant::now());
     flow
 }
 
-fn handle_inner(app: &mut App<'_>, key: Key) -> Flow {
+fn handle_inner(app: &mut App, key: Key) -> Flow {
     if app.is_confirming() {
         return handle_confirm_key(app, key);
     }
@@ -284,7 +279,7 @@ fn handle_inner(app: &mut App<'_>, key: Key) -> Flow {
     handle_browse_key(app, key)
 }
 
-fn handle_confirm_key(app: &mut App<'_>, key: Key) -> Flow {
+fn handle_confirm_key(app: &mut App, key: Key) -> Flow {
     match key {
         Key::Enter | Key::Char('y') | Key::Char('Y') if app.tree.totals().selected > 0 => {
             return Flow::Confirm;
@@ -300,7 +295,7 @@ fn handle_confirm_key(app: &mut App<'_>, key: Key) -> Flow {
     Flow::Continue
 }
 
-fn handle_filter_key(app: &mut App<'_>, key: Key) -> Flow {
+fn handle_filter_key(app: &mut App, key: Key) -> Flow {
     match key {
         Key::Esc => {
             app.filter.clear();
@@ -333,7 +328,7 @@ fn handle_filter_key(app: &mut App<'_>, key: Key) -> Flow {
     Flow::Continue
 }
 
-fn handle_browse_key(app: &mut App<'_>, key: Key) -> Flow {
+fn handle_browse_key(app: &mut App, key: Key) -> Flow {
     match key {
         Key::Up => app.cursor.key_up(),
         Key::Down => app.cursor.key_down(),
@@ -367,7 +362,7 @@ fn handle_browse_key(app: &mut App<'_>, key: Key) -> Flow {
     Flow::Continue
 }
 
-fn header(app: &App<'_>) -> TuiLine {
+fn header(app: &App) -> TuiLine {
     let t = app.tree.totals();
     let approx = if t.has_unknown { "~" } else { "" };
     let shown = app.counter.value(Instant::now());
@@ -405,17 +400,17 @@ fn header(app: &App<'_>) -> TuiLine {
     ])
 }
 
-fn details_lines(app: &App<'_>) -> Vec<TuiLine> {
+fn details_lines(app: &App) -> Vec<TuiLine> {
     match app.selected_node() {
         Some(id) if id.0 < app.stats.len() => match app.tree.node(id).kind {
             NodeKind::Item(item) => item_lines(app.tree.candidate(item), app.tree.is_checked(item)),
-            _ => branch_lines(app.tree, app.stats[id.0], id),
+            _ => branch_lines(&app.tree, app.stats[id.0], id),
         },
         _ => vec![TuiLine::styled("nothing focused", TuiStyle::new().dim())],
     }
 }
 
-fn footer_lines(app: &App<'_>) -> Vec<TuiLine> {
+fn footer_lines(app: &App) -> Vec<TuiLine> {
     let filter_line = if app.is_filtering() {
         TuiLine::from_spans(vec![
             TuiSpan::styled(" filter: ", TuiStyle::new().fg(TuiColor::Yellow)),
@@ -448,19 +443,29 @@ fn footer_lines(app: &App<'_>) -> Vec<TuiLine> {
     vec![filter_line, keys_line]
 }
 
-pub fn select_tree(tree: &mut SelectionTree, title: &str) -> std::io::Result<SelectOutcome> {
-    let mut app = App::new(tree, title).animated();
-    run_app(&mut app)
+fn with_app<R>(tree: &mut SelectionTree, title: &str, run: impl FnOnce(&mut App) -> R) -> R {
+    let mut app = App::new(std::mem::take(tree), title);
+    let out = run(&mut app);
+    *tree = app.tree;
+    out
 }
 
-pub fn render_app_frame(app: &mut App<'_>, width: u16, height: u16) -> String {
+pub fn select_tree(tree: &mut SelectionTree, title: &str) -> std::io::Result<SelectOutcome> {
+    with_app(tree, title, |app| {
+        app.counter.dur = TWEEN;
+        run_app(app)
+    })
+}
+
+pub fn render_app_frame(app: &mut App, width: u16, height: u16) -> String {
     let view = app.build_view(width, height);
     render_buffer(&mut app.cursor, width, height, view)
 }
 
 pub fn render_to_string(tree: &mut SelectionTree, width: u16, height: u16) -> String {
-    let mut app = App::new(tree, "dev free-disk-space");
-    render_app_frame(&mut app, width, height)
+    with_app(tree, "dev free-disk-space", |app| {
+        render_app_frame(app, width, height)
+    })
 }
 
 #[cfg(test)]
@@ -471,7 +476,7 @@ mod tests {
     use crate::wrappers::test_support::prop::*;
     use std::path::PathBuf;
 
-    fn subject<'a>(tree: &'a mut SelectionTree, title: &str) -> App<'a> {
+    fn subject(tree: SelectionTree, title: &str) -> App {
         App::new(tree, title)
     }
 
@@ -523,19 +528,19 @@ mod tests {
         ])
     }
 
-    fn press(app: &mut App<'_>, key: Key) -> Flow {
+    fn press(app: &mut App, key: Key) -> Flow {
         render_app_frame(app, 80, 20);
         handle(app, key)
     }
 
-    fn screen(app: &mut App<'_>, w: u16, h: u16) -> String {
+    fn screen(app: &mut App, w: u16, h: u16) -> String {
         render_app_frame(app, w, h)
     }
 
     #[test]
     fn space_toggles_navigation_filters_and_enter_confirms() {
-        let mut tree = sample();
-        let mut app = subject(&mut tree, "t");
+        let tree = sample();
+        let mut app = subject(tree, "t");
         let projects = app.tree.roots()[0];
         assert_eq!(handle(&mut app, Key::Space), Flow::Continue);
         assert_eq!(app.tree.check(projects), Check::Unchecked);
@@ -546,8 +551,8 @@ mod tests {
         assert_eq!(handle(&mut app, Key::Enter), Flow::Confirm);
         assert_eq!(handle(&mut app, Key::Quit), Flow::Abort);
 
-        let mut tree2 = sample();
-        let mut nav = subject(&mut tree2, "t");
+        let tree2 = sample();
+        let mut nav = subject(tree2, "t");
         press(&mut nav, Key::Down);
         press(&mut nav, Key::Right);
         press(&mut nav, Key::Down);
@@ -575,8 +580,8 @@ mod tests {
 
     #[test]
     fn render_shows_marks_details_bars_and_confirm_modal() {
-        let mut tree = sample();
-        let mut app = subject(&mut tree, "dev free-disk-space");
+        let tree = sample();
+        let mut app = subject(tree, "dev free-disk-space");
         let text = screen(&mut app, 140, 24);
         assert!(text.contains("will delete 2 items · 3.0 KB"), "{text}");
         assert!(text.contains("of 3 · 7.0 KB found"), "{text}");
@@ -594,8 +599,8 @@ mod tests {
         assert!(detail_text.contains("Deletes  /app/node_modules"));
         assert!(detail_text.contains("✓ will be deleted"));
 
-        let mut tree2 = sample();
-        let mut narrow_app = subject(&mut tree2, "dev free-disk-space");
+        let tree2 = sample();
+        let mut narrow_app = subject(tree2, "dev free-disk-space");
         let narrow = screen(&mut narrow_app, 70, 24);
         assert!(!narrow.lines().next().unwrap().contains("details"));
         assert!(narrow.contains("details"));
@@ -603,7 +608,7 @@ mod tests {
 
         let mut htree = held_sample();
         htree.set_all(true);
-        let mut happ = subject(&mut htree, "t");
+        let mut happ = subject(htree, "t");
         assert!(screen(&mut happ, 140, 24).contains("[held]"));
         assert_eq!(press(&mut happ, Key::Enter), Flow::Continue);
         let modal = screen(&mut happ, 100, 30);
@@ -615,7 +620,7 @@ mod tests {
 
         let mut empty_tree = sample();
         empty_tree.set_all(false);
-        let mut empty_app = subject(&mut empty_tree, "t");
+        let mut empty_app = subject(empty_tree, "t");
         press(&mut empty_app, Key::Enter);
         assert!(screen(&mut empty_app, 100, 20).contains("Nothing selected."));
         assert_eq!(press(&mut empty_app, Key::Enter), Flow::Continue);
@@ -631,13 +636,13 @@ mod tests {
         assert!(mid > 500 && mid < 1000);
         assert_eq!(t.value(start + Duration::from_millis(200)), 1000);
 
-        let mut tree = SelectionTree::build(vec![candidate_mother()
+        let tree = SelectionTree::build(vec![candidate_mother()
             .category(Category::Projects)
             .label("x".repeat(300))
             .target(Target::dir(PathBuf::from("/x")))
             .size(Size::Bytes(1))
             .build()]);
-        let mut app = subject(&mut tree, "t");
+        let mut app = subject(tree, "t");
         screen(&mut app, 60, 20);
         handle(&mut app, Key::Down);
         handle(&mut app, Key::Right);

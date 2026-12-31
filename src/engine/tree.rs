@@ -49,7 +49,7 @@ impl Totals {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct SelectionTree {
     nodes: Vec<Node>,
     roots: Vec<NodeId>,

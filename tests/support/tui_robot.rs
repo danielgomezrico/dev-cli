@@ -5,13 +5,12 @@ use std::time::{Duration, SystemTime};
 use dev::engine::candidate::Category;
 use dev::engine::executor::{execute, ExecOptions};
 use dev::engine::free_disk_space_service::{collect, ScanRequest};
-use dev::engine::router::{Router, TuiScreen};
 use dev::engine::tree::SelectionTree;
 use dev::engine::tree_ui::{handle, render_app_frame, App};
 use dev::wrappers::env::{self, with_thread_env};
 use dev::wrappers::fs;
 use dev::wrappers::process::{ProcessRunner, RunResult, Runner};
-use dev::wrappers::tui::{Flow, Key, TuiCursor};
+use dev::wrappers::tui::{Flow, Key};
 use tempfile::TempDir;
 
 struct SilentMockRunner;
@@ -36,10 +35,7 @@ pub struct TuiRobot {
     home: PathBuf,
     runner: Arc<dyn Runner + Sync>,
     is_real: bool,
-    tree: SelectionTree,
-    cursor: TuiCursor,
-    filter: String,
-    router: Router<TuiScreen>,
+    app: App,
 }
 
 impl TuiRobot {
@@ -81,49 +77,29 @@ impl TuiRobot {
                 runner.as_ref(),
             )
         });
-        let mut tree = SelectionTree::build(collected.candidates);
-        let init_app = App::new(&mut tree, "dev free-disk-space");
-        let cursor = init_app.cursor;
-        let filter = init_app.filter;
-        let router = init_app.router;
+        let app = App::new(
+            SelectionTree::build(collected.candidates),
+            "dev free-disk-space",
+        );
         (
             Self {
                 _tmp: tmp,
                 home,
                 runner,
                 is_real,
-                tree,
-                cursor,
-                filter,
-                router,
+                app,
             },
             SeededArtifacts { node_modules, dist },
         )
     }
 
     pub fn screen(&mut self) -> String {
-        let mut app = App::new(&mut self.tree, "dev free-disk-space");
-        app.cursor = std::mem::take(&mut self.cursor);
-        app.filter = std::mem::take(&mut self.filter);
-        app.router = self.router.clone();
-        let text = render_app_frame(&mut app, 130, 26);
-        self.cursor = app.cursor;
-        self.filter = app.filter;
-        self.router = app.router;
-        text
+        render_app_frame(&mut self.app, 130, 26)
     }
 
     fn send_key(&mut self, key: Key) -> Flow {
-        let mut app = App::new(&mut self.tree, "dev free-disk-space");
-        app.cursor = std::mem::take(&mut self.cursor);
-        app.filter = std::mem::take(&mut self.filter);
-        app.router = self.router.clone();
-        let _ = render_app_frame(&mut app, 130, 26);
-        let flow = handle(&mut app, key);
-        self.cursor = app.cursor;
-        self.filter = app.filter;
-        self.router = app.router;
-        flow
+        let _ = self.screen();
+        handle(&mut self.app, key)
     }
 
     pub fn move_down(&mut self) {
@@ -167,9 +143,9 @@ impl TuiRobot {
             Flow::Confirm,
             "expected confirmation modal to accept y"
         );
-        let items = self.tree.selected_items();
+        let items = self.app.tree.selected_items();
         let opts = ExecOptions::for_home(&self.home);
-        let outcomes = execute(&self.tree, &items, self.runner.as_ref(), &opts, &|_| {});
+        let outcomes = execute(&self.app.tree, &items, self.runner.as_ref(), &opts, &|_| {});
         for outcome in &outcomes {
             assert!(
                 outcome.error.is_none(),
