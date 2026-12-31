@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::super::candidate::{display_path, Candidate, Category, Freed, Size, Target, Tier};
 use super::apps;
+use super::code_indexes::home_index_dirs;
 #[cfg(test)]
 pub use super::package_runtimes::collect_flutter_sdk_caches;
 use super::package_runtimes::{
@@ -241,6 +242,13 @@ fn scan_models_and_go(ctx: &ScanContext, out: &mut Vec<Candidate>) {
         home,
         "Firebase",
         vec![home.join(".cache").join("firebase")],
+        Tier::Global,
+    );
+    push_tiered(
+        out,
+        home,
+        "Code search indexes",
+        home_index_dirs(home),
         Tier::Global,
     );
 

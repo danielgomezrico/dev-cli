@@ -4,7 +4,7 @@ pub use crate::engine::app_classify::classify_dir;
 use crate::engine::models::ProjectType;
 use crate::wrappers::fs;
 
-const MAX_DISCOVERY_DEPTH: usize = 6;
+pub const MAX_DISCOVERY_DEPTH: usize = 6;
 
 pub struct AppDetector;
 
@@ -25,7 +25,7 @@ impl AppDetector {
     }
 }
 
-fn is_discovery_skip_dir(name: &str) -> bool {
+pub fn is_discovery_skip_dir(name: &str) -> bool {
     matches!(
         name,
         "node_modules"

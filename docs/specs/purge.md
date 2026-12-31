@@ -54,6 +54,16 @@
 - **How**: `process_running` defaults to busy when `pgrep` is absent (including `com.docker.backend` for Docker Desktop caches); `WorktreesScanner` anchors `git -C` on the main worktree root from `worktree list --porcelain` rather than nested subprojects; `TempScanner` skips `SF_NOUNLINK`/immutable daemon sandboxes; `executor` retries transient Docker socket `_ping` timeouts and runs parallel path wipes before sequential actions.
 - **How much**: 12 categories scanned in parallel; 5 MB rotation cap on `purge.log` (`DeletionLog`).
 
+### List only the rebuildable parts of a code index and leave them unchecked
+
+- **What**: `ExtrasScanner` lists the index data of code analysis tools in the `Global` tier, by a table that names what each tool can rebuild; it skips an index with a git-tracked file and a tool folder directly in `$HOME`.
+- **Why**: One `.gitnexus` reaches 3 GB, but the same folders hold what no tool can rebuild for free (`.serena/memories`, `.code-review-graph/memory`, `settings.yml`, the LLM-written `.gitnexus/wiki`), `~/.gitnexus` holds the registry of all repositories, and a rebuild costs CPU or paid embeddings while an MCP server may still answer from the index.
+- **Who**: Developers who run `dev purge`; agents, which reach an index only at the critical disk level or with `--global`.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/engine/scan/code_indexes.rs` (`rebuildable_paths`, `find_outside_projects`, `holds_no_tracked_file`, `home_index_dirs`), `src/engine/scan/extras.rs` (`ExtrasScanner`, `find_extras`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`).
+- **How**: `INDEX_DIRS` maps a folder name to `Only` parts or `AllExcept` kept ones; the walk does not descend into an index; `find_outside_projects` covers the rest of each scan root, since a repository with no language marker is no detected project; `git ls-files` must succeed with no output or say that there is no repository; indexes are deduplicated by folder because `dedupe_covered` ignores `Target::Paths`.
+- **How much**: 12 folder names and 2 home folders; one `git` call for each index found.
+
 ### Compute selection tree subtotals in one reverse pass
 
 - **What**: `SelectionTree::node_totals` computes selected/total counts, byte sums, and unknown-size flags for every tree node in a single reverse index pass, and `outermost` deduplicates nested paths in `O(n log n)` via lexicographic component sort.

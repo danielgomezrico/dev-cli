@@ -17,6 +17,7 @@ pub mod agents;
 pub mod agents_sources;
 pub mod android_sdk;
 pub mod apps;
+pub mod code_indexes;
 pub mod docker;
 pub mod emulators;
 pub mod extras;
