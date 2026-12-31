@@ -65,7 +65,7 @@ EFFECTFUL_ENGINE_FILES = {
     "src/engine/install_service.rs",
     "src/engine/app_detector.rs",
     "src/engine/app_bundles.rs",
-    "src/engine/purge_service.rs",
+    "src/engine/free_disk_space_service.rs",
     "src/engine/agent_service.rs",
     "src/engine/perf_tests.rs",
 }

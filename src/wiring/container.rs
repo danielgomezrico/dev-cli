@@ -9,8 +9,8 @@ use crate::commands::agent::{
 use crate::commands::install::{Agent, InstallArgs};
 use crate::engine::agent_service::ConfigReq;
 use crate::engine::candidate::Category;
+use crate::engine::free_disk_space_service::{FreeDiskSpaceOptions, FreeDiskSpaceRuntime};
 use crate::engine::output::{EXIT_OK, EXIT_USAGE};
-use crate::engine::purge_service::{PurgeOptions, PurgeRuntime};
 use crate::engine::router::route_from_argv;
 use crate::wrappers::analytics::{Analytics, AnalyticsEvent, LoggerAnalyticsService};
 use crate::wrappers::cli::{
@@ -122,7 +122,7 @@ pub fn dispatch_argv(argv: &[String], injector: &Injector) -> i32 {
 
 fn run_action(action: CliAction, services: &RuntimeServices) -> i32 {
     match action {
-        CliAction::Purge(req) => run_purge_action(req, services),
+        CliAction::FreeDiskSpace(req) => run_free_disk_space_action(req, services),
         CliAction::Config(act) => {
             let mapped = match act {
                 CliConfigAction::List => ConfigReq::List,
@@ -142,8 +142,11 @@ fn run_action(action: CliAction, services: &RuntimeServices) -> i32 {
     }
 }
 
-fn run_purge_action(req: crate::wrappers::cli::CliPurgeReq, services: &RuntimeServices) -> i32 {
-    let opts = PurgeOptions {
+fn run_free_disk_space_action(
+    req: crate::wrappers::cli::CliFreeDiskSpaceReq,
+    services: &RuntimeServices,
+) -> i32 {
+    let opts = FreeDiskSpaceOptions {
         paths: req.paths,
         dry_run: req.dry_run,
         yes: req.yes,
@@ -154,13 +157,15 @@ fn run_purge_action(req: crate::wrappers::cli::CliPurgeReq, services: &RuntimeSe
         verbose: req.verbose,
         log: req.log,
     };
-    let rt = PurgeRuntime::new(services.runner.as_ref());
-    let code = commands::purge::run(&opts, &rt);
+    let rt = FreeDiskSpaceRuntime::new(services.runner.as_ref());
+    let code = commands::free_disk_space::run(&opts, &rt);
     if code == 0 && !opts.dry_run && !opts.log {
-        services.analytics.emit(AnalyticsEvent::PurgeCompleted {
-            items_deleted: 0,
-            bytes_freed: 0,
-        });
+        services
+            .analytics
+            .emit(AnalyticsEvent::FreeDiskSpaceCompleted {
+                items_deleted: 0,
+                bytes_freed: 0,
+            });
     }
     code
 }

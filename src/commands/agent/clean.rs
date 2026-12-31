@@ -100,7 +100,7 @@ fn acquire_clean_lock(
     match crate::engine::trash::lock(cache_dir) {
         Ok(Some(l)) => Ok(l),
         Ok(None) => Err(output::error(
-            "another dev purge / dev agent clean is deleting right now",
+            "another dev free-disk-space / dev agent clean is deleting right now",
             vec![format!("Re-run `{}` when it finishes", rerun(a))],
             output::EXIT_ERROR,
         )),

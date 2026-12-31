@@ -66,7 +66,7 @@ pub fn route_from_argv(argv: &[String]) -> CliParseOutcome {
 pub fn action_to_argv(action: &CliAction) -> Vec<String> {
     let mut out = vec!["dev".to_string()];
     match action {
-        CliAction::Purge(req) => append_purge_argv(&mut out, req),
+        CliAction::FreeDiskSpace(req) => append_free_disk_space_argv(&mut out, req),
         CliAction::Config(cfg) => append_config_argv(&mut out, cfg),
         CliAction::Install(req) => append_install_argv(&mut out, req),
         other => append_agent_argv(&mut out, other),
@@ -131,8 +131,11 @@ fn push_csv<T: Copy>(out: &mut Vec<String>, flag: &str, vals: &[T], fmt: fn(T) -
     }
 }
 
-fn append_purge_argv(out: &mut Vec<String>, req: &crate::wrappers::cli::CliPurgeReq) {
-    out.push("purge".into());
+fn append_free_disk_space_argv(
+    out: &mut Vec<String>,
+    req: &crate::wrappers::cli::CliFreeDiskSpaceReq,
+) {
+    out.push("free-disk-space".into());
     if req.log {
         out.push("--log".into());
     } else {
@@ -255,7 +258,7 @@ fn append_agent_argv(out: &mut Vec<String>, action: &CliAction) {
 mod tests {
     use super::*;
     use crate::wrappers::cli::{
-        CliCleanReq, CliInstallReq, CliPlanReq, CliPurgeReq, CliSkillReq, CliStatusReq,
+        CliCleanReq, CliFreeDiskSpaceReq, CliInstallReq, CliPlanReq, CliSkillReq, CliStatusReq,
     };
     use crate::wrappers::test_support::prop::*;
     use std::path::PathBuf;
@@ -370,14 +373,14 @@ mod tests {
                 (Vec::new(), cats)
             };
             let action = match variant {
-                0 => CliAction::Purge(CliPurgeReq {
+                0 => CliAction::FreeDiskSpace(CliFreeDiskSpaceReq {
                     paths: vec![PathBuf::from(format!("/tmp/{key}"))],
                     dry_run: flag,
                     yes: !flag,
                     only,
                     skip,
                     tmp_age: num,
-                    ..CliPurgeReq::default()
+                    ..CliFreeDiskSpaceReq::default()
                 }),
                 1 => CliAction::AgentStatus(CliStatusReq {
                     warn: flag.then_some(num),

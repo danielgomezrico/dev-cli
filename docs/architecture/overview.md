@@ -6,7 +6,7 @@
 
 - `wiring` (`src/main.rs`, `src/lib.rs`, `src/wiring/*`, `tests/*`): entry points, dependency injection container wiring, and integration tests (`may_use: ["*"]`).
 - `logger` (`src/logger.rs`): bare-name logger `d`, `w`, `e` with secret scrubbing and pluggable sink (`seen_by_all: true`, `may_use: []`).
-- `commands` (`src/commands/<module>/*`): isolated CLI subcommand controllers (`purge`, `agent`, `config`, `install`), forbidden from importing sibling command modules (`may_use: ["engine"]`).
+- `commands` (`src/commands/<module>/*`): isolated CLI subcommand controllers (`free-disk-space`, `agent`, `config`, `install`), forbidden from importing sibling command modules (`may_use: ["engine"]`).
 - `engine` (`src/engine/*`): domain models, pure safety/selection/classification rules, typed router, and scan/clean/config/install orchestration services (`may_use: ["wrappers"]`).
 - `wrappers` (`src/wrappers/*`): coarse domain-shaped wrappers over every third-party crate and OS/storage/process/terminal interface, exposing only our own types (`may_use: []`).
 
@@ -34,9 +34,9 @@
 
 ### Answer bare version flags before building the CLI command graph
 
-- **What**: Bare `-v`, `-V`, and `--version` exit immediately after printing `VERSION` before constructing the CLI parser, while `-v` under `dev purge` prints a targeted rename hint pointing to `--verbose`.
-- **Why**: Agents probing binary availability call `dev --version` on cold startups, and an earlier CLI version used `-v` for verbose purge output; fast-pathing bare version flags avoids command-graph allocation while `RENAMED` prevents wasted retry turns on `dev purge -v`.
-- **Who**: Callers invoking `dev -v`, `dev -V`, `dev --version`, or `dev purge -v`.
+- **What**: Bare `-v`, `-V`, and `--version` exit immediately after printing `VERSION` before constructing the CLI parser, while `-v` under `dev free-disk-space` prints a targeted rename hint pointing to `--verbose`.
+- **Why**: Agents probing binary availability call `dev --version` on cold startups, and an earlier CLI version used `-v` for verbose cleanup output; fast-pathing bare version flags avoids command-graph allocation while `RENAMED` prevents wasted retry turns on `dev free-disk-space -v`.
+- **Who**: Callers invoking `dev -v`, `dev -V`, `dev --version`, or `dev free-disk-space -v`.
 - **When**: 2026-12-19, recorded.
 - **Where**: `src/wrappers/env.rs` (`VERSION`), `src/wrappers/cli.rs` (`RENAMED`, `parse_argv`).
 - **How**: `main` checks `argv.len() == 2` for `-v | -V | --version` first, and `cli_error::render` matches `(subcommand_path, flag)` against `RENAMED`.

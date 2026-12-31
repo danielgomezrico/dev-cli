@@ -212,19 +212,18 @@
 
         \    \     |     /    /
          \    \    |    /    /
-          \  .--------------.  /
-     ------  | $ dev purge_ |  ------
-          /  '--------------'  \
+      \  .------------------------.  /
+ ------  | $ dev free-disk-space_ |  ------
+      /  '------------------------'  \
          /    /    |    \    \
         /    /     |     \    \
 
-        ___  _   _ ___  ___ ___
-       | _ \| | | | _ \/ __| __|
-       |  _/| |_| |   / (_ | _|
-       |_|   \___/|_|_\\___|___|
+         ___ ___ ___ ___
+        | __| _ \ __| __|
+        | _||   / _|| _|
+        |_| |_|_\___|___|
 
      one command. zero guessing.
-         (or just: $ dev p)
 
                   |
                   v
@@ -276,7 +275,7 @@
 | | [x] Docker              4.1 GB | |
 | '--------------------------------' |
 |  Space toggle  / filter  q abort   |
-|  Enter = review, then y = purge    |
+|  Enter = review, then y = delete   |
 |                                    |
 |   .----------------------------.   |
 |   | WAIT-- it SIZED everything,|   |
@@ -346,7 +345,7 @@
 |  Temp / Logs / etc .  2.4 GB   ok  |
 |  --------------------------------  |
 |  FREED ............. 75.5 GB       |
-|  log: ~/.cache/dev/purge.log       |
+|  log: dev free-disk-space --log    |
 |  SSD [###.................] 14% :) |
 +------------------------------------+
 
@@ -385,26 +384,26 @@
 | |=|=|=|=|=|=[DEV ]=|=|=|=|=|=|=|=| |
 |  '   '   '   ''''   '   '   '   '  |
 |                                    |
-|  $ dev purge -n                    |
+|  $ dev free-disk-space -n          |
 |    X-ray dry run: 0 bytes deleted  |
 |                                    |
-|  $ dev purge ~/projects            |
+|  $ dev free-disk-space ~/projects  |
 |    sweep all repos & monorepos     |
 |                                    |
-|  $ dev purge --only emulators      |
-|    sniper: AVDs & iOS sims only    |
+|  $ dev free-disk-space --only xcode|
+|    sniper: Xcode leftovers only    |
 |                                    |
-|  $ dev purge --skip docker,xcode   |
-|    hands off those two zones       |
+|  $ dev free-disk-space --skip xcode|
+|    hands off that zone             |
 |                                    |
-|  $ dev purge -y                    |
+|  $ dev free-disk-space -y          |
 |    autopilot (safe defaults only)  |
 |                                    |
-|  $ dev purge -y --all              |
+|  $ dev free-disk-space -y --all    |
 |    full wipe (incl. <> tier)       |
 |                                    |
-|  $ dev p                           |
-|    quick-draw alias                |
+|  $ dev free-disk-space --log       |
+|    replay of the last cleanup      |
 +------------------------------------+
 
                   |
@@ -420,7 +419,7 @@
 |    .--> coffee ---> agents --.     |
 |    |                         |     |
 |    |                         v     |
-|  dev purge               worktrees |
+|  free-disk-space         worktrees |
 |    ^                         |     |
 |    |                         v     |
 |    '---- ship <--- caches --'      |
@@ -440,7 +439,7 @@
 
 ```sh
 cargo install --git https://github.com/danielgomezrico/mdev-cli
-dev purge -n  # look first, zero bytes deleted
+dev free-disk-space -n  # look first, zero bytes deleted
 ```
 
 macOS or Linux. Every flag, scanner, keybinding, and safety rule: [docs/REFERENCE.md](docs/REFERENCE.md).

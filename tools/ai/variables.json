@@ -49,7 +49,7 @@
     "TMPDIR": "System temporary root in isolated CLI e2e sandboxes",
     "NO_COLOR": "Disables ANSI color sequences in deterministic CLI tests",
     "XDG_CONFIG_HOME": "XDG base directory for user config.toml",
-    "XDG_CACHE_HOME": "XDG base directory for purge.log, trash.journal, clean.lock, and plan.json",
+    "XDG_CACHE_HOME": "XDG base directory for free-disk-space.log, trash.journal, clean.lock, and plan.json",
     "ANDROID_HOME": "Android SDK root location probed during SDK scan",
     "ANDROID_SDK_ROOT": "Fallback Android SDK root location probed during SDK scan",
     "ANDROID_AVD_HOME": "Primary Android Virtual Device directory probed during emulator scan",

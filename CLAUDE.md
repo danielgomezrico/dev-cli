@@ -15,7 +15,7 @@
 
 ## Tasks
 
-- Tasks live in beads (`bd`), never in a Markdown list. Guide: `docs/specs/tasks.md`. What is done and missing: `make tasks_list SPEC=purge.md`.
+- Tasks live in beads (`bd`), never in a Markdown list. Guide: `docs/specs/tasks.md`. What is done and missing: `make tasks_list SPEC=free-disk-space.md`.
 - Start: `bd ready`, `bd update <id> --claim`. End: `bd close <id> --reason "…"`, `make tasks_save`, and the export goes in the same commit as the work.
 
 ## Surprises and prohibitions

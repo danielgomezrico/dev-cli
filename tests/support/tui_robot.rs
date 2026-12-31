@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use dev::engine::candidate::Category;
 use dev::engine::executor::{execute, ExecOptions};
-use dev::engine::purge_service::{collect, ScanRequest};
+use dev::engine::free_disk_space_service::{collect, ScanRequest};
 use dev::engine::router::{Router, TuiScreen};
 use dev::engine::tree::SelectionTree;
 use dev::engine::tree_ui::{handle, render_app_frame, App};
@@ -82,7 +82,7 @@ impl TuiRobot {
             )
         });
         let mut tree = SelectionTree::build(collected.candidates);
-        let init_app = App::new(&mut tree, "dev purge");
+        let init_app = App::new(&mut tree, "dev free-disk-space");
         let cursor = init_app.cursor;
         let filter = init_app.filter;
         let router = init_app.router;
@@ -102,7 +102,7 @@ impl TuiRobot {
     }
 
     pub fn screen(&mut self) -> String {
-        let mut app = App::new(&mut self.tree, "dev purge");
+        let mut app = App::new(&mut self.tree, "dev free-disk-space");
         app.cursor = std::mem::take(&mut self.cursor);
         app.filter = std::mem::take(&mut self.filter);
         app.router = self.router.clone();
@@ -114,7 +114,7 @@ impl TuiRobot {
     }
 
     fn send_key(&mut self, key: Key) -> Flow {
-        let mut app = App::new(&mut self.tree, "dev purge");
+        let mut app = App::new(&mut self.tree, "dev free-disk-space");
         app.cursor = std::mem::take(&mut self.cursor);
         app.filter = std::mem::take(&mut self.filter);
         app.router = self.router.clone();

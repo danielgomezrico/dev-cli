@@ -31,7 +31,7 @@ fn agent_plan_and_clean_removes_safe_artifacts_and_linked_worktree_in_both_modes
     assert!(!robot.path_exists(&wt));
     robot.assert_mode_backend_calls();
 
-    let log = robot.purge_log();
+    let log = robot.free_disk_space_log();
     assert_eq!(log.code, 0);
     assert!(log.stdout.contains("node_modules"), "{}", log.stdout);
 }

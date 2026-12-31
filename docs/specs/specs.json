@@ -29,7 +29,7 @@
   ],
   "questions": {
     "why does worktree inspection use no-optional-locks": "docs/specs/activity.md#inspect-worktrees-with-no-optional-locks-after-reading-mtimes",
-    "why do directory deletions rename into sibling dev-trash": "docs/specs/purge.md#rename-directories-into-sibling-trash-before-unlinking",
+    "why do directory deletions rename into sibling dev-trash": "docs/specs/free-disk-space.md#rename-directories-into-sibling-trash-before-unlinking",
     "why do idle LSP and MCP daemons not block project artifact cleanup": "docs/specs/activity.md#exclude-long-lived-lsp-and-mcp-daemons-from-build-tool-blocking",
     "why does disk percentage warning stop above a cap on multi-terabyte drives": "docs/specs/config.md#cap-percentage-disk-warnings-on-large-volumes",
     "why does agent output use TOON while Claude enospc hooks emit JSON": "docs/architecture/overview.md#emit-toon-for-agent-cli-reads-and-minified-json-for-host-hooks",

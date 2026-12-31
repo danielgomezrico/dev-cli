@@ -52,7 +52,7 @@ pub fn render(summary: &Summary, elapsed: Duration, dry_run: bool) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "\n{} ({:.1}s)\n",
-        cyan_bold("Purge summary"),
+        cyan_bold("Cleanup summary"),
         elapsed.as_secs_f64()
     ));
     for (cat, st) in &summary.per_category {
@@ -192,7 +192,7 @@ mod tests {
             obj([
                 ("event", JsonVal::from("run-start")),
                 ("ts", JsonVal::from("2026-01-01T00:00:00Z")),
-                ("source", JsonVal::from("purge")),
+                ("source", JsonVal::from("free-disk-space")),
             ]),
             obj([
                 ("event", JsonVal::from("item")),
@@ -220,7 +220,10 @@ mod tests {
             ]),
         ];
         let text = render_log(&run);
-        assert!(text.contains("2026-01-01T00:00:00Z (purge)"), "{text}");
+        assert!(
+            text.contains("2026-01-01T00:00:00Z (free-disk-space)"),
+            "{text}"
+        );
         assert!(text.contains("✓     2.0 KB  /a"), "{text}");
         assert!(text.contains("/b  busy"), "{text}");
         assert!(text.contains("inside a deleted parent"), "{text}");

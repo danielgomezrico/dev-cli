@@ -294,7 +294,7 @@ Any code gets the instance it needs from one dependency injection container, a l
 
   ```rs
   pub fn ad_hoc_service() {
-      let _svc = PurgeService::new();
+      let _svc = FreeDiskSpaceService::new();
   }
   ```
 
@@ -362,15 +362,15 @@ All product events go through one analytics abstraction with typed events. It se
 
   ```rs
   pub fn emit_untyped() {
-      tracker.track("purge_ran");
+      tracker.track("free_disk_space_ran");
   }
   ```
 
   Right, `src/commands/analytics_probe.rs`:
 
   ```rs
-  pub enum PurgeAnalyticsEvent {
-      PurgeRan { reclaimed_bytes: u64 },
+  pub enum DiskAnalyticsEvent {
+      FreeDiskSpaceRan { reclaimed_bytes: u64 },
   }
   ```
 

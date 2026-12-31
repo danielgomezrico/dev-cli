@@ -8,10 +8,10 @@ use crate::engine::agent_service::{
 use crate::engine::candidate::{display_path, Category, Size};
 use crate::engine::classify::{self, Item, Status};
 use crate::engine::disk::{Level, Volume};
+use crate::engine::free_disk_space_service::{collect, ScanRequest};
 use crate::engine::fs_size::compact_size;
 use crate::engine::output::{self, Doc, JsonVal};
 use crate::engine::plan_cache::{self as cache, SavedPlan};
-use crate::engine::purge_service::{collect, ScanRequest};
 
 const PATH_MAX: usize = 100;
 

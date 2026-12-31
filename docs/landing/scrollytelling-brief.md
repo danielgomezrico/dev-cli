@@ -8,7 +8,7 @@ The skill default is free native scroll with an observer. This landing already u
 
 ## Narrative
 
-`dev` is a command-line tool. Agents build in many branches, leftovers fill the disk, and without `dev` the agent stops and hands the problem over. You run `dev purge` and see what goes and what stays. The next time it happens the agent clears the disk itself and goes on with the task.
+`dev` is a command-line tool. Agents build in many branches, leftovers fill the disk, and without `dev` the agent stops and hands the problem over. You run `dev free-disk-space` and see what goes and what stays. The next time it happens the agent clears the disk itself and goes on with the task.
 
 The visitor must leave able to answer: where does it run, who runs it, when, what does it delete, and what happens without it.
 

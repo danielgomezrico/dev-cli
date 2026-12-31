@@ -749,7 +749,7 @@
       "limit": 0,
       "probe": {
         "bad": {
-          "src/commands/di_probe.rs": "pub fn ad_hoc_service() {\n    let _svc = PurgeService::new();\n}\n"
+          "src/commands/di_probe.rs": "pub fn ad_hoc_service() {\n    let _svc = FreeDiskSpaceService::new();\n}\n"
         },
         "good": {
           "src/commands/di_probe.rs": "pub fn injected_service<S>(service: &S) {\n    let _ = service;\n}\n"
@@ -869,10 +869,10 @@
       "limit": 0,
       "probe": {
         "bad": {
-          "src/commands/analytics_probe.rs": "pub fn emit_untyped() {\n    tracker.track(\"purge_ran\");\n}\n"
+          "src/commands/analytics_probe.rs": "pub fn emit_untyped() {\n    tracker.track(\"free_disk_space_ran\");\n}\n"
         },
         "good": {
-          "src/commands/analytics_probe.rs": "pub enum PurgeAnalyticsEvent {\n    PurgeRan { reclaimed_bytes: u64 },\n}\n"
+          "src/commands/analytics_probe.rs": "pub enum DiskAnalyticsEvent {\n    FreeDiskSpaceRan { reclaimed_bytes: u64 },\n}\n"
         }
       },
       "sources": [

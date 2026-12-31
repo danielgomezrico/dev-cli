@@ -36,6 +36,7 @@ pub mod engine {
     pub mod disk;
     pub mod executor;
     pub mod executor_actions;
+    pub mod free_disk_space_service;
     pub mod fs_size;
     pub mod guide;
     pub mod install_edit;
@@ -48,7 +49,6 @@ pub mod engine {
     pub mod perf_tests;
     pub mod plan_cache;
     pub mod preview;
-    pub mod purge_service;
     pub mod report;
     pub mod router;
     pub mod safety;
@@ -68,8 +68,8 @@ pub mod engine {
 pub mod commands {
     pub mod agent;
     pub mod config;
+    pub mod free_disk_space;
     pub mod install;
-    pub mod purge;
 }
 
 pub mod wiring {

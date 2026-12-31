@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>dev: free disk space from your terminal, for you and your AI agents</title>
-<meta name="description" content="A command-line tool for macOS and Linux. Run dev purge yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
+<meta name="description" content="A command-line tool for macOS and Linux. Run dev free-disk-space yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
 <link rel="canonical" href="https://danielgomezrico.github.io/dev-cli/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://danielgomezrico.github.io/dev-cli/">
 <meta property="og:title" content="dev: free disk space from your terminal, for you and your AI agents">
-<meta property="og:description" content="A command-line tool for macOS and Linux. Run dev purge yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
+<meta property="og:description" content="A command-line tool for macOS and Linux. Run dev free-disk-space yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
 <meta property="og:image" content="https://danielgomezrico.github.io/dev-cli/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="dev: free disk space from your terminal, for you and your AI agents">
-<meta name="twitter:description" content="A command-line tool for macOS and Linux. Run dev purge yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
+<meta name="twitter:description" content="A command-line tool for macOS and Linux. Run dev free-disk-space yourself, or let Claude Code, Codex and OpenCode clear a full disk mid-task instead of getting stuck. Caches go, uncommitted work stays.">
 <meta name="twitter:image" content="https://danielgomezrico.github.io/dev-cli/og.png">
 <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -71,7 +71,7 @@
           <div class="screen" data-in="scan">
             <p class="tab">you</p>
             <div class="reel">
-              <p class="row cmd" data-cue="cmd"><span>dev purge</span></p>
+              <p class="row cmd" data-cue="cmd"><span>dev free-disk-space</span></p>
               <p class="row wake" data-cue="hold"><span>free 119GB? yes</span></p>
             </div>
             <p class="disk" style="--n:98"><i></i></p>
@@ -103,7 +103,7 @@
           <div class="screen" data-in="when">
             <p class="tab"></p>
             <div class="reel">
-              <p class="row cmd" data-cue="you"><span>dev purge</span></p>
+              <p class="row cmd" data-cue="you"><span>dev free-disk-space</span></p>
               <p class="row wake" data-cue="open"><span>agent starts</span></p>
               <p class="row bad" data-cue="error"><span>disk full</span></p>
             </div>
@@ -155,7 +155,7 @@
     </div>
   </article>
 
-  <article class="step" data-step-id="scan" data-tone="light" data-name="You run dev purge">
+  <article class="step" data-step-id="scan" data-tone="light" data-name="You run dev free-disk-space">
     <div class="caption" data-at="left">
       <div class="head">
         <h2 data-words>So you call dev.</h2>
@@ -242,7 +242,7 @@ I removed the failed build. Still open:
       <h2>When it runs</h2>
       <p>There is no daemon and no schedule. <code>dev</code> runs when one of these happens, then exits.</p>
       <dl class="moments">
-        <div><dt>You type it</dt><dd><code>dev purge</code> opens a list with the size of every item. Nothing is deleted until you confirm.</dd></div>
+        <div><dt>You type it</dt><dd><code>dev free-disk-space</code> opens a list with the size of every item. Nothing is deleted until you confirm.</dd></div>
         <div><dt>An agent session starts</dt><dd>A hook tells the agent how much disk is free, in one line. It deletes nothing.</dd></div>
         <div><dt>A command fails with “No space left on device”</dt><dd>In Claude Code, a hook tells the agent to run <code>dev agent plan</code>, then <code>dev agent clean</code>, then retry. Codex and OpenCode learn the same steps when the session starts.</dd></div>
       </dl>
@@ -267,7 +267,7 @@ I removed the failed build. Still open:
           <li><b>Running emulators</b> booted simulators and live Android emulators are not even listed</li>
           <li><b>Agent settings</b> credentials, memory and skills are never listed</li>
         </ul>
-        <p>Look first with <code>dev purge -n</code>: it prints everything and deletes zero bytes.</p>
+        <p>Look first with <code>dev free-disk-space -n</code>: it prints everything and deletes zero bytes.</p>
       </div>
     </div>
 

@@ -11,7 +11,7 @@ use super::candidate::{Category, ItemId, Outcome};
 use super::preview;
 use super::tree::SelectionTree;
 
-pub const FILE_NAME: &str = "purge.log";
+pub const FILE_NAME: &str = "free-disk-space.log";
 pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn writes_start_items_end_as_jsonl() {
         let tmp = TempSandbox::new();
-        let log = subject(tmp.path(), "purge");
+        let log = subject(tmp.path(), "free-disk-space");
         log.record(&entry(0, Status::Deleted));
         log.record(&entry(1, Status::Failed));
         log.record(&entry(2, Status::Refused));
@@ -295,7 +295,7 @@ mod tests {
         let v = lines(tmp.path());
         assert_eq!(v.len(), 5);
         assert_eq!(str_at(&v[0], "event"), Some("run-start"));
-        assert_eq!(str_at(&v[0], "source"), Some("purge"));
+        assert_eq!(str_at(&v[0], "source"), Some("free-disk-space"));
         assert_eq!(str_at(&v[1], "status"), Some("deleted"));
         assert_eq!(str_at(&v[1], "target"), Some("/p/0"));
         assert_eq!(str_at(&v[1], "category"), Some("projects"));
@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn concurrent_records_never_interleave() {
         let tmp = TempSandbox::new();
-        let log = subject(tmp.path(), "purge");
+        let log = subject(tmp.path(), "free-disk-space");
         let got = crate::wrappers::parallel::map((0..500).collect(), |i| {
             log.record(&entry(i, Status::Deleted));
         });
@@ -331,7 +331,7 @@ mod tests {
     fn rotates_when_over_limit_and_keeps_one_old_file() {
         let tmp = TempSandbox::new();
         for _ in 0..3 {
-            let log = DeletionLog::open_with_limit(tmp.path(), "purge", 200);
+            let log = DeletionLog::open_with_limit(tmp.path(), "free-disk-space", 200);
             for i in 0..5 {
                 log.record(&entry(i, Status::Deleted));
             }
@@ -339,14 +339,14 @@ mod tests {
         }
         let current = fs::read_to_string(&path_in(tmp.path())).unwrap();
         assert_eq!(current.lines().count(), 7);
-        assert!(tmp.path().join("purge.log.1").exists());
-        assert!(!tmp.path().join("purge.log.2").exists());
+        assert!(tmp.path().join("free-disk-space.log.1").exists());
+        assert!(!tmp.path().join("free-disk-space.log.2").exists());
     }
 
     #[test]
     fn last_run_returns_only_newest_run() {
         let tmp = TempSandbox::new();
-        let a = subject(tmp.path(), "purge");
+        let a = subject(tmp.path(), "free-disk-space");
         a.record(&entry(0, Status::Deleted));
         a.finish();
         let b = subject(tmp.path(), "agent-clean");
@@ -363,7 +363,7 @@ mod tests {
         let tmp = TempSandbox::new();
         let blocker = tmp.path().join("file");
         fs::write_string(&blocker, "").unwrap();
-        let log = subject(&blocker.join("sub"), "purge");
+        let log = subject(&blocker.join("sub"), "free-disk-space");
         log.record(&entry(0, Status::Deleted));
         assert!(log.finish().is_some());
     }
@@ -392,7 +392,7 @@ mod tests {
         #[test]
         fn one_record_per_entry(statuses in collection::vec(0u8..4, 0..60)) {
             let tmp = TempSandbox::new();
-            let log = subject(tmp.path(), "purge");
+            let log = subject(tmp.path(), "free-disk-space");
             let all = [Status::Deleted, Status::Covered, Status::Refused, Status::Failed];
             for (i, s) in statuses.iter().enumerate() {
                 log.record(&entry(i, all[*s as usize]));

@@ -15,7 +15,7 @@ CMD ?= cargo run -q -- agent status
 	test test_unit test_e2e test_e2e_real test_mutation \
 	format lint lint_fmt lint_clippy lint_skill lint_rules lint_specs lint_ignores \
 	check check_quick check_change \
-	release_preview release_git deps_update logs_purge \
+	release_preview release_git deps_update logs_disk \
 	secrets_check secrets_run \
 	specs_ask specs_why specs_log specs_show specs_tests \
 	tasks_list tasks_save tasks_load \
@@ -125,8 +125,8 @@ release_git: ## verify checks and tag/push release on main
 deps_update: ## update Cargo.lock dependencies and verify make check
 	@bash tools/scripts/deps_update.sh
 
-logs_purge: ## display the latest deletion log entries
-	@cargo run -q -- purge --log
+logs_disk: ## display the latest deletion log entries
+	@cargo run -q -- free-disk-space --log
 
 secrets_check: ## verify 1Password service account scope and proj-cli-dev variables
 	@bash tools/scripts/secrets_check.sh

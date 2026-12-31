@@ -443,7 +443,7 @@ pub fn render_app_frame(app: &mut App<'_>, width: u16, height: u16) -> String {
 }
 
 pub fn render_to_string(tree: &mut SelectionTree, width: u16, height: u16) -> String {
-    let mut app = App::new(tree, "dev purge");
+    let mut app = App::new(tree, "dev free-disk-space");
     render_app_frame(&mut app, width, height)
 }
 
@@ -560,7 +560,7 @@ mod tests {
     #[test]
     fn render_shows_marks_details_bars_and_confirm_modal() {
         let mut tree = sample();
-        let mut app = subject(&mut tree, "dev purge");
+        let mut app = subject(&mut tree, "dev free-disk-space");
         let text = screen(&mut app, 140, 24);
         assert!(text.contains("will delete 2 items · 3.0 KB"), "{text}");
         assert!(text.contains("of 3 · 7.0 KB found"), "{text}");
@@ -579,7 +579,7 @@ mod tests {
         assert!(detail_text.contains("✓ will be deleted"));
 
         let mut tree2 = sample();
-        let mut narrow_app = subject(&mut tree2, "dev purge");
+        let mut narrow_app = subject(&mut tree2, "dev free-disk-space");
         let narrow = screen(&mut narrow_app, 70, 24);
         assert!(!narrow.lines().next().unwrap().contains("details"));
         assert!(narrow.contains("details"));

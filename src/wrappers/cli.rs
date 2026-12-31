@@ -5,14 +5,15 @@ use clap::{Args, Command, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use super::cli_types::parse_size_arg;
 pub use super::cli_types::{
-    CliAction, CliAgent, CliCategory, CliCleanReq, CliConfigAction, CliField, CliHookKind,
-    CliInstallReq, CliParseOutcome, CliPlanReq, CliPurgeReq, CliSkillReq, CliStatusFilter,
+    CliAction, CliAgent, CliCategory, CliCleanReq, CliConfigAction, CliField, CliFreeDiskSpaceReq,
+    CliHookKind, CliInstallReq, CliParseOutcome, CliPlanReq, CliSkillReq, CliStatusFilter,
     CliStatusReq,
 };
 use super::json::{obj, JsonVal};
 use super::toon;
 
-const RENAMED: &[(&str, &str, &str)] = &[("dev purge", "-v", "-v was renamed; use --verbose")];
+const RENAMED: &[(&str, &str, &str)] =
+    &[("dev free-disk-space", "-v", "-v was renamed; use --verbose")];
 
 pub fn argv() -> Vec<String> {
     std::env::args().collect()
@@ -142,7 +143,7 @@ impl From<RawAgent> for CliAgent {
     name = "dev",
     disable_version_flag = true,
     about = "dev — find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators.\nWith no command: disk status (agents: see `dev agent`).",
-    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev purge ~/projects      # interactive tree, then delete\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
+    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
 )]
 struct RawCli {
     #[command(subcommand)]
@@ -152,11 +153,10 @@ struct RawCli {
 #[derive(Subcommand)]
 enum RawCommands {
     #[command(
-        visible_alias = "p",
         about = "Find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators (interactive)",
-        after_help = "Examples:\n  dev purge\n  dev purge ~/projects --dry-run\n  dev purge --only projects,worktrees --yes\n  dev purge --log            # what the last run deleted"
+        after_help = "Examples:\n  dev free-disk-space\n  dev free-disk-space ~/projects --dry-run\n  dev free-disk-space --only projects,worktrees --yes\n  dev free-disk-space --log            # what the last run deleted"
     )]
-    Purge(RawPurgeArgs),
+    FreeDiskSpace(RawFreeDiskSpaceArgs),
     #[command(about = "AI-agent interface: status, plan, clean (TOON output, never prompts)")]
     Agent(RawAgentArgs),
     #[command(about = "Show or change settings (disk thresholds, plan limits)")]
@@ -166,7 +166,7 @@ enum RawCommands {
 }
 
 #[derive(Args)]
-struct RawPurgeArgs {
+struct RawFreeDiskSpaceArgs {
     paths: Vec<PathBuf>,
     #[arg(short = 'n', long)]
     dry_run: bool,
@@ -357,7 +357,7 @@ fn into_action(raw: RawCli) -> CliAction {
             critical: None,
             identify: true,
         }),
-        Some(RawCommands::Purge(p)) => CliAction::Purge(CliPurgeReq {
+        Some(RawCommands::FreeDiskSpace(p)) => CliAction::FreeDiskSpace(CliFreeDiskSpaceReq {
             paths: p.paths,
             dry_run: p.dry_run,
             yes: p.yes,
@@ -588,7 +588,7 @@ mod tests {
         assert!(doc.contains("error: unknown flag --stat for `dev agent plan`"));
         assert!(doc.contains("--status"));
         assert!(doc.contains("--help always allowed"));
-        assert!(parse_err(&["dev", "purge", "-v"]).contains("use --verbose"));
+        assert!(parse_err(&["dev", "free-disk-space", "-v"]).contains("use --verbose"));
         assert!(!parse_err(&["dev", "-v", "x"]).contains("renamed"));
         assert!(parse_err(&["dev", "agent", "--version"]).contains("works only alone"));
     }
@@ -617,7 +617,7 @@ mod tests {
         ) {
             let prefix: &[&str] = match sub_idx {
                 0 => &["dev"],
-                1 => &["dev", "purge"],
+                1 => &["dev", "free-disk-space"],
                 2 => &["dev", "agent", "status"],
                 3 => &["dev", "agent", "plan"],
                 4 => &["dev", "agent", "clean"],

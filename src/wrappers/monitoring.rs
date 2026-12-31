@@ -120,7 +120,7 @@ mod tests {
         let a = Arc::new(FakeMonitoring::new());
         let b = Arc::new(FakeMonitoring::new());
         let mon = subject(vec![a.clone(), b.clone()]);
-        mon.report_error("purge", "lock busy");
+        mon.report_error("free-disk-space", "lock busy");
         let val = mon.measure("scan", || 99);
         assert_eq!(val, 99);
         assert_eq!(a.errors.lock().unwrap().len(), 1);

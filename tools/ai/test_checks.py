@@ -54,7 +54,7 @@ class CheckerSelfTests(unittest.TestCase):
             root = Path(tmp)
             (root / "tools/ai").mkdir(parents=True)
             (root / "src/commands/agent").mkdir(parents=True)
-            (root / "src/commands/purge").mkdir(parents=True)
+            (root / "src/commands/free_disk_space").mkdir(parents=True)
             (root / "src/wrappers").mkdir(parents=True)
             (root / "Cargo.toml").write_text(
                 '[package]\nname = "x"\nversion = "0.1.0"\nedition = "2021"\n'
@@ -71,9 +71,9 @@ class CheckerSelfTests(unittest.TestCase):
                 "utf-8",
             )
             (root / "src/commands/agent/mod.rs").write_text(
-                "use crate::commands::purge::helper;\nuse serde_json::Value;\n", "utf-8"
+                "use crate::commands::free_disk_space::helper;\nuse serde_json::Value;\n", "utf-8"
             )
-            (root / "src/commands/purge/mod.rs").write_text("pub fn helper() {}\n", "utf-8")
+            (root / "src/commands/free_disk_space/mod.rs").write_text("pub fn helper() {}\n", "utf-8")
             (root / "src/wrappers/json.rs").write_text(
                 "use serde_json::Value;\npub fn bad() -> Value { todo!() }\n"
                 "#[cfg(test)]\nmod t { #[test] fn s() { std::thread::sleep(std::time::Duration::from_secs(1)); } }\n",

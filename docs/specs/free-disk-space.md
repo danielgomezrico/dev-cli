@@ -1,6 +1,6 @@
-# Purge engine and scanners
+# Disk cleanup engine and scanners
 
-`dev purge` discovers rebuildable project artifacts, caches, logs, temp entries, AI agent leftovers, stale git worktrees, SDK images, emulators, and local disk snapshots across 13 parallel categories, builds a tri-state selection tree, and deletes confirmed items safely.
+`dev free-disk-space` discovers rebuildable project artifacts, caches, logs, temp entries, AI agent leftovers, stale git worktrees, SDK images, emulators, and local disk snapshots across 13 parallel categories, builds a tri-state selection tree, and deletes confirmed items safely.
 
 ## Decisions
 
@@ -8,7 +8,7 @@
 
 - **What**: Directory deletion renames the target to a same-volume sibling `.dev-trash-<pid>-<tid>-<n>` recorded in `trash.journal` before calling `remove_dir_all` (falling back on `PermissionDenied` or APFS `ENOTEMPTY` to a buffered post-order walk that repairs read-only SDK directory modes), under an exclusive `flock` on `clean.lock`.
 - **Why**: Deleting `target/` or `node_modules/` in place leaves a half-deleted directory window where a concurrent compiler or watcher sees corrupt partial artifacts, and a crash mid-unlink otherwise leaves unnamed partial folders behind.
-- **Who**: `dev purge` and `dev agent clean` directory removals and startup trash sweeps.
+- **Who**: `dev free-disk-space` and `dev agent clean` directory removals and startup trash sweeps.
 - **When**: 2026-12-19, recorded.
 - **Where**: `src/engine/trash.rs` (`remove_dir`, `sweep`, `lock`), `src/engine/executor.rs` (`execute`, `remove`), `src/engine/executor_actions.rs` (`execute_actions`).
 - **How**: `remove_dir` verifies `device_of(parent) == device_of(path)`, appends `<pid>\t<trash_path>` to `trash.journal`, atomically renames, unlinks, and drops the journal row; `sweep` cleans entries whose PID is no longer alive.
@@ -37,10 +37,10 @@
 ### Defer container scan roots to nested projects and protect Flutter platform folders
 
 - **What**: Project discovery walks children of the scan root before recording the scan root itself (keeping the scan root with children only when `.git` marks it as a workspace repo root), descends into convention dot-worktree dirs, skips Flutter `android`/`ios`/`macos`/`linux`/`web`/`windows` subdirs, and ranks native Gradle/Xcode anchors ahead of bare `Gemfile`.
-- **Why**: `$HOME` often contains a stray `package.json` or `Gemfile` that previously caused `dev purge ~` to stop at `$HOME` and miss `~/projects/*`, Flutter platform subdirs are part of the parent Flutter app rather than standalone projects, and mobile repos frequently keep a root Fastlane `Gemfile` that must not shadow `app/build.gradle.kts` or `*.xcodeproj`.
+- **Why**: `$HOME` often contains a stray `package.json` or `Gemfile` that previously caused `dev free-disk-space ~` to stop at `$HOME` and miss `~/projects/*`, Flutter platform subdirs are part of the parent Flutter app rather than standalone projects, and mobile repos frequently keep a root Fastlane `Gemfile` that must not shadow `app/build.gradle.kts` or `*.xcodeproj`.
 - **Who**: Project discovery for `Projects`, `Extras`, `Worktrees`, `Apps`, and `PackageCaches` scanners.
 - **When**: 2026-12-10, recorded.
-- **Where**: `src/engine/app_detector.rs` (`AppDetector`), `src/engine/app_classify.rs` (`classify_dir`), `src/engine/purge_service.rs` (`collect_projects`, `scan_roots`).
+- **Where**: `src/engine/app_detector.rs` (`AppDetector`), `src/engine/app_classify.rs` (`classify_dir`), `src/engine/free_disk_space_service.rs` (`collect_projects`, `scan_roots`).
 - **How**: `discover_recursive` bounded by `MAX_DISCOVERY_DEPTH` (6) checks children first when `is_scan_root`, enters `.worktree*`, `.claude/worktree*`, and `.agents/wt`, and `classify_dir` evaluates anchor precedence 1..11 reading at most `SCAN_BYTES` (64 KiB) for FastAPI detection.
 - **How much**: Max depth 6; 64 KiB file-head read bound.
 
@@ -52,13 +52,13 @@
 - **When**: 2026-12-29, recorded.
 - **Where**: `src/engine/scan_types.rs` (`process_running`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`), `src/engine/scan/package_runtimes.rs` (`gradle_candidates`, `flutter_sdk_candidates`, `rustup_candidates`), `src/engine/scan/emulators.rs` (`EmulatorsScanner`), `src/engine/scan/apps.rs` (`AppsScanner`), `src/engine/scan/agents.rs` (`AgentsScanner`), `src/engine/scan/agents_sources.rs` (`sources`).
 - **How**: `process_running` defaults to busy when `pgrep` is absent (including `com.docker.backend` for Docker Desktop caches); `WorktreesScanner` anchors `git -C` on the main worktree root from `worktree list --porcelain` rather than nested subprojects; `TempScanner` skips `SF_NOUNLINK`/immutable daemon sandboxes; `executor` retries transient Docker socket `_ping` timeouts and runs parallel path wipes before sequential actions.
-- **How much**: 13 categories scanned in parallel; 5 MB rotation cap on `purge.log` (`DeletionLog`).
+- **How much**: 13 categories scanned in parallel; 5 MB rotation cap on `free-disk-space.log` (`DeletionLog`).
 
 ### List only the rebuildable parts of a code index and leave them unchecked
 
 - **What**: `ExtrasScanner` lists the index data of code analysis tools in the `Global` tier, by a table that names what each tool can rebuild; it skips an index with a git-tracked file and a tool folder directly in `$HOME`.
 - **Why**: One `.gitnexus` reaches 3 GB, but the same folders hold what no tool can rebuild for free (`.serena/memories`, `.code-review-graph/memory`, `settings.yml`, the LLM-written `.gitnexus/wiki`), `~/.gitnexus` holds the registry of all repositories, and a rebuild costs CPU or paid embeddings while an MCP server may still answer from the index.
-- **Who**: Developers who run `dev purge`; agents, which reach an index only at the critical disk level or with `--global`.
+- **Who**: Developers who run `dev free-disk-space`; agents, which reach an index only at the critical disk level or with `--global`.
 - **When**: 2026-12-31, accepted.
 - **Where**: `src/engine/scan/code_indexes.rs` (`rebuildable_paths`, `find_outside_projects`, `holds_no_tracked_file`, `home_index_dirs`), `src/engine/scan/extras.rs` (`ExtrasScanner`, `find_extras`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`).
 - **How**: `INDEX_DIRS` maps a folder name to `Only` parts or `AllExcept` kept ones; the walk does not descend into an index; `find_outside_projects` covers the rest of each scan root, since a repository with no language marker is no detected project; `git ls-files` must succeed with no output or say that there is no repository; indexes are deduplicated by folder because `dedupe_covered` ignores `Target::Paths`.
@@ -67,8 +67,8 @@
 ### List local APFS snapshots as held restore points
 
 - **What**: `SnapshotsScanner` lists the local Time Machine snapshots of each writable APFS volume, and the snapshots of other backup tools only on the startup data volume; every one is unchecked and `[held]`, so agents never delete it.
-- **Why**: A snapshot keeps the blocks of deleted files, so a purge can free nothing on a full disk; but a snapshot is a restore point, and the ones on a backup disk are the backup history itself.
-- **Who**: macOS developers whose disk stays full after `dev purge`; `dev agent plan` shows them as blocked.
+- **Why**: A snapshot keeps the blocks of deleted files, so a cleanup can free nothing on a full disk; but a snapshot is a restore point, and the ones on a backup disk are the backup history itself.
+- **Who**: macOS developers whose disk stays full after `dev free-disk-space`; `dev agent plan` shows them as blocked.
 - **When**: 2026-12-31, accepted.
 - **Where**: `src/engine/scan/snapshots.rs` (`SnapshotsScanner`, `parse_apfs_volumes`, `restore_point_label`, `is_already_gone`), `src/engine/executor_actions.rs` (`execute_actions`, `volume_free`), `src/engine/candidate.rs` (`Freed`), `src/engine/classify.rs` (`device_of`).
 - **How**: Volumes come from `mount`, since `diskutil apfs list` took 6.6 s of the 10 s scan limit; `diskutil apfs listSnapshots -plist` names every snapshot that `tmutil listlocalsnapshots` shows and those of other tools; `com.apple.*` names other than `TimeMachine.*.local` are never listed; deletion is `diskutil apfs deleteSnapshot -uuid …`, which hits one snapshot on one volume and needs no root; it runs without `-wait`, since 1 GB was free again after 0.6 s, while `-wait` and `tmutil deletelocalsnapshots` blocked for 50 to 63 s for each snapshot; macOS drops snapshots by itself, so a failed delete of one that is no longer listed counts as done.

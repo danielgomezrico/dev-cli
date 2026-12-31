@@ -27,7 +27,7 @@ use crate::wrappers::style::{dimmed, green, red, yellow};
 use crate::wrappers::tui::{stdout_is_tty, terminal_width, SelectOutcome};
 
 #[derive(Debug, Clone, Default)]
-pub struct PurgeOptions {
+pub struct FreeDiskSpaceOptions {
     pub paths: Vec<PathBuf>,
     pub dry_run: bool,
     pub yes: bool,
@@ -39,11 +39,11 @@ pub struct PurgeOptions {
     pub log: bool,
 }
 
-pub struct PurgeRuntime<'a> {
+pub struct FreeDiskSpaceRuntime<'a> {
     pub runner: &'a (dyn Runner + Sync),
 }
 
-impl<'a> PurgeRuntime<'a> {
+impl<'a> FreeDiskSpaceRuntime<'a> {
     pub fn new(runner: &'a (dyn Runner + Sync)) -> Self {
         Self { runner }
     }
@@ -286,7 +286,7 @@ fn confirm_selection(tree: &mut SelectionTree, yes: bool, width: usize) -> Resul
         w("stdout is not a terminal; re-run with --yes to delete the selection above.");
         return Err(2);
     }
-    match tree_ui::select_tree(tree, "dev purge") {
+    match tree_ui::select_tree(tree, "dev free-disk-space") {
         Ok(SelectOutcome::Confirm) => Ok(true),
         Ok(SelectOutcome::Abort) => {
             println_out("Aborted, nothing deleted.");
@@ -311,7 +311,7 @@ fn execute_selected(
     let _lock = match trash::lock(&cache) {
         Ok(Some(l)) => l,
         Ok(None) => {
-            e("another dev purge / dev agent clean is deleting right now; try again when it finishes.");
+            e("another dev free-disk-space / dev agent clean is deleting right now; try again when it finishes.");
             return 1;
         }
         Err(err) => {
@@ -323,7 +323,7 @@ fn execute_selected(
         }
     };
     trash::sweep(&cache);
-    let log = deletion_log::open_in(&cache, "purge");
+    let log = deletion_log::open_in(&cache, "free-disk-space");
     let covered: HashSet<ItemId> = covered_by_parent(tree, items).into_iter().collect();
     let planned = tree.totals().selected_bytes;
     let opts = ExecOptions {
@@ -360,7 +360,7 @@ fn execute_selected(
     print_out(&report::render(&summary, started.elapsed(), false));
     match log_error {
         None => println_out(&dimmed(&format!(
-            "Deletion log: {}  (dev purge --log)",
+            "Deletion log: {}  (dev free-disk-space --log)",
             log_path.display()
         ))),
         Some(err) => w(format!(
@@ -371,7 +371,7 @@ fn execute_selected(
     i32::from(!summary.failures.is_empty())
 }
 
-pub fn run_purge(args: &PurgeOptions, rt: &PurgeRuntime<'_>) -> i32 {
+pub fn run_free_disk_space(args: &FreeDiskSpaceOptions, rt: &FreeDiskSpaceRuntime<'_>) -> i32 {
     if args.log {
         return show_log(&trash::cache_dir());
     }
@@ -406,7 +406,7 @@ pub fn run_purge(args: &PurgeOptions, rt: &PurgeRuntime<'_>) -> i32 {
         tree.select_tier(Tier::Global, true);
     }
     if tree.is_empty() {
-        println_out(&green("Nothing to purge."));
+        println_out(&green("Nothing to delete."));
         return 0;
     }
     let width = terminal_width().unwrap_or(100);
@@ -560,7 +560,7 @@ mod tests {
 
         let tmp = TempSandbox::new();
         assert_eq!(show_log(tmp.path()), 0);
-        let log = deletion_log::open_in(tmp.path(), "purge");
+        let log = deletion_log::open_in(tmp.path(), "free-disk-space");
         log.finish();
         assert_eq!(show_log(tmp.path()), 0);
     }

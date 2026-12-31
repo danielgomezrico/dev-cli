@@ -53,7 +53,7 @@ pub enum CliAgent {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CliPurgeReq {
+pub struct CliFreeDiskSpaceReq {
     pub paths: Vec<PathBuf>,
     pub dry_run: bool,
     pub yes: bool,
@@ -120,7 +120,7 @@ pub struct CliInstallReq {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliAction {
-    Purge(CliPurgeReq),
+    FreeDiskSpace(CliFreeDiskSpaceReq),
     AgentStatus(CliStatusReq),
     AgentPlan(CliPlanReq),
     AgentClean(CliCleanReq),

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnalyticsEvent {
-    PurgeCompleted {
+    FreeDiskSpaceCompleted {
         items_deleted: usize,
         bytes_freed: u64,
     },
@@ -102,7 +102,7 @@ mod tests {
     fn arb_analytics_event() -> impl Strategy<Value = AnalyticsEvent> {
         prop_oneof![
             (0usize..10_000, any::<u64>()).prop_map(|(items_deleted, bytes_freed)| {
-                AnalyticsEvent::PurgeCompleted {
+                AnalyticsEvent::FreeDiskSpaceCompleted {
                     items_deleted,
                     bytes_freed,
                 }
@@ -134,7 +134,7 @@ mod tests {
     fn throwing_service_stops_nothing() {
         let healthy = Arc::new(FakeAnalytics::new());
         let analytics = subject(vec![Arc::new(ThrowingAnalytics), healthy.clone()]);
-        let ev = AnalyticsEvent::PurgeCompleted {
+        let ev = AnalyticsEvent::FreeDiskSpaceCompleted {
             items_deleted: 2,
             bytes_freed: 1024,
         };

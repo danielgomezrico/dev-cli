@@ -620,7 +620,7 @@ mod tests {
                 let (home, logdir) = (TempSandbox::new(), TempSandbox::new());
                 let (tree, items) = materialise(home.path(), &spec);
                 let covered: HashSet<ItemId> = covered_by_parent(&tree, &items).into_iter().collect();
-                let log = DeletionLog::open(logdir.path(), "purge");
+                let log = DeletionLog::open(logdir.path(), "free-disk-space");
                 let out = execute(&tree, &items, &FakeRunner::new(&[]), &opts(home.path()), &|o| {
                     log.record(&log_entry(&tree, o, &covered));
                 });

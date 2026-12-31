@@ -1,10 +1,10 @@
-# dev purge — reference
+# dev free-disk-space — reference
 
 The full manual. The story lives in the [README](../README.md).
 
 ## How it works
 
-`dev purge [PATH...]` is the one command to keep a developer machine clean. It runs in five steps:
+`dev free-disk-space [PATH...]` is the one command to keep a developer machine clean. It runs in five steps:
 
 1. **Scan** — thirteen scanners run in parallel and collect candidates with their on-disk size. Project artifacts are looked for under `PATH...` (default: the current directory, recursing up to 6 levels so `~/projects/<group>/<repo>` layouts are found, into convention worktree folders like `.claude/worktrees/*`, `.worktrees/*` and `.agents/wt/*`, and into nested projects so monorepo packages, `example/` apps and React Native `ios/`/`android/` are their own projects; a Flutter app's platform dirs are not). Everything else is home-wide. While it runs you see what takes the time: a spinner with the directory count and current folder during project discovery, one live line per category showing the path or command it is on, then a bar while sizes are computed in parallel.
 2. **Select** — a full-screen tree, Category → Group → Item. The header always says what a confirm would do: **will delete N items · X** (rolling as you toggle) next to *of M · Y found*. Every row shows its size; category and group rows add a bar for their share of the space (categories against everything found, groups against their category) and categories a `selected/total` count. Sizes that could not be measured read `unknown` (or `~X` when partly known). A details pane — on the right from 110 columns, below on narrower terminals, hidden when there is no room — describes the focused row: the exact path(s) deleted or command run, size, category, how the data comes back (*Restore*), any scan warning (*Held*), and whether it will be deleted; for a category or group, its selected/total items and bytes and its largest items. Everything is pre-checked except the **◆ expensive-to-recreate** tier, which is listed and sized but unchecked. Items marked **[held]** were flagged by a scanner (unpushed work…) and are never offered to agents.
@@ -49,27 +49,27 @@ Paths nested under another listed path are collapsed so one wipe covers the tree
 ### Flags
 
 ```
-dev purge [PATH...] [-n|--dry-run] [-y|--yes] [--all] [--only <cats>] [--skip <cats>] [--tmp-age <days>] [--verbose]
-dev purge --log
+dev free-disk-space [PATH...] [-n|--dry-run] [-y|--yes] [--all] [--only <cats>] [--skip <cats>] [--tmp-age <days>] [--verbose]
+dev free-disk-space --log
 ```
 
 - `-n` prints the whole tree with sizes, share bars and default marks, then the exact *Would delete* list (largest first, ◆ and [held] flagged), and deletes nothing.
-- `--log` prints what the last `dev purge` / `dev agent clean` run deleted and exits.
+- `--log` prints what the last `dev free-disk-space` / `dev agent clean` run deleted and exits.
 - `-y` skips the tree and deletes the default selection; add `--all` to include the ◆ tier (whole emulators, simulator runtimes, SDK system images and NDKs, Hugging Face models included).
 - `--only` / `--skip` take comma-separated categories: `projects, extras, worktrees, temp, logs, agent-data, apps, xcode, android, emulators, package-caches, docker, snapshots`.
 - When stdout is not a terminal and `-y` is absent, the tree and the *Would delete* list are printed and nothing is deleted (exit 2).
 
 ### Deletion log
 
-Every real run of `dev purge` and `dev agent clean` appends to `~/.cache/dev/purge.log` (`$XDG_CACHE_HOME/dev/purge.log` when set), one JSON object per line, written as each item finishes so a crash still leaves a record:
+Every real run of `dev free-disk-space` and `dev agent clean` appends to `~/.cache/dev/free-disk-space.log` (`$XDG_CACHE_HOME/dev/free-disk-space.log` when set), one JSON object per line, written as each item finishes so a crash still leaves a record:
 
 ```
-{"ts":"2026-12-19T21:35:04Z","run":"1797716104411-57864","event":"run-start","source":"purge"}
+{"ts":"2026-12-19T21:35:04Z","run":"1797716104411-57864","event":"run-start","source":"free-disk-space"}
 {"ts":"…","run":"…","event":"item","status":"deleted","category":"projects","label":"node_modules","target":"/Users/me/app/node_modules","bytes_freed":3002368}
 {"ts":"…","run":"…","event":"run-end","items":3,"deleted":3,"bytes_freed":4706304,"elapsed_ms":12}
 ```
 
-`status` is `deleted`, `covered` (inside a selected parent that removed it), `refused` (failed a safety check) or `failed` (with `error`). `target` is the path(s) removed or the command run. Dry runs are not logged; agent no-ops are not logged. The file rotates to `purge.log.1` at 5 MB. `dev purge --log` shows the newest run; a run with no `run-end` record was interrupted.
+`status` is `deleted`, `covered` (inside a selected parent that removed it), `refused` (failed a safety check) or `failed` (with `error`). `target` is the path(s) removed or the command run. Dry runs are not logged; agent no-ops are not logged. The file rotates to `free-disk-space.log.1` at 5 MB. `dev free-disk-space --log` shows the newest run; a run with no `run-end` record was interrupted.
 
 ### Safety
 
@@ -78,17 +78,17 @@ Before any removal every path must be absolute, exist, live under your home, a s
 ## Usage
 
 ```sh
-dev purge -n                              # dry run — full tree with sizes + the would-delete list
-dev purge --log                           # what the last run deleted
-dev purge                                 # interactive tree for projects under . + home-wide caches
-dev purge ~/projects                      # scan all projects under ~/projects
-dev purge --only emulators                # just pick which AVDs / simulators to delete
-dev purge --only projects,extras -y       # non-interactive: delete default selection of two categories
-dev purge --skip docker,xcode             # leave Docker and Xcode alone
-dev purge --tmp-age 7 --all               # temp entries older than 7 days, globals pre-selected
+dev free-disk-space -n                              # dry run — full tree with sizes + the would-delete list
+dev free-disk-space --log                           # what the last run deleted
+dev free-disk-space                                 # interactive tree for projects under . + home-wide caches
+dev free-disk-space ~/projects                      # scan all projects under ~/projects
+dev free-disk-space --only emulators                # just pick which AVDs / simulators to delete
+dev free-disk-space --only projects,extras -y       # non-interactive: delete default selection of two categories
+dev free-disk-space --skip docker,xcode             # leave Docker and Xcode alone
+dev free-disk-space --tmp-age 7 --all               # temp entries older than 7 days, globals pre-selected
 ```
 
-Deletion of a directory renames it into a sibling `.dev-trash-<pid>-<n>` first (atomic, same volume) and then unlinks it, so a build starting meanwhile never sees a half-deleted tree; a journal in `~/.cache/dev/trash.journal` lets the next run finish trash left by a crash. `dev purge` and `dev agent clean` share one lock (`~/.cache/dev/clean.lock`): only one deletes at a time.
+Deletion of a directory renames it into a sibling `.dev-trash-<pid>-<n>` first (atomic, same volume) and then unlinks it, so a build starting meanwhile never sees a half-deleted tree; a journal in `~/.cache/dev/trash.journal` lets the next run finish trash left by a crash. `dev free-disk-space` and `dev agent clean` share one lock (`~/.cache/dev/clean.lock`): only one deletes at a time.
 
 Worktrees are inspected without taking git locks (`--no-optional-locks`) and fail closed: any git error keeps the worktree. Kept (◆, unchecked, never offered to agents): uncommitted or untracked changes, ignored files that are not build output (`.env`…), locked, detached HEAD with commits on no branch, a stash on its branch or a stash that cannot be traced to a branch, git activity in the last `worktree.active_hours` (24 h). A clean worktree whose branch exists is removed with plain `git worktree remove` — the branch, and any unpushed commits on it, survive.
 

@@ -354,8 +354,8 @@ impl CliRobot {
         self.invoke(&["config", "unset", key])
     }
 
-    pub fn purge_log(&self) -> CliOut {
-        self.invoke(&["purge", "--log"])
+    pub fn free_disk_space_log(&self) -> CliOut {
+        self.invoke(&["free-disk-space", "--log"])
     }
 
     pub fn path_exists(&self, path: &Path) -> bool {

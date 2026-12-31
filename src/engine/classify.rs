@@ -115,7 +115,9 @@ pub fn classify(c: &Candidate, act: &Activity, projects: &[PathBuf]) -> Status {
         return Status::Blocked(h.clone());
     }
     if c.category == Category::Docker && !is_docker_build_cache(c) {
-        return Status::Blocked("docker images and containers are human-only (`dev purge`)".into());
+        return Status::Blocked(
+            "docker images and containers are human-only (`dev free-disk-space`)".into(),
+        );
     }
     for p in freed_paths(c) {
         if let Some(r) = act.in_use(&p) {
