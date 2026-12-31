@@ -1,6 +1,7 @@
 use super::config::{Server, Tool, TOOLS};
 use super::switch::{Outcome, Row, Switchboard};
 use super::{calls, running};
+use crate::engine::sessions::parse_iso8601_utc;
 use crate::wrappers::fs;
 use crate::wrappers::process::{FakeRunner, RunResult};
 use crate::wrappers::test_support::TempSandbox;
@@ -161,12 +162,30 @@ fn unknown_server_gives_no_row_and_a_broken_config_is_never_written() {
 }
 
 #[test]
-fn calls_are_counted_for_each_server() {
-    let mut counts = HashMap::new();
-    calls::count_in(
-        r#"{"name":"mcp__a-b__x"},{"name":"mcp__a-b__y"},{"name":"Bash"},{"name":"mcp__cut"#,
-        &mut counts,
-    );
+fn only_calls_in_the_time_window_are_counted_and_each_one_once() {
+    let call = |id: &str, tool: &str, day: u8| {
+        format!(
+            r#"{{"type":"assistant","message":{{"content":[{{"type":"text","text":"x"}},{{"type":"tool_use","id":"{id}","name":"{tool}","input":{{}}}}]}},"timestamp":"2026-03-{day:02}T10:00:00.000Z"}}"#
+        )
+    };
+    let definitions = r#"{"type":"api-request-shape","system":[{"type":"text","text":"\"type\":\"tool_use\""}],"tools":[{"name":"mcp__a-b__x","description":"d"}]}"#;
+    let first = [
+        definitions.to_string(),
+        call("1", "mcp__a-b__x", 9),
+        call("2", "mcp__a-b__y", 9),
+        call("3", "mcp__a-b__y", 1),
+        call("4", "Bash", 9),
+        r#"{"type":"tool_use","name":"mcp__cut"#.to_string(),
+    ];
+    let world = World::new(&[
+        (".claude/projects/p/one.jsonl", &first.join("\n")),
+        (
+            ".claude/projects/p/one/subagents/two.jsonl",
+            &call("1", "mcp__a-b__x", 9),
+        ),
+    ]);
+    let now = parse_iso8601_utc("2026-03-10T00:00:00Z").unwrap();
+    let counts = calls::count(world.home.path(), now, 3);
     assert_eq!(counts, HashMap::from([("a-b".to_string(), 2)]));
     assert_eq!(calls::tool_key("a.b c"), "a_b_c");
 }

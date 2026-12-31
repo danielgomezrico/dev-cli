@@ -148,23 +148,51 @@ fn module_segments(rel: &str) -> Vec<String> {
     parts
 }
 
+fn raw_string_len(rest: &str) -> Option<usize> {
+    let after_r = rest.strip_prefix('r')?;
+    let hashes = after_r.len() - after_r.trim_start_matches('#').len();
+    let body = after_r[hashes..].strip_prefix('"')?;
+    let close = format!("\"{}", "#".repeat(hashes));
+    let end = body.find(&close)?;
+    Some(1 + hashes + 1 + end + close.len())
+}
+
+fn string_len(rest: &str) -> usize {
+    let mut chars = rest.char_indices().skip(1);
+    while let Some((at, ch)) = chars.next() {
+        match ch {
+            '\\' => {
+                let _ = chars.next();
+            }
+            '"' => return at + 1,
+            _ => {}
+        }
+    }
+    rest.len()
+}
+
 fn strip_string_literals(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
-    let mut chars = src.chars();
-    while let Some(ch) = chars.next() {
-        if ch == '"' {
+    let mut rest = src;
+    let mut in_word = false;
+    while let Some(ch) = rest.chars().next() {
+        let raw = if in_word { None } else { raw_string_len(rest) };
+        let quote_char = ["'\"'", "'\\\"'"].iter().find(|q| rest.starts_with(**q));
+        let skipped = match (raw, quote_char) {
+            (Some(len), _) => len,
+            (None, Some(quote)) => quote.len(),
+            _ if ch == '"' => string_len(rest),
+            _ => 0,
+        };
+        if skipped > 0 {
             out.push(' ');
-            while let Some(inner) = chars.next() {
-                if inner == '\\' {
-                    let _ = chars.next();
-                } else if inner == '"' {
-                    break;
-                } else if inner == '\n' {
-                    out.push('\n');
-                }
-            }
+            out.extend(rest[..skipped].chars().filter(|c| *c == '\n'));
+            rest = &rest[skipped..];
+            in_word = false;
         } else {
             out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+            in_word = (ch.is_alphanumeric() && ch != 'b') || ch == '_';
         }
     }
     out
@@ -505,4 +533,18 @@ fn strict_layer_adjacency_command_isolation_and_acyclicity_hold() {
         remaining.is_empty(),
         "dependency cycle detected in non-wiring Rust modules: {remaining:?}"
     );
+}
+
+#[test]
+fn text_in_raw_strings_is_not_read_as_code_and_the_code_after_it_is() {
+    let src = "let a = r#\"} use x\"y {\"#; use crate::one; let q = '\"'; use crate::two; let r = r\"\\\"; use crate::three; for\"use b\";";
+    let found: Vec<String> = expand_path_tokens(&strip_string_literals(src))
+        .into_iter()
+        .map(|(segs, _)| segs.join("::"))
+        .filter(|path| !path.is_empty())
+        .collect();
+    for path in ["crate::one", "crate::two", "crate::three"] {
+        assert!(found.iter().any(|f| f == path), "{path} in {found:?}");
+    }
+    assert!(found.iter().all(|f| f.starts_with("crate::")), "{found:?}");
 }
