@@ -375,7 +375,11 @@ mod tests {
     }
 
     fn subject(backend: &Arc<FakeBackend>) -> Shell {
-        let mut shell = Shell::new(backend.clone());
+        Shell::new(backend.clone())
+    }
+
+    fn settled(backend: &Arc<FakeBackend>) -> Shell {
+        let mut shell = subject(backend);
         settle(&mut shell);
         shell
     }
@@ -393,7 +397,7 @@ mod tests {
     }
 
     fn on_memory(backend: &Arc<FakeBackend>) -> Shell {
-        let mut shell = subject(backend);
+        let mut shell = settled(backend);
         shell.on_key(Key::Char('2'));
         settle(&mut shell);
         shell
@@ -419,7 +423,8 @@ mod tests {
 
     #[test]
     fn leaving_during_a_scan_or_from_the_help_is_immediate() {
-        let mut shell = Shell::new(Arc::new(FakeBackend::default()));
+        let mut shell = subject(&Arc::new(FakeBackend::default()));
+        assert!(shell.is_busy());
         assert_eq!(shell.on_key(Key::Char('?')), Flow::Continue);
         assert_eq!(shell.on_key(Key::Quit), Flow::Abort);
         assert!(shell.report().is_empty());
@@ -427,13 +432,13 @@ mod tests {
 
     #[test]
     fn a_failed_scan_is_shown_and_a_dead_worker_ends_the_screen_with_a_reason() {
-        let mut shell = subject(&Arc::new(FakeBackend::default()));
+        let mut shell = settled(&Arc::new(FakeBackend::default()));
         assert!(shell.render(100, 30).contains("no disk here"));
         let dying = Arc::new(FakeBackend {
             dies: true,
             ..FakeBackend::default()
         });
-        let mut shell = subject(&dying);
+        let mut shell = settled(&dying);
         shell.on_key(Key::Char('2'));
         assert_eq!(settle(&mut shell), Flow::Abort);
         assert!(shell.failure.unwrap().contains("Memory"));
@@ -455,7 +460,7 @@ mod tests {
         ) {
             let backend = Arc::new(FakeBackend::default());
             backend.open_gate();
-            let mut shell = subject(&backend);
+            let mut shell = settled(&backend);
             for key in keys {
                 let before = backend.freed.lock().unwrap().len();
                 let screen = shell.render(100, 30);
