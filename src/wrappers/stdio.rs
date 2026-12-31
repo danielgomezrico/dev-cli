@@ -2,6 +2,8 @@ use std::cell::RefCell;
 use std::io::Read;
 use std::sync::Mutex;
 
+use crate::logger::LogSink;
+
 #[derive(Default)]
 struct CapturedIo {
     stdin: String,
@@ -11,6 +13,22 @@ struct CapturedIo {
 
 thread_local! {
     static CAPTURED: RefCell<Option<CapturedIo>> = const { RefCell::new(None) };
+    static TRANSCRIPT: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+pub fn with_transcript<R>(f: impl FnOnce() -> R) -> (R, String) {
+    let prev = TRANSCRIPT.with(|slot| slot.replace(Some(String::new())));
+    let result = f();
+    let text = TRANSCRIPT.with(|slot| slot.replace(prev));
+    (result, text.unwrap_or_default())
+}
+
+pub fn transcribe(text: &str) {
+    TRANSCRIPT.with(|slot| {
+        if let Some(buf) = slot.borrow_mut().as_mut() {
+            buf.push_str(text);
+        }
+    });
 }
 
 pub fn with_captured_io<R>(stdin: &str, f: impl FnOnce() -> R) -> (R, String, String) {
@@ -29,6 +47,7 @@ pub fn with_captured_io<R>(stdin: &str, f: impl FnOnce() -> R) -> (R, String, St
 }
 
 pub fn print_out(text: &str) {
+    transcribe(text);
     let captured = CAPTURED.with(|slot| {
         if let Some(buf) = slot.borrow_mut().as_mut() {
             buf.stdout.push_str(text);
@@ -43,6 +62,8 @@ pub fn print_out(text: &str) {
 }
 
 pub fn println_out(text: &str) {
+    transcribe(text);
+    transcribe("\n");
     let captured = CAPTURED.with(|slot| {
         if let Some(buf) = slot.borrow_mut().as_mut() {
             buf.stdout.push_str(text);
@@ -58,6 +79,8 @@ pub fn println_out(text: &str) {
 }
 
 pub fn eprintln_out(text: &str) {
+    transcribe(text);
+    transcribe("\n");
     let captured = CAPTURED.with(|slot| {
         if let Some(buf) = slot.borrow_mut().as_mut() {
             buf.stderr.push_str(text);
@@ -81,6 +104,14 @@ pub fn read_stdin_to_string() -> String {
         crate::logger::d(|| format!("stdin read ended: {err}"));
     }
     input
+}
+
+pub struct ConsoleLogSink;
+
+impl LogSink for ConsoleLogSink {
+    fn write(&self, level: &'static str, line: &str) {
+        eprintln_out(&format!("[{level}] {line}"));
+    }
 }
 
 pub trait OutputWriter: Send + Sync {
@@ -147,6 +178,22 @@ mod tests {
         assert_eq!(val, "payload");
         assert_eq!(stdout, "hello\n");
         assert_eq!(stderr, "warn\n");
+    }
+
+    #[test]
+    fn a_transcript_holds_shown_logged_and_hidden_text_and_ends_with_its_scope() {
+        let ((_, transcript), stdout, stderr) = with_captured_io("", || {
+            with_transcript(|| {
+                println_out("shown");
+                transcribe("hidden\n");
+                ConsoleLogSink.write("WARN", "careful");
+            })
+        });
+        assert_eq!(transcript, "shown\nhidden\n[WARN] careful\n");
+        assert_eq!(stdout, "shown\n");
+        assert_eq!(stderr, "[WARN] careful\n");
+        let ((), after, _) = with_captured_io("", || transcribe("lost"));
+        assert_eq!(after, "");
     }
 
     proptest! {

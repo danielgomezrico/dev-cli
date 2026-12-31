@@ -122,3 +122,29 @@ fn free_ram_space_switches_an_mcp_server_off_and_on_in_an_isolated_home() {
     let unknown = robot.free_ram(&["mcp", "disable", "nope"]);
     assert_eq!(unknown.code, 1, "{}", unknown.stdout);
 }
+
+#[test]
+fn free_runs_keep_their_output_for_later_study() {
+    let robot = subject();
+    let artifact = robot.seed_project_artifact("web", "package.json", "node_modules", 4096);
+    let only = ["--only", "projects"];
+    let preview = robot.free_disk_space(&[&only[..], &["--dry-run"]].concat());
+    let deleted = robot.free_disk_space(&[&only[..], &["--yes"]].concat());
+    assert!(!robot.path_exists(&artifact));
+    let list = robot.free_ram(&["--limit", "500"]);
+    let mistake = robot.free_ram(&["--no-such-flag"]);
+    robot.free_disk_space_log();
+    robot.config_get("warn_pct");
+
+    let runs = robot.recorded_runs();
+    assert_eq!(runs.len(), 4);
+    assert!(runs[0].command.ends_with("--only projects --dry-run"));
+    assert_eq!(runs[0].output, preview.stdout);
+    assert!(!deleted.stdout.contains("[x]"), "{}", deleted.stdout);
+    assert!(runs[1].output.contains("[x]"), "{}", runs[1].output);
+    assert!(runs[1].output.contains("Total freed"), "{}", runs[1].output);
+    assert_eq!(runs[2].command, "free-ram-space --limit 500");
+    assert_eq!(runs[2].output, list.stdout);
+    assert_eq!(runs[3].exit, 2);
+    assert_eq!(runs[3].output, mistake.stdout);
+}

@@ -8,6 +8,7 @@ use dev::wrappers::clock::{Clock, FakeClock, SystemClock};
 use dev::wrappers::di::Injector;
 use dev::wrappers::env::{self, with_thread_env};
 use dev::wrappers::fs;
+use dev::wrappers::json::{self, JsonVal};
 use dev::wrappers::monitoring::{LoggerMonitoringService, Monitoring};
 use dev::wrappers::proc_table::{FakeProcTable, ProcInfo, ProcTable, SystemProcTable};
 use dev::wrappers::process::{ProcessRunner, RunResult, Runner};
@@ -195,6 +196,12 @@ pub struct CliOut {
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
+}
+
+pub struct RecordedRun {
+    pub command: String,
+    pub exit: i64,
+    pub output: String,
 }
 
 pub struct CliRobot {
@@ -443,6 +450,35 @@ impl CliRobot {
 
     pub fn config_unset(&self, key: &str) -> CliOut {
         self.invoke(&["config", "unset", key])
+    }
+
+    pub fn free_disk_space(&self, args: &[&str]) -> CliOut {
+        let ws = self.workspace.to_string_lossy().into_owned();
+        let mut argv = vec!["free-disk-space", &ws];
+        argv.extend(args);
+        self.invoke(&argv)
+    }
+
+    pub fn recorded_runs(&self) -> Vec<RecordedRun> {
+        let path = self.xdg_cache.join("dev").join("free-runs.log");
+        fs::read_lines(&path)
+            .expect("read the run log")
+            .iter()
+            .map(|line| {
+                let run = json::parse_str(line).expect("one JSON object for each run");
+                let args = run.get("args").and_then(JsonVal::as_array);
+                let args = args.expect("args").iter().filter_map(JsonVal::as_str);
+                RecordedRun {
+                    command: args.collect::<Vec<_>>().join(" "),
+                    exit: run.get("exit").and_then(JsonVal::as_i64).expect("exit"),
+                    output: run
+                        .get("output")
+                        .and_then(JsonVal::as_str)
+                        .expect("output")
+                        .to_string(),
+                }
+            })
+            .collect()
     }
 
     pub fn free_disk_space_log(&self) -> CliOut {

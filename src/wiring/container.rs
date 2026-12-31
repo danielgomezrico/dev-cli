@@ -12,6 +12,7 @@ use crate::engine::candidate::Category;
 use crate::engine::free_disk_space_service::{FreeDiskSpaceOptions, FreeDiskSpaceRuntime};
 use crate::engine::output::{EXIT_OK, EXIT_USAGE};
 use crate::engine::router::route_from_argv;
+use crate::engine::{run_log, trash};
 use crate::wrappers::analytics::{Analytics, AnalyticsEvent, LoggerAnalyticsService};
 use crate::wrappers::cli::{
     CliAction, CliAgent, CliCategory, CliConfigAction, CliField, CliHookKind, CliParseOutcome,
@@ -114,13 +115,37 @@ pub fn dispatch_argv(argv: &[String], injector: &Injector) -> i32 {
             EXIT_OK
         }
         CliParseOutcome::UsageError(doc) => {
-            println_out(&doc);
-            EXIT_USAGE
+            let free = argv.get(1).is_some_and(|a| a.starts_with("free-"));
+            recorded_if(free, argv, &services, || {
+                println_out(&doc);
+                EXIT_USAGE
+            })
         }
-        CliParseOutcome::Action(action) => services
-            .monitoring
-            .measure("cli_dispatch", || run_action(action, &services)),
+        CliParseOutcome::Action(action) => {
+            let free = match &action {
+                CliAction::Ram(_) => true,
+                CliAction::FreeDiskSpace(req) => !req.log,
+                _ => false,
+            };
+            recorded_if(free, argv, &services, || {
+                services
+                    .monitoring
+                    .measure("cli_dispatch", || run_action(action, &services))
+            })
+        }
     }
+}
+
+fn recorded_if(
+    wanted: bool,
+    argv: &[String],
+    services: &RuntimeServices,
+    run: impl FnOnce() -> i32,
+) -> i32 {
+    if !wanted {
+        return run();
+    }
+    run_log::recorded(&trash::cache_dir(), argv, services.clock.now_system(), run)
 }
 
 fn run_action(action: CliAction, services: &RuntimeServices) -> i32 {

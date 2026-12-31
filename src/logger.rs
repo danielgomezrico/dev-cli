@@ -119,6 +119,16 @@ pub fn scrub_secrets(raw: &str) -> String {
     out
 }
 
+pub fn scrub_layout(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for piece in raw.split_inclusive(char::is_whitespace) {
+        let token = piece.trim_end();
+        scrub_token(token, &mut out);
+        out.push_str(&piece[token.len()..]);
+    }
+    out
+}
+
 fn emit(level: &'static str, text: &str) {
     let clean = scrub_secrets(text);
     let current = sink_slot().lock().ok().map(|g| Arc::clone(&g));

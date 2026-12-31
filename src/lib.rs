@@ -59,6 +59,7 @@ pub mod engine {
     pub mod ram;
     pub mod report;
     pub mod router;
+    pub mod run_log;
     pub mod safety;
     pub mod scan;
     pub mod scan_types;

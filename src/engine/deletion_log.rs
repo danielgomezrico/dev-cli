@@ -211,7 +211,7 @@ impl DeletionLog {
     }
 }
 
-fn rotate_if_big(path: &Path, max_bytes: u64) -> std::io::Result<()> {
+pub fn rotate_if_big(path: &Path, max_bytes: u64) -> std::io::Result<()> {
     match fs::metadata(path) {
         Ok(m) if m.len() >= max_bytes => {
             let mut old = path.as_os_str().to_owned();

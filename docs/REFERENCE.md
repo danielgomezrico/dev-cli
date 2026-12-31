@@ -57,6 +57,10 @@ Every real run of `dev free-disk-space` and `dev agent clean` appends to `~/.cac
 
 `status` is `deleted`, `covered` (inside a selected parent that removed it), `refused` (failed a safety check) or `failed` (with `error`). `target` is the path(s) removed or the command run. Dry runs are not logged; agent no-ops are not logged. The file rotates to `free-disk-space.log.1` at 5 MB. `dev free-disk-space --log` shows the newest run; a run with no `run-end` record was interrupted.
 
+### Run log
+
+Every run of `dev free-disk-space` and `dev free-ram-space`, dry runs and usage errors included, adds one JSON object to `~/.cache/dev/free-runs.log` (`$XDG_CACHE_HOME/dev/free-runs.log` when set) with `ts`, `version`, `args`, `cwd`, `exit`, `elapsed_ms` and `output`. The output has no colors, secrets are redacted, and the tree of the full-screen view is added with its final marks. The file stays on this machine and rotates to `free-runs.log.1` at 10 MB. In this repository, `make logs_runs LAST=20` prints the last runs.
+
 ### Safety
 
 Before any removal every path must be absolute, exist, live under your home, a scan root or a temp root, and must not be the home, a scan root, a project root, a temp root, `/`, `/Users`, `/Volumes/<disk>` or another system location. Paths failing these rules (e.g. a Flutter SDK under Homebrew's Caskroom) are dropped at scan time instead of being listed and refused. Symlinks are never followed when sizing or deleting; hardlinked files count once and other mounted filesystems are not entered. A temp directory's modification time only changes when entries are added or removed, so an old directory may still contain recently written files — review the Temp group before confirming.
@@ -104,7 +108,7 @@ dev free-ram-space history [--days 7]             # biggest programs in the low-
 - `clean` scans again and compares pid and start time before each signal. Leftovers get TERM, then KILL after 3 s. Apps get a normal quit and are never forced. A closed session prints the command that resumes it; an unsent draft in its prompt is lost.
 - `mcp disable` on Claude and Gemini moves the entry to `~/.config/dev/mcp-off.json` (mode 0600), and `enable` moves it back; Codex and opencode have their own switch. Open sessions keep a server until they restart. Claude Code accepts `enable` only from a terminal outside its sessions; until then the entry stays in `mcp-off.json`. An entry with environment values or headers is never copied into a project file.
 - `startup disable` applies at the next login. System items print the `sudo` command and change nothing.
-- Freed items are added to `~/.cache/dev/free-ram-space.log`.
+- Freed items are added to `~/.cache/dev/free-ram-space.log`; the output of each run goes to the [run log](#run-log).
 - On Linux: leftovers, sessions, daemons, models and MCP servers.
 
 ## AI agents

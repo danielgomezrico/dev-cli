@@ -36,6 +36,24 @@ pub fn bold(text: &str) -> String {
     text.bold().to_string()
 }
 
+pub fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' && chars.peek() == Some(&'[') {
+            let _ = chars.next();
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 pub fn set_color_override(enabled: bool) {
     colored::control::set_override(enabled);
@@ -45,24 +63,6 @@ pub fn set_color_override(enabled: bool) {
 mod tests {
     use super::*;
     use crate::wrappers::test_support::prop::*;
-
-    fn strip_ansi(text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut chars = text.chars().peekable();
-        while let Some(ch) = chars.next() {
-            if ch == '\x1b' && chars.peek() == Some(&'[') {
-                let _ = chars.next();
-                for c in chars.by_ref() {
-                    if c.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
-            } else {
-                out.push(ch);
-            }
-        }
-        out
-    }
 
     #[test]
     fn style_helpers_preserve_message_content() {

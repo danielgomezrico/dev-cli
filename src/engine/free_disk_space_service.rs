@@ -22,7 +22,7 @@ use crate::wrappers::env;
 use crate::wrappers::fs;
 use crate::wrappers::process::Runner;
 use crate::wrappers::progress::{progress_bar, progress_group, spinner, Progress};
-use crate::wrappers::stdio::{print_out, println_out};
+use crate::wrappers::stdio::{print_out, println_out, transcribe};
 use crate::wrappers::style::{dimmed, green, red, yellow};
 use crate::wrappers::tui::{stdout_is_tty, terminal_width, SelectOutcome};
 
@@ -278,6 +278,7 @@ fn scan_with_live_progress(
 
 fn confirm_selection(tree: &mut SelectionTree, yes: bool, width: usize) -> Result<bool, i32> {
     if yes {
+        transcribe(&text_ui::render(tree, width));
         return Ok(true);
     }
     if !stdout_is_tty() {
@@ -286,7 +287,9 @@ fn confirm_selection(tree: &mut SelectionTree, yes: bool, width: usize) -> Resul
         w("stdout is not a terminal; re-run with --yes to delete the selection above.");
         return Err(2);
     }
-    match tree_ui::select_tree(tree, "dev free-disk-space") {
+    let outcome = tree_ui::select_tree(tree, "dev free-disk-space");
+    transcribe(&text_ui::render(tree, width));
+    match outcome {
         Ok(SelectOutcome::Confirm) => Ok(true),
         Ok(SelectOutcome::Abort) => {
             println_out("Aborted, nothing deleted.");
