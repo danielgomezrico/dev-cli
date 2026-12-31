@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::engine::fs_size::{dir_size, SizeMode};
 use crate::engine::mothers::candidate_mother;
 use crate::wrappers::test_support::{prop::*, TempSandbox};
-use crate::wrappers::{fs, parallel};
+use crate::wrappers::{fs, parallel, sys};
 
 use super::candidate::{Candidate, Category, Size, Target, Tier};
 use super::scan::{self, ScanContext, Scanner};
@@ -61,6 +61,17 @@ fn best_of<T>(runs: usize, mut f: impl FnMut() -> T) -> Duration {
             let t = Instant::now();
             std::hint::black_box(f());
             t.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+fn cpu_best_of<T>(runs: usize, mut f: impl FnMut() -> T) -> Duration {
+    (0..runs)
+        .map(|_| {
+            let before = sys::thread_cpu_time();
+            std::hint::black_box(f());
+            sys::thread_cpu_time().saturating_sub(before)
         })
         .min()
         .unwrap()
@@ -171,8 +182,8 @@ fn parallel_scan_sizing_is_not_slower_than_sequential() {
 #[test]
 fn select_pipeline_scales_linearly() {
     select_pipeline(200);
-    let small = best_of(2, || select_pipeline(500));
-    let big = best_of(2, || select_pipeline(4_000));
+    let small = cpu_best_of(2, || select_pipeline(500));
+    let big = cpu_best_of(2, || select_pipeline(4_000));
     crate::logger::d(|| format!("scaling: 500 {small:?} · 4k {big:?}"));
     assert!(
         big <= small * 14 + Duration::from_millis(30),

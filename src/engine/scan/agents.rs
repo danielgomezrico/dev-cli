@@ -464,11 +464,11 @@ mod tests {
                 fs::write_string(&dir.join(format!("snapshot-bash-{i}.sh")), b"x").unwrap();
             }
             let runner = FakeRunner::new(&[]);
-            let t = std::time::Instant::now();
+            let before = crate::wrappers::sys::thread_cpu_time();
             let found = scan_at(tmp.path(), later(), &runner);
             assert_eq!(found.len(), 1);
             assert_eq!(found[0].target.removed_paths().len(), n);
-            t.elapsed()
+            crate::wrappers::sys::thread_cpu_time().saturating_sub(before)
         };
         let small = time(100);
         let big = time(1_000);
