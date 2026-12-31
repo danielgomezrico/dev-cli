@@ -91,12 +91,12 @@
 ## Xcode on macOS
 
 - **Id**: `free-disk-space.scan.xcode`
-- **What**: `DerivedData/*`, `Archives/*`, `iOS/watchOS/tvOS DeviceSupport/*`, Xcode caches, `CoreSimulator/Caches`; **simulator runtimes** from `xcrun simctl runtime list` (labelled with device count and last use, deleted with `xcrun simctl runtime delete <id>`; runtimes with a booted device are not listed).
+- **What**: `DerivedData/*`, `Archives/*`, `iOS/watchOS/tvOS DeviceSupport/*`, Xcode caches, `CoreSimulator/Caches`; **simulator runtimes** from `xcrun simctl runtime list` (labelled with device count and last use, deleted with `xcrun simctl runtime delete <id>`; runtimes with a booted device and the newest runtime of each platform are never listed).
 - **Default**: checked; Archives, the 2 newest DeviceSupport versions, simulator runtimes and DerivedData while Xcode/xcodebuild runs ◆.
 - **State**: ready
 - **Where**: `src/engine/scan/xcode.rs`
 - **Tests**: `src/engine/scan/xcode.rs` "newest_versions_derived_data_device_support_and_runtimes"
-- **Spec**: [Bracket pgrep patterns and isolate scanner probe side effects](../free-disk-space.md#bracket-pgrep-patterns-and-isolate-scanner-probe-side-effects)
+- **Spec**: [Keep the newest simulator runtime of each platform](../free-disk-space.md#keep-the-newest-simulator-runtime-of-each-platform)
 
 ## Android SDK
 
