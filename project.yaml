@@ -1,0 +1,19 @@
+name: dev
+summary: Frees disk space and memory from the terminal, on macOS and Linux
+status: prod
+kind: cli
+platforms:
+  macos: prod
+  linux: prod
+  web: prod
+deployments:
+  - name: GitHub
+    url: https://github.com/danielgomezrico/dev-cli
+    host: GitHub
+    note: Installed with cargo install --git
+  - name: Landing
+    platform: web
+    url: https://danielgomezrico.github.io/dev-cli/
+    host: GitHub Pages
+links:
+  repo: https://github.com/danielgomezrico/dev-cli
