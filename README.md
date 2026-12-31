@@ -230,12 +230,12 @@
 
 +------------------------------------+
 | .--------------------------------. |
-| | TEN SCANNERS. ALL IN PARALLEL. | |
+| | EVERY SCANNER. ALL AT ONCE.    | |
 | '--------------------------------' |
 |                                    |
 |        .---.                       |
 |       /  |  \   )))  RUST / RAYON  |
-|      | --*-- |  )))  10 SCANNERS   |
+|      | --*-- |  )))  IN PARALLEL   |
 |       \  |  /   )))  ZERO DELETES  |
 |        '---'                       |
 |                                    |
@@ -243,12 +243,7 @@
 |  Emulators   [#######..]  22.0 GB  |
 |  Worktrees   [#######..]  21.8 GB  |
 |  Xcode       [######...]  18.2 GB  |
-|  Pkg Caches  [####.....]  11.4 GB  |
-|  Android SDK [###......]   9.6 GB  |
-|  Docker      [##.......]   4.1 GB  |
-|  Temp dirs   [#........]   1.4 GB  |
-|  Logs        [#........]   0.9 GB  |
-|  Extras      [#........]   0.4 GB  |
+|  ...the rest [########.]  27.8 GB  |
 |                                    |
 |  Flutter / Node / Rust / Go / iOS  |
 |  Android / Ruby / Python / etc.    |
@@ -449,4 +444,4 @@ dev free-disk-space -n  # look first, zero bytes deleted
 dev free-ram-space      # list what holds memory for nothing, kills nothing
 ```
 
-macOS or Linux. Every flag, scanner, keybinding, and safety rule: [docs/REFERENCE.md](docs/REFERENCE.md).
+macOS or Linux. Every flag, keybinding, and safety rule: [docs/REFERENCE.md](docs/REFERENCE.md). Every scanner: [feature specs](docs/specs/features/free-disk-space.md).

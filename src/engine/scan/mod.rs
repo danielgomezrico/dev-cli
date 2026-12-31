@@ -138,6 +138,13 @@ mod tests {
     }
 
     #[test]
+    fn every_category_has_one_scanner() {
+        let mut scanned: Vec<Category> = all_scanners().iter().map(|s| s.category()).collect();
+        scanned.sort_unstable();
+        assert_eq!(scanned, Category::ALL);
+    }
+
+    #[test]
     fn scanner_commands_run_with_a_timeout() {
         let runner = FakeRunner::new(&[]);
         let roots: Vec<PathBuf> = vec![];

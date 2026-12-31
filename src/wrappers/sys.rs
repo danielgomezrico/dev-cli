@@ -136,12 +136,6 @@ pub(super) fn end_process(pid: i32, by_force: bool) -> bool {
     pid > 1 && unsafe { libc::kill(pid, signal) } == 0
 }
 
-pub fn thread_cpu_time() -> std::time::Duration {
-    let mut now: libc::timespec = unsafe { std::mem::zeroed() };
-    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
-    std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
-}
-
 pub(super) fn own_uid() -> u32 {
     unsafe { libc::getuid() }
 }

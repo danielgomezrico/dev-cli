@@ -74,7 +74,7 @@ impl SelectionTree {
             checked,
         };
 
-        for cat in Category::ALL {
+        for &cat in Category::ALL {
             let mut groups: BTreeMap<String, Vec<ItemId>> = BTreeMap::new();
             for (i, c) in tree.candidates.iter().enumerate() {
                 if c.category == cat {

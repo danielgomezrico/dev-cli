@@ -1,6 +1,6 @@
 # Disk cleanup engine and scanners
 
-`dev free-disk-space` discovers rebuildable project artifacts, caches, logs, temp entries, AI agent leftovers, stale git worktrees, SDK images, emulators, and local disk snapshots across 13 parallel categories, builds a tri-state selection tree, and deletes confirmed items safely.
+`dev free-disk-space` discovers rebuildable project artifacts, caches, logs, temp entries, AI agent leftovers, stale git worktrees, SDK images, emulators, and local disk snapshots in parallel, builds a tri-state selection tree, and deletes confirmed items safely.
 
 ## Decisions
 
@@ -52,7 +52,7 @@
 - **When**: 2026-12-29, recorded.
 - **Where**: `src/engine/scan_types.rs` (`process_running`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`), `src/engine/scan/package_runtimes.rs` (`gradle_candidates`, `flutter_sdk_candidates`, `rustup_candidates`), `src/engine/scan/emulators.rs` (`EmulatorsScanner`), `src/engine/scan/apps.rs` (`AppsScanner`), `src/engine/scan/agents.rs` (`AgentsScanner`), `src/engine/scan/agents_sources.rs` (`sources`).
 - **How**: `process_running` defaults to busy when `pgrep` is absent (including `com.docker.backend` for Docker Desktop caches); `WorktreesScanner` anchors `git -C` on the main worktree root from `worktree list --porcelain` rather than nested subprojects; `TempScanner` skips `SF_NOUNLINK`/immutable daemon sandboxes; `executor` retries transient Docker socket `_ping` timeouts and runs parallel path wipes before sequential actions.
-- **How much**: 13 categories scanned in parallel; 5 MB rotation cap on `free-disk-space.log` (`DeletionLog`).
+- **How much**: 5 MB rotation cap on `free-disk-space.log` (`DeletionLog`).
 
 ### List only the rebuildable parts of a code index and leave them unchecked
 
@@ -63,6 +63,16 @@
 - **Where**: `src/engine/scan/code_indexes.rs` (`rebuildable_paths`, `find_outside_projects`, `holds_no_tracked_file`, `home_index_dirs`), `src/engine/scan/extras.rs` (`ExtrasScanner`, `find_extras`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`).
 - **How**: `INDEX_DIRS` maps a folder name to `Only` parts or `AllExcept` kept ones; the walk does not descend into an index; `find_outside_projects` covers the rest of each scan root, since a repository with no language marker is no detected project; `git ls-files` must succeed with no output or say that there is no repository; indexes are deduplicated by folder because `dedupe_covered` ignores `Target::Paths`.
 - **How much**: 12 folder names and 2 home folders; one `git` call for each index found.
+
+### Keep the newest simulator runtime of each platform
+
+- **What**: `XcodeScanner` never lists the installed simulator runtime with the highest version of each platform; older ones stay in the `Global` tier.
+- **Why**: A cleanup on 2026-12-31 deleted iOS 27.2, the only runtime, and no simulator could start until about 8 GB were downloaded again.
+- **Who**: Developers who run `dev free-disk-space`; agents that test on a simulator.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/engine/scan/xcode.rs` (`runtimes`, `newest_of_each_platform`).
+- **How**: Versions compare by number, so 27.10 is newer than 27.2; a runtime that cannot be deleted or has a booted device still counts as the newest.
+- **How much**: One runtime for each platform stays, about 8 GB for iOS; `xcrun simctl runtime delete` removes it by hand.
 
 ### List local APFS snapshots as held restore points
 
