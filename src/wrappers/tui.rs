@@ -417,6 +417,25 @@ pub fn render_buffer(
         .join("\n")
 }
 
+fn restoring<R>(
+    restore: impl FnOnce(),
+    run: impl FnOnce() -> std::io::Result<R>,
+) -> std::io::Result<R> {
+    let out = run();
+    restore();
+    out
+}
+
+fn next_key(wait: Duration, input_mode: TuiInputMode) -> std::io::Result<Option<Key>> {
+    if !event::poll(wait)? {
+        return Ok(None);
+    }
+    Ok(match event::read()? {
+        Event::Key(ev) if ev.kind == KeyEventKind::Press => Some(key_from_event(&ev, input_mode)),
+        _ => None,
+    })
+}
+
 pub fn run_event_loop<S, B, H, A, M>(
     state: &mut S,
     mut build: B,
@@ -431,7 +450,7 @@ where
     M: Fn(&S) -> TuiInputMode,
 {
     let mut terminal = ratatui::init();
-    let outcome = loop {
+    restoring(ratatui::restore, || loop {
         terminal.draw(|frame| {
             let area = frame.area();
             let (view, cursor) = build(state, area.width, area.height);
@@ -442,23 +461,15 @@ where
         } else {
             Duration::from_millis(250)
         };
-        if !event::poll(wait)? {
+        let Some(key) = next_key(wait, input_mode_of(state))? else {
             continue;
+        };
+        match on_key(state, key) {
+            Flow::Continue => {}
+            Flow::Confirm => return Ok(SelectOutcome::Confirm),
+            Flow::Abort => return Ok(SelectOutcome::Abort),
         }
-        if let Event::Key(ev) = event::read()? {
-            if ev.kind != KeyEventKind::Press {
-                continue;
-            }
-            let key = key_from_event(&ev, input_mode_of(state));
-            match on_key(state, key) {
-                Flow::Continue => {}
-                Flow::Confirm => break SelectOutcome::Confirm,
-                Flow::Abort => break SelectOutcome::Abort,
-            }
-        }
-    };
-    ratatui::restore();
-    Ok(outcome)
+    })
 }
 
 pub fn stdout_is_tty() -> bool {
@@ -545,6 +556,25 @@ mod tests {
         );
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(key_from_event(&ctrl_c, TuiInputMode::FilterText), Key::Quit);
+    }
+
+    #[test]
+    fn terminal_is_restored_once_after_a_result_and_after_an_error() {
+        for failing in [false, true] {
+            let restored = std::cell::Cell::new(0);
+            let out = restoring(
+                || restored.set(restored.get() + 1),
+                || {
+                    if failing {
+                        Err(std::io::Error::other("terminal went away"))
+                    } else {
+                        Ok(SelectOutcome::Abort)
+                    }
+                },
+            );
+            assert_eq!(out.is_err(), failing);
+            assert_eq!(restored.get(), 1, "failing: {failing}");
+        }
     }
 
     proptest! {
