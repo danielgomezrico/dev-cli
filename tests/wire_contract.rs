@@ -84,3 +84,17 @@ fn claude_hooks_emit_single_line_minified_json_or_silence_within_budget() {
         .unwrap_or("")
         .contains("dev agent plan"));
 }
+
+#[test]
+fn free_of_fifty_items_prints_one_short_toon_table() {
+    let robot = subject();
+    robot.seed_fifty_projects();
+    let out = robot.free_fifty();
+    assert!(
+        out.contains("items[20]{from,id,size,what,result}:"),
+        "{out}"
+    );
+    assert!(out.contains("count: 50"), "{out}");
+    assert!(out.contains("hidden: \"30 items, "), "{out}");
+    assert!(out.len() <= 2_400, "{} B:\n{out}", out.len());
+}

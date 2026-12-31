@@ -1,6 +1,5 @@
 use crate::commands::free_ram_space::switches::{self, McpArgs, Turn};
 use crate::commands::free_ram_space::{self, CleanArgs, ListArgs};
-use crate::engine::ram::facts::Probes;
 use crate::engine::ram::item::Status;
 use crate::engine::ram::mcp::config::Tool;
 use crate::wiring::container::RuntimeServices;
@@ -34,12 +33,7 @@ fn turn(on: bool) -> Turn {
 
 pub(super) fn run(action: CliRamAction, services: &RuntimeServices) -> i32 {
     let home = fs::home_dir();
-    let probes = Probes {
-        table: services.proc_table.as_ref(),
-        runner: services.runner.as_ref(),
-        clock: services.clock.as_ref(),
-        home: &home,
-    };
+    let probes = services.probes(&home);
     match action {
         CliRamAction::List(req) => free_ram_space::list(
             &ListArgs {

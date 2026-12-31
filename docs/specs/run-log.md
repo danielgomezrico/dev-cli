@@ -1,6 +1,6 @@
 # Log of the free-* runs
 
-Every run of `dev free-disk-space` and `dev free-ram-space` leaves its command, version, exit code, time and output in `~/.cache/dev/free-runs.log`, so that the scanners and the memory rules can be improved from what really happened.
+Every run of `dev free`, `dev free-disk-space` and `dev free-ram-space` leaves its command, version, exit code, time and output in `~/.cache/dev/free-runs.log`, so that the scanners and the memory rules can be improved from what really happened.
 
 ## Decisions
 

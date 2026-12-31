@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use dev::wiring::container::{dispatch_argv, RuntimeServices};
@@ -10,7 +10,9 @@ use dev::wrappers::env::{self, with_thread_env};
 use dev::wrappers::fs;
 use dev::wrappers::json::{self, JsonVal};
 use dev::wrappers::monitoring::{LoggerMonitoringService, Monitoring};
-use dev::wrappers::proc_table::{FakeProcTable, ProcInfo, ProcTable, SystemProcTable};
+use dev::wrappers::proc_table::{
+    FakeProcTable, MemoryState, ProcInfo, ProcTable, Signal, SystemProcTable,
+};
 use dev::wrappers::process::{ProcessRunner, RunResult, Runner};
 use dev::wrappers::stdio::with_captured_io;
 use tempfile::TempDir;
@@ -169,13 +171,53 @@ impl Runner for MockOsRunner {
     }
 }
 
-const ORPHAN_NAME: &str = "dev-e2e-throwaway.js";
+struct OwnProcesses {
+    real: SystemProcTable,
+    seen: Arc<Mutex<Vec<i32>>>,
+}
 
-fn mock_processes() -> Vec<ProcInfo> {
+impl ProcTable for OwnProcesses {
+    fn list(&self) -> Vec<ProcInfo> {
+        let seen = self.seen.lock().unwrap().clone();
+        let mut all = self.real.list();
+        all.retain(|p| p.pid == self.self_pid() || seen.contains(&p.pid));
+        all
+    }
+
+    fn started_us(&self, pid: i32) -> Option<u64> {
+        self.real.started_us(pid)
+    }
+
+    fn cpu_ns(&self, pid: i32) -> Option<u64> {
+        self.real.cpu_ns(pid)
+    }
+
+    fn signal(&self, pid: i32, signal: Signal) -> bool {
+        self.seen.lock().unwrap().contains(&pid) && self.real.signal(pid, signal)
+    }
+
+    fn memory(&self) -> MemoryState {
+        self.real.memory()
+    }
+
+    fn uid(&self) -> u32 {
+        self.real.uid()
+    }
+
+    fn self_pid(&self) -> i32 {
+        self.real.self_pid()
+    }
+
+    fn pause(&self, how_long: Duration) {
+        self.real.pause(how_long);
+    }
+}
+
+fn mock_processes(orphan_name: &str) -> Vec<ProcInfo> {
     let started_us = SystemClock::new().now_secs() * 1_000_000;
     [
         (4000, 1, "dev"),
-        (4001, 1, "node dev-e2e-throwaway.js"),
+        (4001, 1, orphan_name),
         (4002, 1, "node host.js"),
         (4003, 4002, "qemu-system-aarch64"),
     ]
@@ -214,19 +256,29 @@ pub struct CliRobot {
     runner: Arc<dyn Runner + Sync>,
     injector: Injector,
     proc_table: Arc<dyn ProcTable>,
+    orphan_name: String,
+    own: Arc<Mutex<Vec<i32>>>,
 }
 
 impl CliRobot {
     pub fn new() -> Self {
-        Self::at(Arc::new(SystemClock::new()))
+        Self::at(Arc::new(SystemClock::new()), false)
     }
 
     pub fn hours_from_now(hours: u64) -> Self {
         let later = SystemClock::new().now_secs() + hours * 3600;
-        Self::at(Arc::new(FakeClock::new(later)))
+        Self::at(Arc::new(FakeClock::new(later)), false)
     }
 
-    fn at(clock: Arc<dyn Clock>) -> Self {
+    pub fn alone_hours_from_now(hours: u64) -> Self {
+        let later = SystemClock::new().now_secs() + hours * 3600;
+        let robot = Self::at(Arc::new(FakeClock::new(later)), true);
+        let set = robot.config_set("ram.llama_port", "1");
+        assert_eq!(set.code, 0, "{}", set.stdout);
+        robot
+    }
+
+    fn at(clock: Arc<dyn Clock>, alone: bool) -> Self {
         let tmp = TempDir::new().expect("tempdir");
         let base = fs::canonicalize_or_self(tmp.path());
         let home = base.join("home");
@@ -241,8 +293,15 @@ impl CliRobot {
             E2eMode::Mock => Arc::new(MockOsRunner),
             E2eMode::Real => Arc::new(ProcessRunner::new()),
         };
+        let folder = tmp.path().file_name().unwrap_or_default();
+        let orphan_name = format!("node dev-e2e{}.js", folder.to_string_lossy());
+        let own = Arc::new(Mutex::new(Vec::new()));
         let proc_table: Arc<dyn ProcTable> = match mode {
-            E2eMode::Mock => Arc::new(FakeProcTable::new(mock_processes(), 4000)),
+            E2eMode::Mock => Arc::new(FakeProcTable::new(mock_processes(&orphan_name), 4000)),
+            E2eMode::Real if alone => Arc::new(OwnProcesses {
+                real: SystemProcTable::new(),
+                seen: Arc::clone(&own),
+            }),
             E2eMode::Real => Arc::new(SystemProcTable::new()),
         };
         let injector = Injector::new();
@@ -263,6 +322,8 @@ impl CliRobot {
             runner,
             injector,
             proc_table,
+            orphan_name,
+            own,
         }
     }
 
@@ -270,14 +331,15 @@ impl CliRobot {
         if self.mode == E2eMode::Mock {
             return 4001;
         }
-        let script =
-            format!("exec -a 'node {ORPHAN_NAME}' tail -f /dev/null >/dev/null 2>&1 & echo $!");
+        let name = &self.orphan_name;
+        let script = format!("exec -a '{name}' tail -f /dev/null >/dev/null 2>&1 & echo $!");
         let out = self.runner.run("bash", &["-c", &script], None);
         let pid = out.stdout.trim().parse().expect("pid of the orphan");
+        self.own.lock().unwrap().push(pid);
         let has_its_name = || {
             let list = self.proc_table.list();
             list.iter()
-                .any(|p| p.pid == pid && p.ppid == 1 && p.args.contains(ORPHAN_NAME))
+                .any(|p| p.pid == pid && p.ppid == 1 && p.args.contains(name.as_str()))
         };
         for _ in 0..200 {
             if has_its_name() {
@@ -288,14 +350,22 @@ impl CliRobot {
         panic!("orphan {pid} did not start");
     }
 
+    pub fn end_orphan(&self, pid: i32) {
+        assert!(self.proc_table.signal(pid, Signal::Kill));
+    }
+
     pub fn is_running(&self, pid: i32) -> bool {
         self.proc_table.started_us(pid).is_some()
+    }
+
+    pub fn orphan_file(&self) -> &str {
+        self.orphan_name.trim_start_matches("node ")
     }
 
     pub fn ram_id_of_orphan(&self, list: &CliOut) -> String {
         list.stdout
             .lines()
-            .find(|l| l.contains(ORPHAN_NAME))
+            .find(|l| l.contains(self.orphan_file()))
             .and_then(|l| l.trim().split(',').next())
             .unwrap_or_else(|| panic!("orphan not listed: {}", list.stdout))
             .to_string()
@@ -422,6 +492,19 @@ impl CliRobot {
             "--only",
             categories_csv,
         ])
+    }
+
+    pub fn free(&self, args: &[&str]) -> CliOut {
+        let mut argv = vec!["free"];
+        argv.extend(args);
+        self.invoke(&argv)
+    }
+
+    pub fn free_workspace(&self, flags: &[&str]) -> CliOut {
+        let ws = self.workspace.to_string_lossy().into_owned();
+        let mut args = vec![ws.as_str(), "--only", "projects"];
+        args.extend(flags);
+        self.free(&args)
     }
 
     pub fn free_ram(&self, args: &[&str]) -> CliOut {

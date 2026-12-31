@@ -12,6 +12,7 @@ pub mod report;
 pub mod rules;
 #[cfg(test)]
 mod rules_tests;
+pub mod service;
 pub mod sessions;
 pub mod sources;
 pub mod startup;

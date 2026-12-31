@@ -393,6 +393,9 @@
 |  $ dev free-disk-space --log       |
 |    replay of the last cleanup      |
 |                                    |
+|  $ dev free                        |
+|    RAM + disk at once, no asking   |
+|                                    |
 |  $ dev free-ram-space              |
 |    who sits on the RAM, and why    |
 |                                    |
@@ -433,6 +436,7 @@
 
 ```sh
 cargo install --git https://github.com/danielgomezrico/mdev-cli
+dev free --dry-run      # what one `dev free` would free: memory and disk, safe items only
 dev free-disk-space -n  # look first, zero bytes deleted
 dev free-ram-space      # list what holds memory for nothing, kills nothing
 ```

@@ -41,8 +41,10 @@ pub mod engine {
     pub mod config;
     pub mod deletion_log;
     pub mod disk;
+    pub mod disk_clean;
     pub mod executor;
     pub mod executor_actions;
+    pub mod free;
     pub mod free_disk_space_service;
     pub mod fs_size;
     pub mod guide;
@@ -77,6 +79,7 @@ pub mod engine {
 pub mod commands {
     pub mod agent;
     pub mod config;
+    pub mod free;
     pub mod free_disk_space;
     pub mod free_ram_space;
     pub mod install;

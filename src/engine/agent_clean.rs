@@ -23,6 +23,7 @@ pub enum Verdict {
 
 pub struct CleanRow {
     pub id: String,
+    pub what: String,
     pub result: String,
     pub freed: u64,
 }
@@ -31,9 +32,18 @@ impl CleanRow {
     pub fn new(id: &str, result: impl Into<String>, freed: u64) -> Self {
         Self {
             id: id.to_string(),
+            what: String::new(),
             result: result.into(),
             freed,
         }
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.result == "deleted" || self.result == "would delete"
+    }
+
+    pub fn is_noop(&self) -> bool {
+        self.result.starts_with("no-op")
     }
 }
 

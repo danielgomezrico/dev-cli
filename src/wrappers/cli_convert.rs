@@ -5,8 +5,8 @@ use super::cli::{
 };
 use super::cli_types::{
     CliAction, CliAgent, CliCategory, CliCleanReq, CliConfigAction, CliField, CliFreeDiskSpaceReq,
-    CliHookKind, CliInstallReq, CliMcpReq, CliMcpTool, CliPlanReq, CliRamAction, CliRamCleanReq,
-    CliRamListReq, CliRamStatus, CliSkillReq, CliStatusFilter, CliStatusReq,
+    CliFreeReq, CliHookKind, CliInstallReq, CliMcpReq, CliMcpTool, CliPlanReq, CliRamAction,
+    CliRamCleanReq, CliRamListReq, CliRamStatus, CliSkillReq, CliStatusFilter, CliStatusReq,
 };
 
 impl From<RawCategory> for CliCategory {
@@ -83,6 +83,13 @@ impl From<RawCli> for CliAction {
                 warn: None,
                 critical: None,
                 identify: true,
+            }),
+            Some(RawCommands::Free(f)) => CliAction::Free(CliFreeReq {
+                paths: f.paths,
+                only: f.only.into_iter().map(Into::into).collect(),
+                skip: f.skip.into_iter().map(Into::into).collect(),
+                limit: f.limit,
+                dry_run: f.dry_run,
             }),
             Some(RawCommands::FreeDiskSpace(p)) => CliAction::FreeDiskSpace(CliFreeDiskSpaceReq {
                 paths: p.paths,

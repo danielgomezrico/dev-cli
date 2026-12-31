@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::engine::config;
 use crate::engine::disk::{self, Level, Volume};
 use crate::engine::fs_size::compact_size;
-use crate::engine::output::{self, Doc, JsonVal};
+use crate::engine::output::{self, Doc, Failure, JsonVal};
 use crate::wrappers::env;
 use crate::wrappers::fs;
 use crate::wrappers::json;
@@ -28,15 +28,14 @@ impl<'a> AgentRuntime<'a> {
     }
 }
 
-pub fn load_config(warn: Option<u64>, critical: Option<u64>) -> Result<config::Config, i32> {
+pub fn load_config(warn: Option<u64>, critical: Option<u64>) -> Result<config::Config, Failure> {
     let mut cfg = config::load_strict().map_err(|e| {
-        output::error(
-            &e,
+        Failure::error(
+            e,
             vec![format!(
                 "Fix that value, or delete {} to go back to defaults",
                 config::Config::default_path().display()
             )],
-            output::EXIT_ERROR,
         )
     })?;
     if let Some(w) = warn {

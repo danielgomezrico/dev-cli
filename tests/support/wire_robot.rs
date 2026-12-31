@@ -120,6 +120,13 @@ impl WireRobot {
         out
     }
 
+    pub fn free_fifty(&self) -> String {
+        let ws = self.workspace.to_string_lossy().into_owned();
+        let (code, out) = self.call(&["free", &ws, "--only", "projects"], "");
+        assert_eq!(code, 0, "{out}");
+        out
+    }
+
     pub fn hook_session_start(&self) -> String {
         let (code, out) = self.call(&["agent", "hook", "session-start"], "");
         assert_eq!(code, 0);

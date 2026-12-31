@@ -22,6 +22,7 @@ pub struct FreedRow {
     pub name: String,
     pub freed: bool,
     pub bytes: u64,
+    pub held: u64,
     pub note: String,
 }
 
@@ -162,6 +163,7 @@ fn row(probes: &Probes<'_>, item: &RamItem, started: Result<(), String>) -> Free
         name: item.name.clone(),
         freed,
         bytes: if freed { item.bytes } else { 0 },
+        held: item.bytes,
         note,
     }
 }

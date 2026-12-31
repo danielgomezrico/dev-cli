@@ -1,5 +1,7 @@
 use rayon::prelude::*;
 
+use super::env::inherit_thread_env;
+
 pub fn map<I, R, F>(items: Vec<I>, f: F) -> Vec<R>
 where
     I: Send,
@@ -14,7 +16,7 @@ where
     A: Send,
 {
     std::thread::scope(|scope| {
-        let handle = scope.spawn(first);
+        let handle = scope.spawn(inherit_thread_env(first));
         let right = second();
         let left = handle
             .join()
@@ -26,6 +28,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wrappers::env::{var, with_thread_env};
     use crate::wrappers::test_support::prop::*;
 
     fn subject<I, R, F>(items: Vec<I>, f: F) -> Vec<R>
@@ -62,5 +65,12 @@ mod tests {
     #[test]
     fn both_returns_each_result_in_its_place() {
         assert_eq!(both(|| 1, || "two"), (1, "two"));
+    }
+
+    #[test]
+    fn both_sides_see_the_environment_of_the_caller() {
+        let read = || var("DEV_BOTH_SIDES");
+        let seen = with_thread_env(&[("DEV_BOTH_SIDES", "yes")], || both(read, read));
+        assert_eq!(seen, (Some("yes".into()), Some("yes".into())));
     }
 }

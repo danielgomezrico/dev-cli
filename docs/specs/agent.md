@@ -20,7 +20,7 @@
 - **Why**: A developer or sibling agent can start a build or touch a worktree while earlier items are being deleted; `app_detector` intentionally enters `.worktrees/` folders and records each linked worktree checkout as a nested project root; and running a repo-wide `git worktree prune` could wipe metadata for another worktree on a temporarily unmounted volume.
 - **Who**: `dev agent clean`.
 - **When**: 2026-12-29, accepted.
-- **Where**: `src/commands/agent/clean.rs` (`run`), `src/engine/agent_clean.rs` (`recheck`, `remove_worktree`), `src/commands/agent/plan.rs` (`run`, `build`).
+- **Where**: `src/engine/disk_clean.rs` (`clean`, `build_plan`), `src/engine/agent_clean.rs` (`recheck`, `remove_worktree`), `src/commands/agent/clean.rs` (`run`), `src/commands/agent/plan.rs` (`run`).
 - **How**: `recheck` validates `verify_linked`, re-runs `worktree::inspect`, `classify`, `global_allowed`, and `assert_deletable` (filtering only the verified linked worktree path from `project_roots` while keeping `action_root(c)` and all `scan_roots` protected); `remove_worktree` checks `git show-ref --verify` before and after deletion.
 - **How much**: 1 `lsof` refresh per deleted item after the first; 0 data loss if target vanished concurrently.
 
