@@ -1,6 +1,6 @@
 # Free memory and disk in one run
 
-`dev free` frees every safe memory item and every safe disk item at the same time, asks nothing, and prints one TOON answer.
+`dev free` frees every safe memory item and every safe disk item at the same time, asks nothing, and prints one TOON answer. `dev ui` is the same work for a person: one full-screen app to look, choose and free.
 
 ## Decisions
 
@@ -43,6 +43,46 @@
 - **Where**: `src/engine/free.rs` (`report`), `src/engine/output.rs` (`Failure`).
 - **How**: Each half returns a `Result`; `report` takes both.
 - **How much**: Exit 0 also when there was nothing to free.
+
+### One screen for people under its own command
+
+- **What**: `dev ui` opens one full-screen app with the tabs Disk, Memory and Startup & MCP; bare `dev` still prints the status, and `dev free-disk-space` keeps its own screen.
+- **Why**: Agents read the output of bare `dev`, and some of them run inside a terminal, so a screen there would block them.
+- **Who**: People at a terminal; agents that start `dev`.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/commands/ui/mod.rs` (`run`), `src/engine/ui/shell.rs` (`Shell`), `src/engine/ui/tab.rs` (`Tab`), `src/wrappers/cli.rs` (`RawCommands`).
+- **How**: Each tab is one `Pick` that scans, shows and applies through the `Backend` trait on a worker thread. A tab scans when it is first opened.
+- **How much**: With no terminal it exits 2 and names the commands that need none.
+
+### The screen frees only what was shown and confirmed
+
+- **What**: Nothing is freed or switched before a yes in a dialog. `safe` starts checked, `ask` starts unchecked, `blocked` is shown but cannot be checked. A system startup item only shows its `sudo` command.
+- **Why**: The list on the screen can be minutes old; a process may have started work since then, and a folder may be in use again.
+- **Who**: People who free from the screen, and their running work.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/engine/ui/checklist.rs` (`Checklist`), `src/engine/ui/memory_pick.rs` (`MemoryPick`), `src/engine/ui/switch_pick.rs` (`SwitchPick`), `src/engine/ui/picks.rs` (`DiskPick`), `src/engine/ui/live.rs` (`LiveBackend`).
+- **How**: The Memory tab sends ids to the clean of `dev free-ram-space`, which scans again under `ram.lock`. The Disk tab uses the deletion of `dev free-disk-space` under `clean.lock`, and scans again instead of deleting when its list is too old.
+- **How much**: A disk list is too old after 10 minutes. Property tests press random keys and check that no blocked item is freed.
+
+### Leaving waits for work that has started
+
+- **What**: `q` during a scan leaves at once; `q` while items are freed shows that work is running and leaves when it is done.
+- **Why**: Ending the process in the middle of a delete would leave half of the choice done, with no report of which half.
+- **Who**: People who press `q` early.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/engine/ui/shell.rs` (`Shell`), `src/engine/ui/work.rs` (`Job`), `src/wrappers/parallel.rs` (`spawn`).
+- **How**: `Shell` keeps the page `Leaving` until no tab applies. A worker that panics closes its channel, and the screen ends with exit 1 and the name of the tab.
+- **How much**: As long as the running deletion. After the screen closes, the terminal shows what was freed and what was kept.
+
+### Log lines wait until the screen is closed
+
+- **What**: While the screen is open, log lines are kept in memory; they go to `stderr` when it closes.
+- **Why**: A line on `stderr` in the middle of a frame moves the whole screen, and it stays broken until the next full draw.
+- **Who**: People who look at the screen; the scanners, which log from worker threads.
+- **When**: 2026-12-31, accepted.
+- **Where**: `src/engine/ui/live.rs` (`open`, `HeldLogs`).
+- **How**: `open` sets `HeldLogs` as the log sink and puts the console sink back afterwards. Only the main thread prints the report, so the run log records it.
+- **How much**: Lines are lost when the process is killed from outside.
 
 ## Facts of the code with no recorded reason
 

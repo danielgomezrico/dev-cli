@@ -1,6 +1,6 @@
 # Log of the free-* runs
 
-Every run of `dev free`, `dev free-disk-space` and `dev free-ram-space` leaves its command, version, exit code, time and output in `~/.cache/dev/free-runs.log`, so that the scanners and the memory rules can be improved from what really happened.
+Every run of `dev free`, `dev ui`, `dev free-disk-space` and `dev free-ram-space` leaves its command, version, exit code, time and output in `~/.cache/dev/free-runs.log`, so that the scanners and the memory rules can be improved from what really happened.
 
 ## Decisions
 
@@ -12,7 +12,7 @@ Every run of `dev free`, `dev free-disk-space` and `dev free-ram-space` leaves i
 - **When**: 2026-12-31, accepted.
 - **Where**: `src/engine/run_log.rs` (`recorded`), `src/wiring/container.rs` (`recorded_if`), `src/wrappers/stdio.rs` (`with_transcript`, `ConsoleLogSink`), `src/main.rs`, `src/logger.rs` (`scrub_layout`), `src/wrappers/style.rs` (`strip_ansi`).
 - **How**: The stdio wrapper copies each printed text of the main thread into a transcript; `ConsoleLogSink` sends logger lines the same way. Colors are removed and secrets redacted before the line is written. A log that cannot be written gives a warning and never changes the exit code.
-- **How much**: 10 MB, then one older file `free-runs.log.1`. Local only. A run that is killed leaves no line, and the lines of `--verbose` come from worker threads and stay out; the deletion log has both.
+- **How much**: 10 MB, then one older file `free-runs.log.1`. Local only. A run that is killed leaves no line, and the lines of `--verbose` come from worker threads and stay out; the deletion log has both. A run of `dev ui` holds its closing report, not the lists that were on the screen.
 
 ### Record the tree that the screen showed
 

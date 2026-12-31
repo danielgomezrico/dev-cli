@@ -1,7 +1,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::picks::{DiskPick, MemoryPick, SwitchPick};
+use super::memory_pick::MemoryPick;
+use super::picks::DiskPick;
+use super::switch_pick::SwitchPick;
 use super::tab::{summary, Screen, Tab, Tick};
 use super::tween::{Tween, EASE};
 use super::work::{Backend, Event, Health, Job, Polled};
@@ -141,6 +143,10 @@ impl Shell {
         out
     }
 
+    pub fn is_busy(&self) -> bool {
+        self.job.is_some() || self.screens.iter().any(|s| s.is_busy())
+    }
+
     pub fn report(&self) -> Vec<String> {
         self.screens
             .iter()
@@ -202,6 +208,7 @@ impl TuiApp for Shell {
                 .map(|(i, s)| format!("{} {}", i + 1, s.title()))
                 .collect(),
             active: self.active,
+            hint: keys_row(&[("⇥", "tab"), ("r", "rescan"), ("?", "help")]),
         };
         let gauges = self.gauges();
         let page = *self.router.current();
@@ -280,6 +287,186 @@ impl Shell {
         match self.screens[self.active].on_key(key) {
             Flow::Abort => self.leave(),
             other => other,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Condvar, Mutex};
+
+    use super::*;
+    use crate::engine::ram::item::{Kind, RamItem, Status};
+    use crate::engine::ram::mothers::item_mother;
+    use crate::engine::safety::SafetyCtx;
+    use crate::engine::tree::SelectionTree;
+    use crate::engine::ui::work::{Applied, ResultRow, Say, SwitchItem};
+    use crate::wrappers::test_support::prop::*;
+
+    #[derive(Default)]
+    struct FakeBackend {
+        gate: Mutex<bool>,
+        opened: Condvar,
+        dies: bool,
+        freed: Mutex<Vec<String>>,
+    }
+
+    impl FakeBackend {
+        fn open_gate(&self) {
+            *self.gate.lock().unwrap() = true;
+            self.opened.notify_all();
+        }
+
+        fn wait_at_gate(&self) {
+            let gate = self.gate.lock().unwrap();
+            drop(self.opened.wait_while(gate, |open| !*open).unwrap());
+        }
+    }
+
+    impl Backend for FakeBackend {
+        fn health(&self) -> Health {
+            Health::default()
+        }
+
+        fn scan_disk(&self, _say: Say<'_>) -> Result<(SelectionTree, SafetyCtx), String> {
+            Err("no disk here".into())
+        }
+
+        fn free_disk(
+            &self,
+            _tree: &SelectionTree,
+            _safety: SafetyCtx,
+            _say: Say<'_>,
+        ) -> Result<Applied, String> {
+            Err("no disk here".into())
+        }
+
+        fn scan_memory(&self) -> Result<Vec<RamItem>, String> {
+            assert!(!self.dies, "the scan dies");
+            Ok(vec![
+                item_mother("safe", Kind::Orphan, Status::Safe),
+                item_mother("ask", Kind::Orphan, Status::Ask),
+                item_mother("blocked", Kind::Orphan, Status::Blocked),
+            ])
+        }
+
+        fn free_memory(&self, ids: &[String]) -> Result<Applied, String> {
+            self.wait_at_gate();
+            self.freed.lock().unwrap().extend(ids.iter().cloned());
+            let row = |id: &String| ResultRow {
+                ok: id != "ask",
+                what: id.clone(),
+                note: "note".into(),
+                bytes: 1 << 20,
+            };
+            Ok(Applied {
+                rows: ids.iter().map(row).collect(),
+                notes: Vec::new(),
+            })
+        }
+
+        fn switches(&self) -> Result<Vec<SwitchItem>, String> {
+            Ok(Vec::new())
+        }
+
+        fn flip(&self, _item: &SwitchItem) -> Result<Applied, String> {
+            Err("nothing to switch".into())
+        }
+    }
+
+    fn subject(backend: &Arc<FakeBackend>) -> Shell {
+        let mut shell = Shell::new(backend.clone());
+        settle(&mut shell);
+        shell
+    }
+
+    fn settle(shell: &mut Shell) -> Flow {
+        let started = Instant::now();
+        loop {
+            let flow = shell.on_tick();
+            if flow == Flow::Abort || !shell.is_busy() {
+                return flow;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "still busy");
+            std::thread::yield_now();
+        }
+    }
+
+    fn on_memory(backend: &Arc<FakeBackend>) -> Shell {
+        let mut shell = subject(backend);
+        shell.on_key(Key::Char('2'));
+        settle(&mut shell);
+        shell
+    }
+
+    #[test]
+    fn leaving_waits_for_the_running_work_and_then_reports_it() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut shell = on_memory(&backend);
+        shell.on_key(Key::SelectAll);
+        shell.on_key(Key::Enter);
+        assert_eq!(shell.on_key(Key::Char('y')), Flow::Continue);
+        assert_eq!(shell.on_key(Key::Quit), Flow::Continue);
+        assert_eq!(shell.on_tick(), Flow::Continue);
+        assert!(shell.render(100, 30).contains("Work is still running"));
+        backend.open_gate();
+        assert_eq!(settle(&mut shell), Flow::Abort);
+        assert_eq!(*backend.freed.lock().unwrap(), ["safe", "ask"]);
+        let report = shell.report();
+        assert_eq!(report[0], "Memory: 1 done, 1.00 MB, 1 kept");
+        assert_eq!(report[1], "  kept ask: note");
+    }
+
+    #[test]
+    fn leaving_during_a_scan_or_from_the_help_is_immediate() {
+        let mut shell = Shell::new(Arc::new(FakeBackend::default()));
+        assert_eq!(shell.on_key(Key::Char('?')), Flow::Continue);
+        assert_eq!(shell.on_key(Key::Quit), Flow::Abort);
+        assert!(shell.report().is_empty());
+    }
+
+    #[test]
+    fn a_failed_scan_is_shown_and_a_dead_worker_ends_the_screen_with_a_reason() {
+        let mut shell = subject(&Arc::new(FakeBackend::default()));
+        assert!(shell.render(100, 30).contains("no disk here"));
+        let dying = Arc::new(FakeBackend {
+            dies: true,
+            ..FakeBackend::default()
+        });
+        let mut shell = subject(&dying);
+        shell.on_key(Key::Char('2'));
+        assert_eq!(settle(&mut shell), Flow::Abort);
+        assert!(shell.failure.unwrap().contains("Memory"));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        fn no_order_of_keys_frees_a_blocked_item_or_frees_without_a_yes(
+            keys in collection::vec(
+                prop_sample::select(vec![
+                    Key::Char('1'), Key::Char('2'), Key::Char('3'), Key::Tab, Key::BackTab,
+                    Key::Char('?'), Key::Char('r'), Key::Space, Key::SelectAll, Key::SelectNone,
+                    Key::Enter, Key::Esc, Key::Filter, Key::Char('y'),
+                ]),
+                0..30,
+            ),
+        ) {
+            let backend = Arc::new(FakeBackend::default());
+            backend.open_gate();
+            let mut shell = subject(&backend);
+            for key in keys {
+                let before = backend.freed.lock().unwrap().len();
+                let screen = shell.render(100, 30);
+                let asked = screen.contains("confirm:");
+                if shell.on_key(key) == Flow::Abort || settle(&mut shell) == Flow::Abort {
+                    break;
+                }
+                let freed = backend.freed.lock().unwrap().clone();
+                prop_assert!(freed.len() == before || asked);
+                prop_assert!(!freed.contains(&"blocked".to_string()));
+            }
         }
     }
 }

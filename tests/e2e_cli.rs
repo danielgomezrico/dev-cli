@@ -124,6 +124,18 @@ fn free_ram_space_switches_an_mcp_server_off_and_on_in_an_isolated_home() {
 }
 
 #[test]
+fn dev_ui_without_a_terminal_names_the_commands_that_need_none() {
+    let out = subject().ui_without_a_terminal();
+    assert_eq!(out.code, 2, "{}", out.stdout);
+    assert!(
+        out.stdout.contains("dev ui needs a terminal"),
+        "{}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("dev agent plan"), "{}", out.stdout);
+}
+
+#[test]
 fn free_command_frees_memory_and_disk_in_one_run() {
     let robot = CliRobot::alone_hours_from_now(2);
     let orphan = robot.start_orphan();

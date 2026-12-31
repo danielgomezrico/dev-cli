@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::facts::{Facts, Limits};
+use super::item::{Action, Kind, RamItem, Status};
 use super::sources::{AgentRecord, Terminal};
 use super::tree::ProcTree;
 use crate::wrappers::proc_table::{FakeProcTable, ProcInfo};
@@ -87,5 +88,19 @@ impl FactsMother {
             state: state.into(),
             since_ms: Some((NOW_S - idle_s) * 1000),
         }
+    }
+}
+
+pub fn item_mother(id: &str, kind: Kind, status: Status) -> RamItem {
+    RamItem {
+        id: id.into(),
+        kind,
+        name: format!("program {id}"),
+        status,
+        why: "idle".into(),
+        bytes: 10 << 20,
+        procs: Vec::new(),
+        action: Action::Signal,
+        session: None,
     }
 }

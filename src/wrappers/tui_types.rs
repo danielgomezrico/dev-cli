@@ -145,6 +145,7 @@ pub struct TuiTreeNode {
 pub struct TuiTabs {
     pub titles: Vec<String>,
     pub active: usize,
+    pub hint: TuiLine,
 }
 
 #[derive(Debug, Clone, PartialEq)]

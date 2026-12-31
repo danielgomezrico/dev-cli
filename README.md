@@ -439,6 +439,7 @@ cargo install --git https://github.com/danielgomezrico/mdev-cli
 dev free --dry-run      # what one `dev free` would free: memory and disk, safe items only
 dev free-disk-space -n  # look first, zero bytes deleted
 dev free-ram-space      # list what holds memory for nothing, kills nothing
+dev ui                  # one screen for all of it: look, choose, free
 ```
 
 macOS or Linux. Every flag, keybinding, and safety rule: [docs/REFERENCE.md](docs/REFERENCE.md). Every scanner: [feature specs](docs/specs/features/free-disk-space.md).

@@ -5,7 +5,7 @@ use crate::engine::install_edit;
 use crate::wrappers::env;
 use crate::wrappers::fs;
 use crate::wrappers::prompt;
-use crate::wrappers::stdio::eprintln_out;
+use crate::wrappers::stdio::{self, eprintln_out};
 use crate::wrappers::sys;
 use crate::wrappers::tui;
 
@@ -13,7 +13,7 @@ use crate::wrappers::tui;
 pub use crate::wrappers::test_support::TempSandbox;
 
 pub fn is_interactive_terminal() -> bool {
-    sys::stdin_is_tty() && tui::stdout_is_tty()
+    !stdio::is_captured() && sys::stdin_is_tty() && tui::stdout_is_tty()
 }
 
 pub fn home_dir() -> std::path::PathBuf {

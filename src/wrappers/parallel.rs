@@ -26,7 +26,7 @@ where
 }
 
 pub fn spawn(work: impl FnOnce() + Send + 'static) {
-    std::thread::spawn(work);
+    std::thread::spawn(inherit_thread_env(work));
 }
 
 #[cfg(test)]

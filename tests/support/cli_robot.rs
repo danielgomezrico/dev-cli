@@ -476,6 +476,10 @@ impl CliRobot {
         }
     }
 
+    pub fn ui_without_a_terminal(&self) -> CliOut {
+        self.invoke(&["ui"])
+    }
+
     pub fn agent_plan_workspace(&self, categories_csv: &str) -> CliOut {
         let ws = self.workspace.to_string_lossy().into_owned();
         self.invoke(&["agent", "plan", &ws, "--only", categories_csv])

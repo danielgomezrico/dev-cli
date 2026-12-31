@@ -4,7 +4,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::engine::app_detector::discover_projects_in;
-use crate::engine::candidate::{display_path, outermost, Candidate, Category, ItemId, Tier};
+use crate::engine::candidate::{
+    display_path, outermost, Candidate, Category, ItemId, Outcome, Tier,
+};
 use crate::engine::config;
 use crate::engine::deletion_log::{self, log_entry};
 use crate::engine::executor::{self, ExecOptions};
@@ -12,6 +14,7 @@ use crate::engine::fs_size::{human_size, SizeMode};
 use crate::engine::models::ProjectType;
 use crate::engine::preview;
 use crate::engine::report;
+use crate::engine::safety::SafetyCtx;
 use crate::engine::scan::{self, ScanEvent};
 use crate::engine::text_ui;
 use crate::engine::trash;
@@ -61,6 +64,12 @@ pub struct Collected {
     pub projects: Vec<PathBuf>,
     pub candidates: Vec<Candidate>,
     pub warnings: Vec<String>,
+    pub safety: SafetyCtx,
+}
+
+pub enum Live {
+    Walked(usize),
+    Scan(ScanEvent),
 }
 
 pub fn needs_project_discovery(scanners: &[Box<dyn scan::Scanner>]) -> bool {
@@ -77,6 +86,14 @@ pub fn needs_project_discovery(scanners: &[Box<dyn scan::Scanner>]) -> bool {
 }
 
 pub fn collect(req: &ScanRequest<'_>, runner: &(dyn Runner + Sync)) -> Collected {
+    collect_live(req, runner, &|_| {})
+}
+
+pub fn collect_live(
+    req: &ScanRequest<'_>,
+    runner: &(dyn Runner + Sync),
+    live: &(dyn Fn(Live) + Sync),
+) -> Collected {
     let home = fs::home_dir();
     let roots = scan_roots(req.paths);
     let scanners: Vec<Box<dyn scan::Scanner>> = scan::all_scanners()
@@ -84,9 +101,15 @@ pub fn collect(req: &ScanRequest<'_>, runner: &(dyn Runner + Sync)) -> Collected
         .filter(|s| enabled(s.category(), req.only, req.skip))
         .collect();
     let projects: Vec<(ProjectType, PathBuf)> = if needs_project_discovery(&scanners) {
+        let mut walked = 0;
         roots
             .iter()
-            .flat_map(|r| collect_projects(r, &mut |_| {}))
+            .flat_map(|r| {
+                collect_projects(r, &mut |_| {
+                    walked += 1;
+                    live(Live::Walked(walked));
+                })
+            })
             .collect()
     } else {
         Vec::new()
@@ -108,13 +131,16 @@ pub fn collect(req: &ScanRequest<'_>, runner: &(dyn Runner + Sync)) -> Collected
     };
     let warnings: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let candidates = scan::run_all(&scanners, &ctx, &|ev| {
-        if let ScanEvent::Warn(cat, msg) = ev {
+        if let ScanEvent::Warn(cat, msg) = &ev {
             if let Ok(mut w_list) = warnings.lock() {
                 w_list.push(format!("{}: {msg}", cat.slug()));
             }
         }
+        live(Live::Scan(ev));
     });
+    let safety = ctx.safety();
     Collected {
+        safety,
         roots,
         projects: projects.into_iter().map(|(_, p)| p).collect(),
         candidates,
@@ -303,6 +329,57 @@ fn confirm_selection(tree: &mut SelectionTree, yes: bool, width: usize) -> Resul
     }
 }
 
+pub struct Deleted {
+    pub outcomes: Vec<Outcome>,
+    pub log: PathBuf,
+    pub log_error: Option<String>,
+}
+
+pub fn delete_selected(
+    tree: &SelectionTree,
+    items: &[ItemId],
+    safety: SafetyCtx,
+    runner: &(dyn Runner + Sync),
+    on_done: &(dyn Fn(&Outcome, u64) + Sync),
+) -> Result<Deleted, String> {
+    let cache = trash::cache_dir();
+    let _lock = match trash::lock(&cache) {
+        Ok(Some(l)) => l,
+        Ok(None) => {
+            return Err(
+                "another dev free-disk-space / dev agent clean is deleting right now; try again when it finishes."
+                    .into(),
+            );
+        }
+        Err(err) => {
+            return Err(format!(
+                "cannot take the clean lock in {}: {err}",
+                cache.display()
+            ));
+        }
+    };
+    trash::sweep(&cache);
+    let log = deletion_log::open_in(&cache, "free-disk-space");
+    let covered: HashSet<ItemId> = covered_by_parent(tree, items).into_iter().collect();
+    let opts = ExecOptions {
+        dry_run: false,
+        safety,
+        size_mode: SizeMode::Disk,
+        journal: cache,
+    };
+    let freed = AtomicU64::new(0);
+    let outcomes = executor::execute(tree, items, runner, &opts, &|o| {
+        log.record(&log_entry(tree, o, &covered));
+        let so_far = freed.fetch_add(o.bytes_freed, Ordering::Relaxed) + o.bytes_freed;
+        on_done(o, so_far);
+    });
+    Ok(Deleted {
+        outcomes,
+        log: log.path().to_path_buf(),
+        log_error: log.finish(),
+    })
+}
+
 fn execute_selected(
     tree: &SelectionTree,
     items: &[ItemId],
@@ -311,36 +388,9 @@ fn execute_selected(
     verbose: bool,
     started: Instant,
 ) -> i32 {
-    let cache = trash::cache_dir();
-    let _lock = match trash::lock(&cache) {
-        Ok(Some(l)) => l,
-        Ok(None) => {
-            e("another dev free-disk-space / dev agent clean is deleting right now; try again when it finishes.");
-            return 1;
-        }
-        Err(err) => {
-            e(format!(
-                "cannot take the clean lock in {}: {err}",
-                cache.display()
-            ));
-            return 1;
-        }
-    };
-    trash::sweep(&cache);
-    let log = deletion_log::open_in(&cache, "free-disk-space");
-    let covered: HashSet<ItemId> = covered_by_parent(tree, items).into_iter().collect();
     let planned = tree.totals().selected_bytes;
-    let opts = ExecOptions {
-        dry_run: false,
-        safety: ctx.safety(),
-        size_mode: SizeMode::Disk,
-        journal: cache,
-    };
     let bar = progress_bar(items.len() as u64, "deleting…");
-    let freed = AtomicU64::new(0);
-    let outcomes = executor::execute(tree, items, runner, &opts, &|o| {
-        log.record(&log_entry(tree, o, &covered));
-        let so_far = freed.fetch_add(o.bytes_freed, Ordering::Relaxed) + o.bytes_freed;
+    let deleted = delete_selected(tree, items, ctx.safety(), runner, &|o, so_far| {
         bar.inc(1);
         let cand = tree.candidate(o.item);
         bar.set_message(format!(
@@ -358,18 +408,23 @@ fn execute_selected(
         }
     });
     bar.finish_and_clear();
-    let log_path = log.path().to_path_buf();
-    let log_error = log.finish();
-    let summary = report::summarize(tree, &outcomes);
+    let deleted = match deleted {
+        Ok(deleted) => deleted,
+        Err(why) => {
+            e(why);
+            return 1;
+        }
+    };
+    let summary = report::summarize(tree, &deleted.outcomes);
     print_out(&report::render(&summary, started.elapsed(), false));
-    match log_error {
+    match deleted.log_error {
         None => println_out(&dimmed(&format!(
             "Deletion log: {}  (dev free-disk-space --log)",
-            log_path.display()
+            deleted.log.display()
         ))),
         Some(err) => w(format!(
             "could not write the deletion log {}: {err}",
-            log_path.display()
+            deleted.log.display()
         )),
     }
     i32::from(!summary.failures.is_empty())

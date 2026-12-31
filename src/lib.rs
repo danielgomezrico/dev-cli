@@ -86,6 +86,7 @@ pub mod commands {
     pub mod free_disk_space;
     pub mod free_ram_space;
     pub mod install;
+    pub mod ui;
 }
 
 pub mod wiring {

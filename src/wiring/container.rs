@@ -8,6 +8,7 @@ use crate::commands::agent::{
     SkillArgs, StatusArgs,
 };
 use crate::commands::install::{Agent, InstallArgs};
+use crate::commands::ui::LiveBackend;
 use crate::engine::agent_service::ConfigReq;
 use crate::engine::candidate::Category;
 use crate::engine::free_disk_space_service::{FreeDiskSpaceOptions, FreeDiskSpaceRuntime};
@@ -139,7 +140,7 @@ pub fn dispatch_argv(argv: &[String], injector: &Injector) -> i32 {
         }
         CliParseOutcome::Action(action) => {
             let free = match &action {
-                CliAction::Free(_) | CliAction::Ram(_) => true,
+                CliAction::Free(_) | CliAction::Ram(_) | CliAction::Ui(_) => true,
                 CliAction::FreeDiskSpace(req) => !req.log,
                 _ => false,
             };
@@ -176,6 +177,14 @@ fn run_action(action: CliAction, services: &RuntimeServices) -> i32 {
             },
             &services.probes(&fs::home_dir()),
         ),
+        CliAction::Ui(req) => commands::ui::run(LiveBackend {
+            runner: Arc::clone(&services.runner),
+            clock: Arc::clone(&services.clock),
+            table: Arc::clone(&services.proc_table),
+            home: fs::home_dir(),
+            paths: req.paths,
+            only: req.only.into_iter().map(map_category).collect(),
+        }),
         CliAction::FreeDiskSpace(req) => run_free_disk_space_action(req, services),
         CliAction::Config(act) => {
             let mapped = match act {

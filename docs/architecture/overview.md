@@ -6,7 +6,7 @@
 
 - `wiring` (`src/main.rs`, `src/lib.rs`, `src/wiring/*`, `tests/*`): entry points, dependency injection container wiring, and integration tests (`may_use: ["*"]`).
 - `logger` (`src/logger.rs`): bare-name logger `d`, `w`, `e` with secret scrubbing and pluggable sink (`seen_by_all: true`, `may_use: []`).
-- `commands` (`src/commands/<module>/*`): isolated CLI subcommand controllers (`free`, `free-disk-space`, `free-ram-space`, `agent`, `config`, `install`), forbidden from importing sibling command modules (`may_use: ["engine"]`).
+- `commands` (`src/commands/<module>/*`): isolated CLI subcommand controllers (`free`, `ui`, `free-disk-space`, `free-ram-space`, `agent`, `config`, `install`), forbidden from importing sibling command modules (`may_use: ["engine"]`).
 - `engine` (`src/engine/*`): domain models, pure safety/selection/classification rules, typed router, and scan/clean/config/install orchestration services (`may_use: ["wrappers"]`).
 - `wrappers` (`src/wrappers/*`): coarse domain-shaped wrappers over every third-party crate and OS/storage/process/terminal interface, exposing only our own types (`may_use: []`).
 

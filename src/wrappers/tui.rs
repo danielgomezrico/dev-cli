@@ -153,6 +153,13 @@ fn draw_bar(tabs: TuiTabs, gauges: Vec<TuiGauge>, frame: &mut Frame, area: Rect)
                 .add_modifier(Modifier::BOLD | Modifier::REVERSED),
         );
     frame.render_widget(widget, tabs_area);
+    let hint = to_line(tabs.hint).right_aligned();
+    let room = Rect {
+        x: tabs_area.right().saturating_sub(hint.width() as u16),
+        width: (hint.width() as u16).min(tabs_area.width),
+        ..tabs_area
+    };
+    frame.render_widget(hint, room);
     let cells = Layout::horizontal(gauges.iter().map(|_| Constraint::Fill(1)))
         .spacing(2)
         .split(gauges_area);
@@ -536,6 +543,7 @@ mod tests {
             let tabs = ratio.map(|_| TuiTabs {
                 titles: vec!["Disk".into(), "Memory".into()],
                 active: 1,
+                hint: TuiLine::plain("? help"),
             });
             let gauges = ratio
                 .map(|ratio| TuiGauge {

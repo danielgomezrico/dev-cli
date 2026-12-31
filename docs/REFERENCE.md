@@ -18,6 +18,22 @@ dev free --limit 100                         # rows to print, 20 by default
 - The scan covers the home folder and can take a minute or more on a full disk; memory is freed first.
 - Exit 0 done or nothing to free, 1 when one half could not run (`memory_error`, `disk_error`) or no item could be freed, 2 usage error.
 
+## One screen for everything
+
+`dev ui [PATH...] [--only <cats>]` opens a full-screen app. It scans in the background, and nothing is deleted, ended or switched before you say yes.
+
+| Tab | Shows | Starts checked |
+|---|---|---|
+| **Disk** | the tree of `dev free-disk-space` | everything but the ◆ tier |
+| **Memory** | the processes of `dev free-ram-space`, by kind | `safe` items; `blocked` ones are locked |
+| **Startup & MCP** | login items, MCP servers of your agents, system items | one switch at a time |
+
+- Keys: `Tab` or `1` `2` `3` change the tab, `r` scans again, `?` shows all keys, `q` leaves. The rest is as in [Keys](#keys).
+- The bars at the top show free disk and memory, green, yellow or red by the limits of `dev config`.
+- `q` during a deletion waits until it is done. Afterwards the terminal shows what was freed and what was kept.
+- A disk list older than 10 minutes is scanned again instead of deleted. System items show their `sudo` command and change nothing.
+- `--only` limits the Disk tab. Exit 0 done, 1 when the screen or its work failed, 2 with no terminal.
+
 ## How it works
 
 `dev free-disk-space [PATH...]` is the one command to keep a developer machine clean. It runs in five steps:
@@ -75,7 +91,7 @@ Every real run of `dev free-disk-space` and `dev agent clean` appends to `~/.cac
 
 ### Run log
 
-Every run of `dev free`, `dev free-disk-space` and `dev free-ram-space`, dry runs and usage errors included, adds one JSON object to `~/.cache/dev/free-runs.log` (`$XDG_CACHE_HOME/dev/free-runs.log` when set) with `ts`, `version`, `args`, `cwd`, `exit`, `elapsed_ms` and `output`. The output has no colors, secrets are redacted, and the tree of the full-screen view is added with its final marks. The file stays on this machine and rotates to `free-runs.log.1` at 10 MB. In this repository, `make logs_runs LAST=20` prints the last runs.
+Every run of `dev free`, `dev ui`, `dev free-disk-space` and `dev free-ram-space`, dry runs and usage errors included, adds one JSON object to `~/.cache/dev/free-runs.log` (`$XDG_CACHE_HOME/dev/free-runs.log` when set) with `ts`, `version`, `args`, `cwd`, `exit`, `elapsed_ms` and `output`. The output has no colors, secrets are redacted, and the tree of the full-screen view is added with its final marks. The file stays on this machine and rotates to `free-runs.log.1` at 10 MB. In this repository, `make logs_runs LAST=20` prints the last runs.
 
 ### Safety
 

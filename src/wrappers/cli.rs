@@ -77,7 +77,7 @@ pub(super) enum RawAgent {
     name = "dev",
     disable_version_flag = true,
     about = "dev — find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators.\nWith no command: disk status (agents: see `dev agent`).",
-    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free                  # free memory and disk now, safe items only\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev free-ram-space        # memory that can be freed\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
+    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free                  # free memory and disk now, safe items only\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev free-ram-space        # memory that can be freed\n  dev ui                    # all of it on one screen\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
 )]
 pub(super) struct RawCli {
     #[command(subcommand)]
@@ -101,6 +101,21 @@ pub(super) enum RawCommands {
         after_help = "Examples:\n  dev free-ram-space                    # what can be freed, with ids\n  dev free-ram-space clean --safe       # free every safe item\n  dev free-ram-space clean <id>...      # free chosen items\n  dev free-ram-space startup list       # what starts at login\n  dev free-ram-space mcp list           # MCP servers, their copies and memory\n  dev free-ram-space history            # what filled memory before"
     )]
     FreeRamSpace(RawRamArgs),
+    #[command(
+        about = "Open one full-screen view to free disk and memory and to switch startup items and MCP servers",
+        after_help = "Needs a terminal. Agents: see `dev agent` and `dev free`.\n\nExamples:\n  dev ui\n  dev ui ~/projects      # where the Disk tab looks for projects"
+    )]
+    Ui {
+        #[arg(help = "Folders to search for projects (default: the current one)")]
+        paths: Vec<PathBuf>,
+        #[arg(
+            long,
+            value_enum,
+            value_delimiter = ',',
+            help = "Show only these categories in the Disk tab"
+        )]
+        only: Vec<RawCategory>,
+    },
     #[command(about = "AI-agent interface: status, plan, clean (TOON output, never prompts)")]
     Agent(RawAgentArgs),
     #[command(about = "Show or change settings (disk thresholds, plan limits)")]

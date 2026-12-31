@@ -46,6 +46,10 @@ pub fn with_captured_io<R>(stdin: &str, f: impl FnOnce() -> R) -> (R, String, St
     (result, io.stdout, io.stderr)
 }
 
+pub fn is_captured() -> bool {
+    CAPTURED.with(|slot| slot.borrow().is_some())
+}
+
 pub fn print_out(text: &str) {
     transcribe(text);
     let captured = CAPTURED.with(|slot| {

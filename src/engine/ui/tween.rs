@@ -47,3 +47,37 @@ impl Tween {
         self.progress(now) < 1.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wrappers::test_support::prop::*;
+
+    fn subject(from: u64, to: u64) -> Tween {
+        let mut tween = Tween::new(from, EASE);
+        tween.retarget(to, tween.since);
+        tween
+    }
+
+    #[test]
+    fn it_starts_at_the_old_value_and_rests_on_the_new_one() {
+        let tween = subject(10, 90);
+        assert_eq!(tween.value(tween.since), 10);
+        assert!(tween.running(tween.since));
+        assert_eq!(tween.value(tween.since + EASE), 90);
+        assert!(!tween.running(tween.since + EASE));
+    }
+
+    proptest! {
+        #[test]
+        fn it_never_leaves_the_range_between_both_values(
+            from in 0u64..1 << 50,
+            to in 0u64..1 << 50,
+            at in 0u64..400,
+        ) {
+            let tween = subject(from, to);
+            let value = tween.value(tween.since + Duration::from_millis(at));
+            prop_assert!((from.min(to)..=from.max(to)).contains(&value));
+        }
+    }
+}

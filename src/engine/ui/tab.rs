@@ -30,6 +30,7 @@ pub trait Screen {
     fn input_mode(&self) -> TuiInputMode;
     fn wait(&self) -> std::time::Duration;
     fn is_applying(&self) -> bool;
+    fn is_busy(&self) -> bool;
     fn history(&self) -> &[Applied];
 }
 
@@ -144,15 +145,7 @@ fn plain(header: TuiLine, items: Vec<TuiTreeNode>, details: Vec<TuiLine>) -> Tui
         header,
         items,
         details,
-        footer: vec![
-            TuiLine::default(),
-            keys_row(&[
-                ("r", "rescan"),
-                ("⇥", "next tab"),
-                ("?", "help"),
-                ("q", "quit"),
-            ]),
-        ],
+        footer: vec![TuiLine::default(), keys_row(&[("q", "quit")])],
         modal: None,
     }
 }
@@ -206,10 +199,15 @@ fn done_view(applied: &Applied) -> TuiFrameView {
         })
         .collect();
     let details = applied.notes.iter().map(|n| TuiLine::plain(n.clone()));
+    let (mark, color) = if applied.failed() > 0 {
+        ("!", TuiColor::Yellow)
+    } else {
+        ("✓", TuiColor::Green)
+    };
     plain(
         TuiLine::styled(
-            format!(" ✓ {} ", summary(applied)),
-            TuiStyle::new().fg(TuiColor::Green).bold(),
+            format!(" {mark} {} ", summary(applied)),
+            TuiStyle::new().fg(color).bold(),
         ),
         items,
         details.collect(),
@@ -333,6 +331,10 @@ impl<P: Pick> Screen for Tab<P> {
 
     fn is_applying(&self) -> bool {
         matches!(self.stage, Stage::Applying(_))
+    }
+
+    fn is_busy(&self) -> bool {
+        matches!(self.stage, Stage::Scanning(_) | Stage::Applying(_))
     }
 
     fn history(&self) -> &[Applied] {

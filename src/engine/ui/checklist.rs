@@ -13,7 +13,7 @@ pub enum Mark {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
+pub struct Choice {
     pub key: String,
     pub label: String,
     pub note: String,
@@ -25,7 +25,7 @@ pub struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     pub title: String,
-    pub entries: Vec<Entry>,
+    pub entries: Vec<Choice>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub struct Sum {
 }
 
 impl Sum {
-    fn of<'a>(entries: impl Iterator<Item = &'a Entry>) -> Self {
+    fn of<'a>(entries: impl Iterator<Item = &'a Choice>) -> Self {
         entries.fold(Self::default(), |sum, e| Self {
             entries: sum.entries + 1,
             bytes: sum.bytes.saturating_add(e.bytes.unwrap_or(0)),
@@ -74,11 +74,11 @@ impl Checklist {
         self.sections.is_empty()
     }
 
-    fn entries(&self) -> impl Iterator<Item = &Entry> {
+    fn entries(&self) -> impl Iterator<Item = &Choice> {
         self.sections.iter().flat_map(|s| s.entries.iter())
     }
 
-    pub fn chosen(&self) -> Vec<&Entry> {
+    pub fn chosen(&self) -> Vec<&Choice> {
         self.entries().filter(|e| e.mark == Mark::On).collect()
     }
 
@@ -98,7 +98,7 @@ impl Checklist {
         self.sections.get(self.focused_id()?)
     }
 
-    pub fn focused(&self) -> Option<&Entry> {
+    pub fn focused(&self) -> Option<&Choice> {
         let at = self.focused_id()?.checked_sub(self.sections.len())?;
         self.entries().nth(at)
     }
@@ -153,11 +153,7 @@ impl Checklist {
         let all = Sum::of(section.entries.iter());
         vec![
             TuiLine::styled(section.title.clone(), TuiStyle::new().bold()),
-            TuiLine::plain(format!(
-                "{} entries, {}",
-                all.entries,
-                human_size(all.bytes)
-            )),
+            TuiLine::plain(size_of(all)),
         ]
     }
 
@@ -189,14 +185,26 @@ impl Checklist {
     }
 }
 
-fn mark_all<'a>(entries: impl Iterator<Item = &'a mut Entry>, on: bool) {
+fn size_of(sum: Sum) -> String {
+    let entries = count(sum.entries, "entry", "entries");
+    if sum.bytes == 0 {
+        return entries;
+    }
+    format!("{entries}, {}", human_size(sum.bytes))
+}
+
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn mark_all<'a>(entries: impl Iterator<Item = &'a mut Choice>, on: bool) {
     let mark = if on { Mark::On } else { Mark::Off };
     entries
         .filter(|e| e.mark != Mark::Locked)
         .for_each(|e| e.mark = mark);
 }
 
-fn matches(section: &Section, entry: &Entry, wanted: &str) -> bool {
+fn matches(section: &Section, entry: &Choice, wanted: &str) -> bool {
     wanted.is_empty()
         || [&section.title, &entry.label, &entry.note]
             .iter()
@@ -204,7 +212,7 @@ fn matches(section: &Section, entry: &Entry, wanted: &str) -> bool {
 }
 
 fn section_line(section: &Section, width: usize) -> TuiLine {
-    let open: Vec<&Entry> = section
+    let open: Vec<&Choice> = section
         .entries
         .iter()
         .filter(|e| e.mark != Mark::Locked)
@@ -221,12 +229,16 @@ fn section_line(section: &Section, width: usize) -> TuiLine {
         TuiSpan::styled(mark, style),
         TuiSpan::styled(section.title.clone(), TuiStyle::new().bold()),
         &format!("{on} of {}", section.entries.len()),
-        &human_size(sum.bytes),
+        &if sum.bytes == 0 {
+            String::new()
+        } else {
+            human_size(sum.bytes)
+        },
         width.saturating_sub(4),
     )
 }
 
-fn entry_line(entry: &Entry, width: usize) -> TuiLine {
+fn entry_line(entry: &Choice, width: usize) -> TuiLine {
     let (mark, style, text) = match entry.mark {
         Mark::On => ("[x]", TuiStyle::new().fg(TuiColor::Green), TuiStyle::new()),
         Mark::Off => ("[ ]", TuiStyle::new().dim(), TuiStyle::new()),
@@ -269,8 +281,8 @@ mod tests {
     use super::*;
     use crate::wrappers::test_support::prop::*;
 
-    fn entry(key: &str, mark: Mark, bytes: u64) -> Entry {
-        Entry {
+    fn entry(key: &str, mark: Mark, bytes: u64) -> Choice {
+        Choice {
             key: key.into(),
             label: format!("program {key}"),
             note: "idle for 5h".into(),

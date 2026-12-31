@@ -7,6 +7,7 @@ use super::cli_types::{
     CliAction, CliAgent, CliCategory, CliCleanReq, CliConfigAction, CliField, CliFreeDiskSpaceReq,
     CliFreeReq, CliHookKind, CliInstallReq, CliMcpReq, CliMcpTool, CliPlanReq, CliRamAction,
     CliRamCleanReq, CliRamListReq, CliRamStatus, CliSkillReq, CliStatusFilter, CliStatusReq,
+    CliUiReq,
 };
 
 impl From<RawCategory> for CliCategory {
@@ -83,6 +84,10 @@ impl From<RawCli> for CliAction {
                 warn: None,
                 critical: None,
                 identify: true,
+            }),
+            Some(RawCommands::Ui { paths, only }) => CliAction::Ui(CliUiReq {
+                paths,
+                only: only.into_iter().map(Into::into).collect(),
             }),
             Some(RawCommands::Free(f)) => CliAction::Free(CliFreeReq {
                 paths: f.paths,

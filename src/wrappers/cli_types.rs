@@ -174,8 +174,15 @@ pub enum CliRamAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliUiReq {
+    pub paths: Vec<PathBuf>,
+    pub only: Vec<CliCategory>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliAction {
     Free(CliFreeReq),
+    Ui(CliUiReq),
     Ram(CliRamAction),
     FreeDiskSpace(CliFreeDiskSpaceReq),
     AgentStatus(CliStatusReq),

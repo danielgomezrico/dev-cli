@@ -3,6 +3,8 @@ use std::time::Instant;
 
 use crate::engine::disk::Volume;
 use crate::engine::ram::item::RamItem;
+use crate::engine::ram::mcp::config::Tool;
+use crate::engine::safety::SafetyCtx;
 use crate::engine::tree::SelectionTree;
 use crate::wrappers::proc_table::MemoryState;
 
@@ -61,7 +63,7 @@ pub struct Health {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwitchKind {
     Startup { sudo: Option<String> },
-    Mcp { tool: &'static str, copies: u64 },
+    Mcp { tool: Tool, copies: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,8 +76,13 @@ pub struct SwitchItem {
 
 pub trait Backend: Send + Sync {
     fn health(&self) -> Health;
-    fn scan_disk(&self, say: Say<'_>) -> Result<SelectionTree, String>;
-    fn free_disk(&self, tree: &SelectionTree, say: Say<'_>) -> Result<Applied, String>;
+    fn scan_disk(&self, say: Say<'_>) -> Result<(SelectionTree, SafetyCtx), String>;
+    fn free_disk(
+        &self,
+        tree: &SelectionTree,
+        safety: SafetyCtx,
+        say: Say<'_>,
+    ) -> Result<Applied, String>;
     fn scan_memory(&self) -> Result<Vec<RamItem>, String>;
     fn free_memory(&self, ids: &[String]) -> Result<Applied, String>;
     fn switches(&self) -> Result<Vec<SwitchItem>, String>;
@@ -138,6 +145,10 @@ mod tests {
         Job::new()
     }
 
+    fn said_step(label: &str, text: &str, done: bool) -> Event<u8> {
+        Event::Said(Step::new(label, text, done))
+    }
+
     #[test]
     fn a_worker_that_dies_is_lost_and_not_running_for_ever() {
         let (outbox, mut job) = subject();
@@ -157,7 +168,7 @@ mod tests {
         ) {
             let (outbox, mut job) = subject();
             for (label, text, done) in &said {
-                outbox.send(Event::Said(Step::new(label, text, *done))).unwrap();
+                outbox.send(said_step(label, text, *done)).unwrap();
             }
             prop_assert!(matches!(job.poll(), Polled::Running));
             for step in &job.steps {

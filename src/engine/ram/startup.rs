@@ -122,6 +122,15 @@ pub fn list(
     out
 }
 
+pub fn sudo_command(item: &StartupItem, uid: u32) -> String {
+    let verb = if item.on { "disable" } else { "enable" };
+    format!(
+        "sudo launchctl {verb} {}/{}",
+        domain(item.owner, uid),
+        item.name
+    )
+}
+
 pub fn switch(
     runner: &dyn Runner,
     items: &[StartupItem],
@@ -138,7 +147,7 @@ pub fn switch(
     }
     let target = format!("{}/{name}", domain(item.owner, uid));
     if item.owner == Owner::System {
-        return Switched::NeedsSudo(format!("sudo launchctl {verb} {target}"));
+        return Switched::NeedsSudo(sudo_command(item, uid));
     }
     let out = runner.run_timeout(LAUNCHCTL, &[verb, &target], None, PROBE);
     if out.is_success() {
