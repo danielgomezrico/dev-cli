@@ -62,7 +62,7 @@
 - **When**: 2026-12-31, recorded.
 - **Where**: `src/engine/ram/mcp/switch.rs`, `src/engine/ram/mcp/config.rs`, `src/wrappers/process.rs` (`run_input`), `src/wrappers/fs.rs` (`replace_contents`), `src/wrappers/toml.rs` (`set_bool_in`).
 - **How**: The entry is stored before it is removed and dropped from the store when the removal fails. A config that does not parse is never written.
-- **How much**: Open sessions keep a server until they restart. Never part of `--safe`.
+- **How much**: Open sessions keep a server until they restart. Never part of `--safe`. Claude Code refuses an entry on stdin inside a session, so that its user sees each new server; `dev` does not go around that, keeps the entry and asks for a terminal outside.
 
 ### Memory history comes from the reports that macOS already writes
 

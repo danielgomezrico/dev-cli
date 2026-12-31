@@ -9,6 +9,9 @@ const LAUNCHERS: &[&str] = &[
 ];
 
 fn marks(server: &Server) -> Vec<&str> {
+    if server.words.first().is_some_and(|w| w.starts_with("http")) {
+        return Vec::new();
+    }
     server
         .words
         .iter()
@@ -17,7 +20,7 @@ fn marks(server: &Server) -> Vec<&str> {
             0 => w.rsplit('/').next().unwrap_or(w),
             _ => w.as_str(),
         })
-        .filter(|w| !w.starts_with('-') && !w.starts_with("http") && !LAUNCHERS.contains(w))
+        .filter(|w| !w.starts_with('-') && !LAUNCHERS.contains(w))
         .collect()
 }
 

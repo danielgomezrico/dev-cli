@@ -43,6 +43,10 @@ pub struct Switchboard<'a> {
 
 type Step = Result<Option<(Outcome, String)>, String>;
 
+fn kept_note(error: &str) -> String {
+    format!("{error} Nothing is lost: ask the user to run the same command in a terminal outside Claude Code")
+}
+
 fn already(note: &str) -> Step {
     Ok(Some((Outcome::Already, note.to_string())))
 }
@@ -198,7 +202,11 @@ impl Switchboard<'_> {
                     self.keep(tool, name, None)?;
                     return Err(e);
                 }
-                changed("open sessions keep it until they restart")
+                changed(if tool == Tool::Claude {
+                    "open sessions keep it until they restart; turn it on again from a terminal outside Claude Code"
+                } else {
+                    "open sessions keep it until they restart"
+                })
             }
             (true, None, Some(entry)) => {
                 self.add_global(tool, &file, doc, name, entry)?;
@@ -232,7 +240,9 @@ impl Switchboard<'_> {
     ) -> Result<(), String> {
         if tool == Tool::Claude {
             let text = json::to_minified_string(&entry);
-            return self.claude(&["mcp", "add-json", "-s", "user", name, "-"], &text, None);
+            return self
+                .claude(&["mcp", "add-json", "-s", "user", name, "-"], &text, None)
+                .map_err(|e| kept_note(&e));
         }
         config::put(tool, &mut doc, name, entry);
         self.save(file, &doc, PLAIN)
@@ -326,7 +336,8 @@ impl Switchboard<'_> {
             (true, None, Some(entry)) => {
                 let text = json::to_minified_string(&entry);
                 let args = ["mcp", "add-json", "-s", "local", name, "-"];
-                self.claude(&args, &text, Some(project))?;
+                self.claude(&args, &text, Some(project))
+                    .map_err(|e| kept_note(&e))?;
                 changed("private to you in this project")
             }
             (false, Some(entry), known) => {

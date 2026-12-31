@@ -109,6 +109,12 @@ fn claude_entry_is_kept_when_removed_and_dropped_from_the_store_when_that_fails(
     let done = board.switch(&[Tool::Claude], "docs", false, None);
     assert_eq!(outcome(&done), [Outcome::Changed]);
     assert!(world.read("store.json").contains("docs-mcp"));
+
+    fs::atomic_write(&world.home.path().join(".claude.json"), "t", "{}").unwrap();
+    let refused = board.switch(&[Tool::Claude], "docs", true, None);
+    assert_eq!(outcome(&refused), [Outcome::Failed]);
+    assert!(refused[0].note.contains("outside Claude Code"));
+    assert!(world.read("store.json").contains("docs-mcp"));
 }
 
 #[test]
@@ -189,4 +195,9 @@ fn copies_are_counted_once_and_only_for_the_tool_that_runs_them() {
     assert_eq!(running::copies(&server(Tool::Claude), &tree), (1, 20 << 20));
     assert_eq!(running::copies(&server(Tool::Codex), &tree), (1, 10 << 20));
     assert_eq!(running::copies(&server(Tool::Gemini), &tree), (0, 0));
+    let remote = Server {
+        words: vec!["https://docs.example/mcp".into()],
+        ..server(Tool::Claude)
+    };
+    assert_eq!(running::copies(&remote, &tree), (0, 0));
 }

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use super::facts::Facts;
 use super::item::{ago, Action, Draft, Kind, RamItem, Status};
 use super::names;
+use crate::wrappers::proc_table::ProcInfo;
 
 pub fn models(facts: &Facts) -> Vec<RamItem> {
     facts
@@ -57,7 +58,7 @@ pub fn services(facts: &Facts) -> Vec<RamItem> {
             let verdict = (
                 Status::Ask,
                 format!(
-                    "runs since login, {}; stays off until the next login",
+                    "starts at login, up {}; stays off until the next login",
                     ago(facts.age_s(*pid))
                 ),
             );
@@ -81,23 +82,37 @@ fn holds_model(facts: &Facts, pids: &[i32]) -> bool {
             .any(|p| p.args.contains("llama-server"))
 }
 
+fn is_main(p: &ProcInfo, bundle: &str) -> bool {
+    p.ppid == 1 && p.exe[bundle.len()..].starts_with("/Contents/MacOS/")
+}
+
+fn app_tree(facts: &Facts, mains: &[i32], bundle: &str) -> Vec<i32> {
+    let of_other_app = |pid: &i32| {
+        facts
+            .tree
+            .get(*pid)
+            .and_then(names::bundle)
+            .is_some_and(|(path, _)| path != bundle)
+    };
+    mains
+        .iter()
+        .flat_map(|pid| facts.tree.subtree(*pid))
+        .filter(|pid| !of_other_app(pid))
+        .collect()
+}
+
 pub fn apps(facts: &Facts) -> Vec<RamItem> {
-    let mut bundles: BTreeMap<&str, (&str, Vec<i32>, bool)> = BTreeMap::new();
+    let mut open: BTreeMap<&str, (&str, Vec<i32>)> = BTreeMap::new();
     for p in facts.tree.own() {
-        if let Some((path, name)) = names::bundle(p) {
-            let entry = bundles.entry(path).or_insert((name, Vec::new(), false));
-            entry.1.push(p.pid);
-            entry.2 |= p.ppid == 1 && p.exe[path.len()..].starts_with("/Contents/MacOS/");
+        if let Some((path, name)) = names::bundle(p).filter(|(path, _)| is_main(p, path)) {
+            open.entry(path).or_insert((name, Vec::new())).1.push(p.pid);
         }
     }
     let agent_runs = facts.tree.own().any(|p| names::agent(p) == Some("claude"));
-    bundles
-        .into_iter()
-        .filter(|(_, (_, _, is_open))| *is_open)
-        .filter_map(|(path, (name, own, _))| {
-            let mut pids: Vec<i32> = own.iter().flat_map(|p| facts.tree.subtree(*p)).collect();
-            pids.sort_unstable_by(|a, b| b.cmp(a));
-            pids.dedup();
+    open.into_iter()
+        .filter_map(|(path, (name, mut mains))| {
+            mains.sort_unstable();
+            let pids = app_tree(facts, &mains, path);
             let why = if name == "Claude" && agent_runs {
                 "its memory grows next to CLI agents; asks before it loses work"
             } else {

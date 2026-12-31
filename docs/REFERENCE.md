@@ -116,7 +116,7 @@ dev free-ram-space history [--days 7]             # biggest programs in the low-
 
 - Memory is the physical footprint, compressed and swapped pages included, so it is higher than in `ps`.
 - `clean` scans again and compares pid and start time before each signal. Leftovers get TERM, then KILL after 3 s. Apps get a normal quit and are never forced. A closed session prints the command that resumes it; an unsent draft in its prompt is lost.
-- `mcp disable` on Claude and Gemini moves the entry to `~/.config/dev/mcp-off.json` (mode 0600), and `enable` moves it back; Codex and opencode have their own switch. Open sessions keep a server until they restart. An entry with environment values or headers is never copied into a project file.
+- `mcp disable` on Claude and Gemini moves the entry to `~/.config/dev/mcp-off.json` (mode 0600), and `enable` moves it back; Codex and opencode have their own switch. Open sessions keep a server until they restart. Claude Code accepts `enable` only from a terminal outside its sessions; until then the entry stays in `mcp-off.json`. An entry with environment values or headers is never copied into a project file.
 - `startup disable` applies at the next login. System items print the `sudo` command and change nothing.
 - Freed items are added to `~/.cache/dev/free-ram-space.log`.
 - On Linux: leftovers, sessions, daemons, models and MCP servers.

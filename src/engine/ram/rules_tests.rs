@@ -262,6 +262,27 @@ fn app_or_daemon_that_hosts_an_agent_is_blocked() {
     assert_eq!(only(&above).why, "you run inside it");
 }
 
+#[test]
+fn helper_of_another_app_does_not_block_the_browser_that_started_it() {
+    let f = facts(vec![
+        ProcMother::app(10, "Browser"),
+        ProcInfo {
+            ppid: 10,
+            ..ProcMother::app(11, "Vault")
+        },
+        ProcMother::app(20, "Vault"),
+    ]);
+    let items = subject(&f);
+    assert_eq!(items.len(), 2);
+    for item in &items {
+        assert_eq!(
+            (item.status, item.procs.len()),
+            (Status::Ask, 1),
+            "{item:?}"
+        );
+    }
+}
+
 struct World {
     table: FakeProcTable,
     runner: FakeRunner,

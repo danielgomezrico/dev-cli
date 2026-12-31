@@ -67,33 +67,32 @@ impl Facts {
             probes.table.self_pid(),
             probes.table.uid(),
         );
-        let ((launchd, models), terminals) = parallel::both(
-            || {
-                (
-                    launchd(probes.runner),
-                    models(probes.runner, limits.llama_port),
-                )
-            },
-            || terminals(probes.runner),
-        );
         let mut facts = Self {
             now_ms,
             sessions: claude_sessions(probes.home),
             login_items: launch_agents(probes.home),
             tree,
             limits,
-            launchd,
-            terminals,
-            models,
+            launchd: launchd(probes.runner),
+            terminals: Vec::new(),
+            models: Vec::new(),
             sockets: None,
             busy: HashSet::new(),
         };
         let watched = facts.watched();
-        let (sockets, ()) = parallel::both(
-            || sockets(probes.runner, &watched),
-            || probes.table.pause(CPU_SAMPLE),
+        let port = facts.limits.llama_port;
+        let ((sockets, ()), (terminals, models)) = parallel::both(
+            || {
+                parallel::both(
+                    || sockets(probes.runner, &watched),
+                    || probes.table.pause(CPU_SAMPLE),
+                )
+            },
+            || parallel::both(|| terminals(probes.runner), || models(probes.runner, port)),
         );
         facts.sockets = sockets;
+        facts.terminals = terminals;
+        facts.models = models;
         facts.busy = watched
             .into_iter()
             .filter(|pid| {
@@ -184,15 +183,16 @@ fn claude_sessions(home: &Path) -> Vec<AgentRecord> {
         .collect()
 }
 
-fn terminals(runner: &dyn Runner) -> Vec<Terminal> {
+fn terminals(runner: &(dyn Runner + Sync)) -> Vec<Terminal> {
     let list = runner.run_timeout("herdr-core", &["ls", "--json"], None, PROBE);
-    sources::parse_terminal_addresses(&list.stdout)
-        .iter()
-        .filter_map(|address| {
-            let one = runner.run_timeout("herdr-core", &["get", "--json", address], None, PROBE);
-            sources::parse_terminal(&one.stdout)
-        })
-        .collect()
+    let addresses = sources::parse_terminal_addresses(&list.stdout);
+    parallel::map(addresses, |address| {
+        let one = runner.run_timeout("herdr-core", &["get", "--json", &address], None, PROBE);
+        sources::parse_terminal(&one.stdout)
+    })
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn fetch(runner: &dyn Runner, url: &str) -> Option<String> {
