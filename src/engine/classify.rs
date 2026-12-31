@@ -50,7 +50,10 @@ pub struct Item {
 const ID_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz";
 
 pub fn id_of(c: &Candidate) -> String {
-    let key = format!("{}|{}", c.category.slug(), target_key(&c.target));
+    hash_id(&format!("{}|{}", c.category.slug(), target_key(&c.target)))
+}
+
+pub fn hash_id(key: &str) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in key.bytes() {
         h ^= b as u64;

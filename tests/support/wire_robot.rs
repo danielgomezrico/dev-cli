@@ -10,6 +10,7 @@ use dev::wrappers::env::{self, with_thread_env};
 use dev::wrappers::fs;
 use dev::wrappers::json::{self, JsonVal};
 use dev::wrappers::monitoring::{LoggerMonitoringService, Monitoring};
+use dev::wrappers::proc_table::FakeProcTable;
 use dev::wrappers::process::{RunResult, Runner};
 use dev::wrappers::stdio::with_captured_io;
 use tempfile::TempDir;
@@ -58,6 +59,7 @@ impl WireRobot {
         injector.register(RuntimeServices {
             runner: Arc::new(WireMockRunner),
             clock: Arc::new(SystemClock::new()),
+            proc_table: Arc::new(FakeProcTable::new(Vec::new(), 1)),
             analytics: Analytics::new(vec![Arc::new(LoggerAnalyticsService::new())]),
             monitoring: Monitoring::new(vec![Arc::new(LoggerMonitoringService::new())]),
         });

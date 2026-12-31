@@ -1,19 +1,22 @@
 pub const DESCRIPTION: &str =
-    "Finds what eats a developer's disk and deletes it safely; agents free space with `dev agent` without touching work in progress";
+    "Finds what eats a developer's disk and memory and frees it safely; agents use `dev agent` and `dev free-ram-space` without touching work in progress";
 
 pub fn home_hints() -> Vec<String> {
     vec![
         "Run `dev agent plan` to list what can be cleaned safely".into(),
         "Run `dev agent clean <id>...` or `dev agent clean --safe` to free space".into(),
+        "Run `dev free-ram-space` when memory is low, then `dev free-ram-space clean --safe`"
+            .into(),
         "Run `dev config` to see or change the warning thresholds".into(),
     ]
 }
 
 pub fn instructions(dev: &str) -> Vec<String> {
     vec![
-        "## Disk space (dev)".to_string(),
+        "## Disk space and memory (dev)".to_string(),
         format!("- Disk low, `No space left on device`/ENOSPC, or before big builds: run `{dev} agent plan`, then `{dev} agent clean <id>...` (or `{dev} agent clean --safe`)."),
         "- Never `rm -rf` build dirs, caches or worktrees by hand: dev skips anything in use, uncommitted, recent or part of another session.".to_string(),
+        format!("- Memory low, processes killed or leftovers of a finished task: run `{dev} free-ram-space`, then `{dev} free-ram-space clean --safe`. Free an `ask` item only when the user agrees; never `kill` or `pkill` by name."),
         format!("- Thresholds: `{dev} config`."),
     ]
 }
@@ -23,8 +26,10 @@ pub fn skill_md() -> String {
     s.push_str("---\nname: dev\ndescription: >\n");
     s.push_str("  Use when the disk is low or full, a command fails with \"No space left on device\" / ENOSPC,\n");
     s.push_str("  or before a large build: lists and deletes build artifacts, caches, stale worktrees and\n");
-    s.push_str("  emulators without touching work in progress.\n---\n\n");
-    s.push_str("# dev — free disk space safely\n\n");
+    s.push_str("  emulators without touching work in progress. Also use when memory is low, a process was\n");
+    s.push_str("  killed for memory, or orphaned node, python, mcp or headless browser processes, idle agent\n");
+    s.push_str("  sessions or unused MCP servers must be found and stopped.\n---\n\n");
+    s.push_str("# dev — free disk space and memory safely\n\n");
     s.push_str(DESCRIPTION);
     s.push_str(".\n\n## Install\n\n```sh\ncargo install --git https://github.com/danielgomezrico/mdev-cli   # puts `dev` on PATH\n```\n\n");
     s.push_str("Run `dev install --agent claude,codex,opencode --yes` to add the session hook as well.\n\n## Use\n\n");
@@ -41,7 +46,20 @@ pub fn skill_md() -> String {
     );
     s.push_str("dev agent clean --safe           # fresh scan, delete every safe item\n");
     s.push_str("dev agent clean --safe --global  # also clean shared global caches when asked\n");
-    s.push_str("dev config set disk.warn_free 30GB\n```\n\n## Rules\n\n");
+    s.push_str("dev config set disk.warn_free 30GB\n\n");
+    s.push_str("dev free-ram-space                      # TOON list: id,mb,kind,name,status (safe | ask | blocked),why\n");
+    s.push_str("dev free-ram-space clean --safe         # leftovers, sessions idle for hours, idle daemons and models\n");
+    s.push_str("dev free-ram-space clean <id>           # one item; prints how to resume a closed session\n");
+    s.push_str(
+        "dev free-ram-space mcp list             # MCP servers with their copies and memory\n",
+    );
+    s.push_str(
+        "dev free-ram-space mcp disable <name>   # undo: mcp enable <name> [--project <path>]\n",
+    );
+    s.push_str("dev free-ram-space startup list         # what starts at login\n");
+    s.push_str(
+        "dev free-ram-space history              # what filled memory before\n```\n\n## Rules\n\n",
+    );
     for l in instructions("dev").iter().skip(1) {
         s.push_str(l);
         s.push('\n');

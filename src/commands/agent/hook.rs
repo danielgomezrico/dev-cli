@@ -7,6 +7,7 @@ use crate::engine::config;
 use crate::engine::disk::Level;
 use crate::engine::fs_size::compact_size;
 use crate::engine::output::{obj, JsonVal};
+use crate::engine::ram::report::{self, MemoryState};
 
 const PATTERNS: &[&str] = &[
     "no space left on device",
@@ -16,8 +17,12 @@ const PATTERNS: &[&str] = &[
     "disk full",
 ];
 
-pub fn run_session_start() -> i32 {
-    write_stdout_line(&session_line());
+pub fn run_session_start(memory: &MemoryState) -> i32 {
+    write_stdout_line(&format!(
+        "{}{}",
+        session_line(),
+        report::memory_hint(memory)
+    ));
     0
 }
 

@@ -24,7 +24,44 @@ pub fn run(req: &ConfigReq) -> i32 {
     }
 }
 
+fn names_json(names: &[String]) -> JsonVal {
+    JsonVal::from(names.join(", "))
+}
+
+fn get_names(cfg: &Config, d: &config::NamesDef) -> i32 {
+    let (names, src) = cfg.resolve_names(d.key);
+    Doc::new()
+        .set("key", d.key)
+        .set("value", names_json(&names))
+        .set("default", names_json(&[]))
+        .set("source", src.as_str())
+        .set("about", d.help)
+        .print();
+    output::EXIT_OK
+}
+
+fn write_names(cfg: &mut Config, d: &config::NamesDef, value: Option<&str>) -> i32 {
+    let msg = match value {
+        Some(text) => {
+            let names = config::split_names(text);
+            cfg.set_names(d.key, &names);
+            format!("{} = {}", d.key, names.join(", "))
+        }
+        None if !cfg.unset_names(d.key) => {
+            return done(cfg, &format!("{} already empty (no-op)", d.key));
+        }
+        None => format!("{} back to empty", d.key),
+    };
+    match cfg.save() {
+        Ok(()) => done(cfg, &msg),
+        Err(e) => output::error(&e, vec![], output::EXIT_ERROR),
+    }
+}
+
 fn get_key(cfg: &Config, key: &str) -> i32 {
+    if let Some(d) = config::names_def(key) {
+        return get_names(cfg, d);
+    }
     match config::def(key) {
         None => unknown(key),
         Some(d) => {
@@ -42,6 +79,9 @@ fn get_key(cfg: &Config, key: &str) -> i32 {
 }
 
 fn set_key(cfg: &mut Config, key: &str, value: &str) -> i32 {
+    if let Some(d) = config::names_def(key) {
+        return write_names(cfg, d, Some(value));
+    }
     let Some(d) = config::def(key) else {
         return unknown(key);
     };
@@ -82,6 +122,9 @@ fn set_key(cfg: &mut Config, key: &str, value: &str) -> i32 {
 }
 
 fn unset_key(cfg: &mut Config, key: &str) -> i32 {
+    if let Some(d) = config::names_def(key) {
+        return write_names(cfg, d, None);
+    }
     let Some(d) = config::def(key) else {
         return unknown(key);
     };
@@ -112,6 +155,15 @@ fn unset_key(cfg: &mut Config, key: &str) -> i32 {
 }
 
 fn list_keys(cfg: &Config) -> i32 {
+    let names = config::NAME_KEYS.iter().map(|k| {
+        let (names, src) = cfg.resolve_names(k.key);
+        vec![
+            ("key", JsonVal::from(k.key)),
+            ("value", names_json(&names)),
+            ("default", names_json(&[])),
+            ("source", JsonVal::from(src.as_str())),
+        ]
+    });
     let rows = config::KEYS
         .iter()
         .map(|k| {
@@ -123,6 +175,7 @@ fn list_keys(cfg: &Config) -> i32 {
                 ("source", JsonVal::from(src.as_str())),
             ]
         })
+        .chain(names)
         .collect();
     Doc::new()
         .set("file", cfg.path.display().to_string())

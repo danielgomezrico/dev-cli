@@ -77,7 +77,60 @@ pub const KEYS: &[KeyDef] = &[
         default: 50,
         help: "rows `dev agent plan` shows",
     },
+    KeyDef {
+        key: "ram.idle_hours",
+        kind: Kind::Int,
+        default: 4,
+        help: "an agent session idle this long is safe to close",
+    },
+    KeyDef {
+        key: "ram.orphan_min",
+        kind: Kind::Int,
+        default: 60,
+        help: "a process without a parent is a leftover after this many minutes",
+    },
+    KeyDef {
+        key: "ram.app_min",
+        kind: Kind::Size,
+        default: 200 << 20,
+        help: "smaller apps and services are not listed",
+    },
+    KeyDef {
+        key: "ram.llama_port",
+        kind: Kind::Int,
+        default: 8080,
+        help: "port of the llama.cpp server whose idle models are unloaded",
+    },
 ];
+
+#[derive(Debug, Clone, Copy)]
+pub struct NamesDef {
+    pub key: &'static str,
+    pub help: &'static str,
+}
+
+pub const NAME_KEYS: &[NamesDef] = &[
+    NamesDef {
+        key: "ram.apps",
+        help: "apps that `dev free-ram-space` lists at any size",
+    },
+    NamesDef {
+        key: "ram.protect",
+        help: "processes whose command contains one of these are never freed",
+    },
+];
+
+pub fn names_def(key: &str) -> Option<&'static NamesDef> {
+    NAME_KEYS.iter().find(|k| k.key == key)
+}
+
+pub fn split_names(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -103,7 +156,10 @@ pub fn def(key: &str) -> Option<&'static KeyDef> {
 }
 
 pub fn key_names() -> Vec<&'static str> {
-    KEYS.iter().map(|k| k.key).collect()
+    KEYS.iter()
+        .map(|k| k.key)
+        .chain(NAME_KEYS.iter().map(|k| k.key))
+        .collect()
 }
 
 pub fn env_name(key: &str) -> String {
@@ -212,6 +268,11 @@ impl Config {
                 return Err(format!("environment variable {var}: {e}"));
             }
         }
+        for k in NAME_KEYS {
+            if let Some(Err(e)) = cfg.doc.get_scalar_text(k.key) {
+                return Err(format!("{}: {}: {e}", cfg.path.display(), k.key));
+            }
+        }
         if strict {
             validate(&cfg.snapshot()).map_err(|e| format!("{}: {e}", cfg.path.display()))?;
         }
@@ -265,6 +326,28 @@ impl Config {
         trial.push((k.key, k.default));
         validate(&trial)?;
         Ok(self.doc.remove_key(key))
+    }
+
+    pub fn resolve_names(&self, key: &str) -> (Vec<String>, Source) {
+        if let Some(text) = (self.env)(&env_name(key)) {
+            return (split_names(&text), Source::Env);
+        }
+        match self.doc.get_scalar_text(key) {
+            Some(Ok(text)) => (split_names(&text), Source::File),
+            _ => (Vec::new(), Source::Default),
+        }
+    }
+
+    pub fn names(&self, key: &str) -> Vec<String> {
+        self.resolve_names(key).0
+    }
+
+    pub fn set_names(&mut self, key: &str, names: &[String]) {
+        self.doc.set_str(key, &names.join(", "));
+    }
+
+    pub fn unset_names(&mut self, key: &str) -> bool {
+        self.doc.remove_key(key)
     }
 
     pub fn in_file(&self, key: &str) -> bool {
@@ -363,6 +446,23 @@ mod tests {
         assert!(c.unset("disk.warn_free").unwrap());
         assert!(!c.unset("disk.warn_free").unwrap());
         assert_eq!(c.resolve("disk.warn_free").1, Source::Default);
+    }
+
+    #[test]
+    fn name_lists_survive_a_reload_and_environment_wins() {
+        let d = TempSandbox::new();
+        let mut c = load(&d, &[]).unwrap();
+        assert!(c.names("ram.protect").is_empty());
+        c.set_names("ram.protect", &split_names(" my-app, ,Notes "));
+        c.save().unwrap();
+        let c = load(&d, &[]).unwrap();
+        assert_eq!(
+            c.resolve_names("ram.protect"),
+            (vec!["my-app".into(), "Notes".into()], Source::File)
+        );
+        let mut c = load(&d, &[("DEV_RAM_PROTECT", "other")]).unwrap();
+        assert_eq!(c.names("ram.protect"), ["other"]);
+        assert!(c.unset_names("ram.protect") && !c.unset_names("ram.protect"));
     }
 
     #[test]

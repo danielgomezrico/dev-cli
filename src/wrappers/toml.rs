@@ -1,4 +1,6 @@
-use toml_edit::{DocumentMut, Item, Table};
+use toml_edit::{DocumentMut, Item, Table, Value};
+
+use super::json::JsonVal;
 
 #[derive(Clone)]
 pub struct TomlDoc {
@@ -109,6 +111,77 @@ pub fn ensure_bool(text: &str, table: &str, key: &str) -> Result<Option<String>,
     }
     upsert_in_table(&mut doc, table, key, toml_edit::value(true));
     Ok(Some(doc.to_string()))
+}
+
+fn parse_document(text: &str) -> Result<DocumentMut, String> {
+    text.parse::<DocumentMut>()
+        .map_err(|e| e.to_string().lines().next().unwrap_or("").to_string())
+}
+
+pub fn set_bool_in(
+    text: &str,
+    table: &str,
+    child: &str,
+    key: &str,
+    value: bool,
+) -> Result<String, String> {
+    let mut doc = parse_document(text)?;
+    let missing = || format!("{table} is not a table");
+    let parent = doc
+        .entry(table)
+        .or_insert_with(|| {
+            let mut parent = Table::new();
+            parent.set_implicit(true);
+            Item::Table(parent)
+        })
+        .as_table_like_mut()
+        .ok_or_else(missing)?;
+    parent
+        .entry(child)
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .ok_or_else(missing)?
+        .insert(key, toml_edit::value(value));
+    Ok(doc.to_string())
+}
+
+fn value_json(value: &Value) -> JsonVal {
+    match value {
+        Value::String(s) => JsonVal::Str(s.value().clone()),
+        Value::Integer(n) => JsonVal::Int(*n.value()),
+        Value::Float(n) => JsonVal::Float(*n.value()),
+        Value::Boolean(b) => JsonVal::Bool(*b.value()),
+        Value::Datetime(d) => JsonVal::Str(d.value().to_string()),
+        Value::Array(items) => JsonVal::Arr(items.iter().map(value_json).collect()),
+        Value::InlineTable(t) => JsonVal::Obj(
+            t.iter()
+                .map(|(k, v)| (k.to_string(), value_json(v)))
+                .collect(),
+        ),
+    }
+}
+
+fn table_json(table: &Table) -> JsonVal {
+    JsonVal::Obj(
+        table
+            .iter()
+            .map(|(key, item)| {
+                let value = match item {
+                    Item::None => JsonVal::Null,
+                    Item::Value(v) => value_json(v),
+                    Item::Table(t) => table_json(t),
+                    Item::ArrayOfTables(list) => {
+                        JsonVal::Arr(list.iter().map(table_json).collect())
+                    }
+                };
+                (key.to_string(), value)
+            })
+            .collect(),
+    )
+}
+
+pub fn to_json(text: &str) -> Result<JsonVal, String> {
+    Ok(table_json(parse_document(text)?.as_table()))
 }
 
 #[cfg(test)]

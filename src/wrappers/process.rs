@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -50,6 +50,17 @@ pub trait Runner: Send + Sync {
         self.run(executable, args, working_dir)
     }
 
+    fn run_input(
+        &self,
+        executable: &str,
+        args: &[&str],
+        working_dir: Option<&str>,
+        _input: &str,
+        timeout: Duration,
+    ) -> RunResult {
+        self.run_timeout(executable, args, working_dir, timeout)
+    }
+
     fn call_count(&self) -> usize {
         0
     }
@@ -81,6 +92,18 @@ impl Runner for Timed<'_> {
     ) -> RunResult {
         self.inner
             .run_timeout(executable, args, working_dir, timeout)
+    }
+
+    fn run_input(
+        &self,
+        executable: &str,
+        args: &[&str],
+        working_dir: Option<&str>,
+        input: &str,
+        timeout: Duration,
+    ) -> RunResult {
+        self.inner
+            .run_input(executable, args, working_dir, input, timeout)
     }
 
     fn which(&self, executable: &str) -> Option<String> {
@@ -153,10 +176,25 @@ impl Runner for ProcessRunner {
         working_dir: Option<&str>,
         timeout: Duration,
     ) -> RunResult {
+        self.run_input(executable, args, working_dir, "", timeout)
+    }
+
+    fn run_input(
+        &self,
+        executable: &str,
+        args: &[&str],
+        working_dir: Option<&str>,
+        input: &str,
+        timeout: Duration,
+    ) -> RunResult {
         self.calls.fetch_add(1, Ordering::Relaxed);
         let mut cmd = Command::new(executable);
         cmd.args(args)
-            .stdin(Stdio::null())
+            .stdin(if input.is_empty() {
+                Stdio::null()
+            } else {
+                Stdio::piped()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if let Some(dir) = working_dir {
@@ -166,6 +204,10 @@ impl Runner for ProcessRunner {
             Ok(c) => c,
             Err(err) => return RunResult::new(1, String::new(), err.to_string()),
         };
+        if let Some(mut stdin) = child.stdin.take() {
+            let input = input.to_string();
+            thread::spawn(move || stdin.write_all(input.as_bytes()));
+        }
         let out = child.stdout.take().map(drain);
         let err = child.stderr.take().map(drain);
         let deadline = Instant::now() + timeout;

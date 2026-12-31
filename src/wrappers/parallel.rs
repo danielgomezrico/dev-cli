@@ -9,6 +9,20 @@ where
     items.into_par_iter().map(f).collect()
 }
 
+pub fn both<A, B>(first: impl FnOnce() -> A + Send, second: impl FnOnce() -> B) -> (A, B)
+where
+    A: Send,
+{
+    std::thread::scope(|scope| {
+        let handle = scope.spawn(first);
+        let right = second();
+        let left = handle
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        (left, right)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -43,5 +57,10 @@ mod tests {
             let actual = subject(items, transform);
             prop_assert_eq!(actual, expected);
         }
+    }
+
+    #[test]
+    fn both_returns_each_result_in_its_place() {
+        assert_eq!(both(|| 1, || "two"), (1, "two"));
     }
 }

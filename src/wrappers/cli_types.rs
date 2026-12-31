@@ -118,8 +118,55 @@ pub struct CliInstallReq {
     pub uninstall: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliRamStatus {
+    Safe,
+    Ask,
+    Blocked,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CliRamListReq {
+    pub status: Vec<CliRamStatus>,
+    pub limit: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CliRamCleanReq {
+    pub ids: Vec<String>,
+    pub safe: bool,
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliMcpTool {
+    Claude,
+    Codex,
+    Gemini,
+    Opencode,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CliMcpReq {
+    pub name: String,
+    pub project: Option<PathBuf>,
+    pub tools: Vec<CliMcpTool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CliRamAction {
+    List(CliRamListReq),
+    Clean(CliRamCleanReq),
+    History { days: u64, limit: usize },
+    StartupList,
+    Startup { name: String, on: bool },
+    McpList { calls_days: Option<u64> },
+    Mcp { req: CliMcpReq, on: bool },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliAction {
+    Ram(CliRamAction),
     FreeDiskSpace(CliFreeDiskSpaceReq),
     AgentStatus(CliStatusReq),
     AgentPlan(CliPlanReq),

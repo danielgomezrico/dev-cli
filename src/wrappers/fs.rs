@@ -139,6 +139,42 @@ pub fn atomic_write(path: &Path, ext: &str, contents: &str) -> Result<(), String
     })
 }
 
+pub fn replace_contents(path: &Path, contents: &str, new_mode: u32) -> Result<(), String> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let path = canonicalize_or_self(path);
+    let describe = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(describe)?;
+    }
+    let mode = std::fs::metadata(&path).map_or(new_mode, |m| m.permissions().mode() & 0o777);
+    let tmp = unique_tmp_path(&path, "tmp");
+    let written = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(mode)
+        .open(&tmp)
+        .and_then(|mut file| {
+            file.write_all(contents.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&tmp, &path));
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        describe(e)
+    })
+}
+
+pub fn each_line(path: &Path, mut visit: impl FnMut(&str)) -> std::io::Result<()> {
+    use std::io::{BufRead, BufReader};
+    let mut reader = BufReader::with_capacity(1 << 18, File::open(path)?);
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line)? > 0 {
+        visit(&String::from_utf8_lossy(&line));
+        line.clear();
+    }
+    Ok(())
+}
+
 pub fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -166,6 +202,11 @@ pub fn read_lines(path: &Path) -> std::io::Result<Vec<String>> {
     use std::io::{BufRead, BufReader};
     let file = File::open(path)?;
     BufReader::new(file).lines().collect()
+}
+
+pub fn metadata_mode(meta: &Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode()
 }
 
 #[cfg(unix)]

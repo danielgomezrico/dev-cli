@@ -404,6 +404,12 @@
 |                                    |
 |  $ dev free-disk-space --log       |
 |    replay of the last cleanup      |
+|                                    |
+|  $ dev free-ram-space              |
+|    who sits on the RAM, and why    |
+|                                    |
+|  $ dev free-ram-space clean --safe |
+|    evict zombies, spare the busy   |
 +------------------------------------+
 
                   |
@@ -440,6 +446,7 @@
 ```sh
 cargo install --git https://github.com/danielgomezrico/mdev-cli
 dev free-disk-space -n  # look first, zero bytes deleted
+dev free-ram-space      # list what holds memory for nothing, kills nothing
 ```
 
 macOS or Linux. Every flag, scanner, keybinding, and safety rule: [docs/REFERENCE.md](docs/REFERENCE.md).

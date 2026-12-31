@@ -103,7 +103,7 @@ fn parse_started_at(v: &JsonVal) -> Option<SystemTime> {
     parse_iso8601_utc(s)
 }
 
-fn parse_iso8601_utc(s: &str) -> Option<SystemTime> {
+pub(crate) fn parse_iso8601_utc(s: &str) -> Option<SystemTime> {
     let (date, rest) = s.split_once('T')?;
     let mut d = date.split('-');
     let y: i64 = d.next()?.parse().ok()?;

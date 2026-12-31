@@ -152,10 +152,13 @@ fn tool_path(candidates: &[&'static str], fallback: &'static str) -> &'static st
         .unwrap_or(fallback)
 }
 
+pub fn lsof_path() -> &'static str {
+    tool_path(&["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"], "lsof")
+}
+
 pub fn snapshot_procs(runner: &dyn Runner, self_pid: i32) -> Result<Vec<Proc>, String> {
-    let lsof = tool_path(&["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"], "lsof");
     let out = runner.run_timeout(
-        lsof,
+        lsof_path(),
         &["-n", "-P", "-w", "+c", "0", "-Fpcfn"],
         None,
         Duration::from_secs(15),

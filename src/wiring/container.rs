@@ -21,12 +21,14 @@ use crate::wrappers::clock::{Clock, SystemClock};
 use crate::wrappers::di::Injector;
 use crate::wrappers::env;
 use crate::wrappers::monitoring::{LoggerMonitoringService, Monitoring};
+use crate::wrappers::proc_table::{ProcTable, SystemProcTable};
 use crate::wrappers::process::{ProcessRunner, Runner};
 use crate::wrappers::stdio::{print_out, println_out};
 
 pub struct RuntimeServices {
     pub runner: Arc<dyn Runner + Sync>,
     pub clock: Arc<dyn Clock>,
+    pub proc_table: Arc<dyn ProcTable>,
     pub analytics: Analytics,
     pub monitoring: Monitoring,
 }
@@ -43,6 +45,7 @@ pub fn build_injector() -> Injector {
     inj.register(RuntimeServices {
         runner,
         clock,
+        proc_table: Arc::new(SystemProcTable::new()),
         analytics,
         monitoring,
     });
@@ -138,6 +141,7 @@ fn run_action(action: CliAction, services: &RuntimeServices) -> i32 {
             dry_run: req.dry_run,
             uninstall: req.uninstall,
         }),
+        CliAction::Ram(req) => super::ram::run(req, services),
         other => run_agent_action(other, services),
     }
 }
@@ -208,7 +212,7 @@ fn run_agent_action(action: CliAction, services: &RuntimeServices) -> i32 {
         ),
         CliAction::AgentSkill(req) => commands::agent::skill(&SkillArgs { check: req.check }),
         CliAction::AgentHook(CliHookKind::SessionStart) => {
-            commands::agent::hook::run_session_start()
+            commands::agent::hook::run_session_start(&services.proc_table.memory())
         }
         CliAction::AgentHook(CliHookKind::Enospc) => commands::agent::hook::run_enospc(),
         _ => EXIT_USAGE,
@@ -221,6 +225,7 @@ mod tests {
     use crate::logger::scrub_secrets;
     use crate::wrappers::clock::FakeClock;
     use crate::wrappers::monitoring::MonitoringService;
+    use crate::wrappers::proc_table::FakeProcTable;
     use crate::wrappers::process::FakeRunner;
     use crate::wrappers::stdio::with_captured_io;
     use crate::wrappers::test_support::prop::*;
@@ -246,6 +251,7 @@ mod tests {
         let scoped = base.override_with(RuntimeServices {
             runner: Arc::new(FakeRunner::new()),
             clock: Arc::new(FakeClock::new(1_700_000_000)),
+            proc_table: Arc::new(FakeProcTable::new(Vec::new(), 1)),
             analytics: Analytics::default(),
             monitoring: Monitoring::new(vec![mon_sink.clone()]),
         });

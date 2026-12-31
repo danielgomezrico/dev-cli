@@ -3,6 +3,7 @@ pub mod logger;
 pub mod wrappers {
     pub mod analytics;
     pub mod cli;
+    mod cli_convert;
     pub mod cli_types;
     pub mod clock;
     pub mod di;
@@ -11,6 +12,12 @@ pub mod wrappers {
     pub mod json;
     pub mod monitoring;
     pub mod parallel;
+    pub mod proc_table;
+    #[cfg(target_os = "linux")]
+    mod proc_table_linux;
+    #[cfg(target_os = "macos")]
+    mod proc_table_macos;
+    mod proc_types;
     pub mod process;
     pub mod progress;
     pub mod prompt;
@@ -49,6 +56,7 @@ pub mod engine {
     pub mod perf_tests;
     pub mod plan_cache;
     pub mod preview;
+    pub mod ram;
     pub mod report;
     pub mod router;
     pub mod safety;
@@ -69,9 +77,11 @@ pub mod commands {
     pub mod agent;
     pub mod config;
     pub mod free_disk_space;
+    pub mod free_ram_space;
     pub mod install;
 }
 
 pub mod wiring {
     pub mod container;
+    mod ram;
 }

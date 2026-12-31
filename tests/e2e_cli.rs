@@ -79,3 +79,46 @@ fn two_concurrent_robots_run_in_parallel_without_state_collision() {
         right.join().expect("right thread");
     });
 }
+
+#[test]
+fn free_ram_space_ends_a_leftover_by_id_and_keeps_what_is_protected() {
+    let robot = CliRobot::hours_from_now(2);
+    let orphan = robot.start_orphan();
+    let list = robot.free_ram(&["--limit", "500"]);
+    assert_eq!(list.code, 0, "{}", list.stdout);
+    let id = robot.ram_id_of_orphan(&list);
+
+    let preview = robot.free_ram(&["clean", &id, "--dry-run"]);
+    assert_eq!(preview.code, 0, "{}", preview.stdout);
+    assert!(robot.is_running(orphan));
+
+    let clean = robot.free_ram(&["clean", &id]);
+    assert_eq!(clean.code, 0, "{}", clean.stdout);
+    assert!(clean.stdout.contains("freed"), "{}", clean.stdout);
+    assert!(!robot.is_running(orphan));
+
+    let again = robot.free_ram(&["clean", &id]);
+    assert_eq!(again.code, 0, "{}", again.stdout);
+    assert!(again.stdout.contains("already gone"), "{}", again.stdout);
+
+    let blocked = robot.free_ram(&["--status", "blocked", "--limit", "500"]);
+    assert!(!blocked.stdout.contains(&id), "{}", blocked.stdout);
+    let nothing = robot.free_ram(&["clean"]);
+    assert_eq!(nothing.code, 2, "{}", nothing.stdout);
+}
+
+#[test]
+fn free_ram_space_switches_an_mcp_server_off_and_on_in_an_isolated_home() {
+    let robot = subject();
+    let original = "[mcp_servers.docs]\ncommand = \"docs-mcp\"\nenabled = true\n";
+    let file = robot.seed_home_file(".codex/config.toml", original);
+    let off = robot.free_ram(&["mcp", "disable", "docs", "--tool", "codex"]);
+    assert_eq!(off.code, 0, "{}", off.stdout);
+    let list = robot.free_ram(&["mcp", "list"]);
+    assert!(list.stdout.contains("codex,docs,off"), "{}", list.stdout);
+    let on = robot.free_ram(&["mcp", "enable", "docs", "--tool", "codex"]);
+    assert_eq!(on.code, 0, "{}", on.stdout);
+    assert_eq!(robot.read(&file), original);
+    let unknown = robot.free_ram(&["mcp", "disable", "nope"]);
+    assert_eq!(unknown.code, 1, "{}", unknown.stdout);
+}

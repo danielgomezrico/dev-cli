@@ -1,4 +1,4 @@
-# dev free-disk-space — reference
+# dev — reference
 
 The full manual. The story lives in the [README](../README.md).
 
@@ -92,6 +92,35 @@ Deletion of a directory renames it into a sibling `.dev-trash-<pid>-<n>` first (
 
 Worktrees are inspected without taking git locks (`--no-optional-locks`) and fail closed: any git error keeps the worktree. Kept (◆, unchecked, never offered to agents): uncommitted or untracked changes, ignored files that are not build output (`.env`…), locked, detached HEAD with commits on no branch, a stash on its branch or a stash that cannot be traced to a branch, git activity in the last `worktree.active_hours` (24 h). A clean worktree whose branch exists is removed with plain `git worktree remove` — the branch, and any unpushed commits on it, survive.
 
+## Free memory
+
+`dev free-ram-space` lists processes that hold memory and that nobody uses. It never prompts and ends nothing; output is [TOON](https://toonformat.dev), as in `dev agent`.
+
+```sh
+dev free-ram-space                                # id,mb,kind,name,status,why (safe and ask items)
+dev free-ram-space --status blocked               # what is kept, and why
+dev free-ram-space clean --safe [--dry-run]       # new scan, free every safe item
+dev free-ram-space clean <id>...                  # free chosen items; an id that is gone is a no-op
+dev free-ram-space mcp list [--calls-days 3]      # MCP servers of Claude, Codex, Gemini, opencode: copies, memory, calls
+dev free-ram-space mcp disable|enable <name> [--project <path>] [--tool claude,codex]
+dev free-ram-space startup list                   # what starts at login (macOS)
+dev free-ram-space startup disable|enable <name>
+dev free-ram-space history [--days 7]             # biggest programs in the low-memory reports of macOS
+```
+
+| Status | What |
+|--------|------|
+| `safe` | Leftovers of finished tasks (node, python, `mcp-*`, esbuild, next-server, vitest, bun, workerd, headless Chrome, Dart and Flutter testers, agent shells) whose parent is gone, 1 h+ old, with no CPU use, port or connection. Claude sessions idle for 4 h+ that run nothing, with their MCP servers. Gradle and Kotlin daemons with no build connected. Idle models of a llama.cpp router. |
+| `ask` | Leftovers that serve a port, hold a connection or use the CPU; MCP servers of a session idle for less than 4 h; apps; login services; iOS simulators. Free one only when its user agrees. |
+| `blocked` | Everything that contains the caller, a busy or waiting session, a running build, an emulator, `adb`, a terminal, Herdr or a process of another user. |
+
+- Memory is the physical footprint, compressed and swapped pages included, so it is higher than in `ps`.
+- `clean` scans again and compares pid and start time before each signal. Leftovers get TERM, then KILL after 3 s. Apps get a normal quit and are never forced. A closed session prints the command that resumes it; an unsent draft in its prompt is lost.
+- `mcp disable` on Claude and Gemini moves the entry to `~/.config/dev/mcp-off.json` (mode 0600), and `enable` moves it back; Codex and opencode have their own switch. Open sessions keep a server until they restart. An entry with environment values or headers is never copied into a project file.
+- `startup disable` applies at the next login. System items print the `sudo` command and change nothing.
+- Freed items are added to `~/.cache/dev/free-ram-space.log`.
+- On Linux: leftovers, sessions, daemons, models and MCP servers.
+
 ## AI agents
 
 `dev` (no command) prints disk status for the current and home volumes plus next steps. `dev agent …` is the agent interface: [TOON](https://toonformat.dev) on stdout, errors as `error:` + `help:` on stdout, no prompts, exit 0 done or no-op, 1 nothing could be done, 2 usage error. `-v`, `-V` and `--version` print the bare version.
@@ -118,7 +147,7 @@ Every id is re-checked right before its own deletion against a fresh snapshot of
 
 An id that is already gone is a no-op (exit 0); exit 1 when nothing could be deleted. Two ways to give agents this — you only need one:
 
-- **Session hook (recommended)**: `dev install` (interactive) or `dev install --agent claude,codex,opencode --yes`. Adds a SessionStart hook that prints one line (`disk: ok 180GB free on / (21%); …`), a Claude Code hook that answers a failed command's `No space left on device`/ENOSPC (or such stderr from a command that succeeded, when a disk really is low) with what to run, an OpenCode plugin, and a ≤6-line block between `<!-- dev:begin -->` markers in `CLAUDE.md` / `AGENTS.md` / `GEMINI.md`. Idempotent, repairs the binary path after a reinstall, writes through dotfile symlinks; `--dry-run` previews, `--uninstall` removes everything. Codex runs new hooks only after you trust them. Cursor, Aider and Copilot get a snippet to paste.
+- **Session hook (recommended)**: `dev install` (interactive) or `dev install --agent claude,codex,opencode --yes`. Adds a SessionStart hook that prints one line (`disk: ok 180GB free on / (21%); …`, and the memory left when it is low), a Claude Code hook that answers a failed command's `No space left on device`/ENOSPC (or such stderr from a command that succeeded, when a disk really is low) with what to run, an OpenCode plugin, and a ≤6-line block between `<!-- dev:begin -->` markers in `CLAUDE.md` / `AGENTS.md` / `GEMINI.md`. Idempotent, repairs the binary path after a reinstall, writes through dotfile symlinks; `--dry-run` previews, `--uninstall` removes everything. Codex runs new hooks only after you trust them. Cursor, Aider and Copilot get a snippet to paste.
 - **Skill**: `npx skills add danielgomezrico/mdev-cli --skill dev` installs [skills/dev/SKILL.md](../skills/dev/SKILL.md), generated by `dev agent skill` (a test fails when it is stale).
 
 ## Configuration
@@ -127,6 +156,8 @@ An id that is already gone is a no-op (exit 0); exit 1 when nothing could be del
 
 - Disk level per volume — **warn**: free < `disk.warn_free` (20GB), or < `disk.warn_pct` (15%) while under `disk.warn_cap` (100GB); **critical**: free < `disk.critical_free` (5GB), or < `disk.critical_pct` (5%) while under `disk.critical_cap` (25GB). The caps keep big disks from warning forever.
 - `worktree.active_hours` (24), `plan.ttl_min` (30), `plan.limit` (50).
+- `ram.idle_hours` (4), `ram.orphan_min` (60), `ram.app_min` (200MB, smaller apps are not listed), `ram.llama_port` (8080).
+- Name lists, separated by commas: `ram.protect` (a process whose command contains one is never freed) and `ram.apps` (apps listed at any size).
 
 ## Requirements
 

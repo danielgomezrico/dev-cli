@@ -6,8 +6,8 @@ use clap::{Args, Command, CommandFactory, Parser, Subcommand, ValueEnum};
 use super::cli_types::parse_size_arg;
 pub use super::cli_types::{
     CliAction, CliAgent, CliCategory, CliCleanReq, CliConfigAction, CliField, CliFreeDiskSpaceReq,
-    CliHookKind, CliInstallReq, CliParseOutcome, CliPlanReq, CliSkillReq, CliStatusFilter,
-    CliStatusReq,
+    CliHookKind, CliInstallReq, CliMcpReq, CliMcpTool, CliParseOutcome, CliPlanReq, CliRamAction,
+    CliRamCleanReq, CliRamListReq, CliRamStatus, CliSkillReq, CliStatusFilter, CliStatusReq,
 };
 use super::json::{obj, JsonVal};
 use super::toon;
@@ -20,7 +20,7 @@ pub fn argv() -> Vec<String> {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum RawCategory {
+pub(super) enum RawCategory {
     Projects,
     Extras,
     Worktrees,
@@ -36,28 +36,8 @@ enum RawCategory {
     Snapshots,
 }
 
-impl From<RawCategory> for CliCategory {
-    fn from(r: RawCategory) -> Self {
-        match r {
-            RawCategory::Projects => Self::Projects,
-            RawCategory::Extras => Self::Extras,
-            RawCategory::Worktrees => Self::Worktrees,
-            RawCategory::Temp => Self::Temp,
-            RawCategory::Logs => Self::Logs,
-            RawCategory::AgentData => Self::AgentData,
-            RawCategory::Apps => Self::Apps,
-            RawCategory::Xcode => Self::Xcode,
-            RawCategory::Android => Self::Android,
-            RawCategory::Emulators => Self::Emulators,
-            RawCategory::PackageCaches => Self::PackageCaches,
-            RawCategory::Docker => Self::Docker,
-            RawCategory::Snapshots => Self::Snapshots,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum RawField {
+pub(super) enum RawField {
     Id,
     Size,
     Path,
@@ -67,54 +47,21 @@ enum RawField {
     Volume,
 }
 
-impl From<RawField> for CliField {
-    fn from(r: RawField) -> Self {
-        match r {
-            RawField::Id => Self::Id,
-            RawField::Size => Self::Size,
-            RawField::Path => Self::Path,
-            RawField::Status => Self::Status,
-            RawField::Category => Self::Category,
-            RawField::Tier => Self::Tier,
-            RawField::Volume => Self::Volume,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum RawStatusFilter {
+pub(super) enum RawStatusFilter {
     Safe,
     Global,
     Blocked,
 }
 
-impl From<RawStatusFilter> for CliStatusFilter {
-    fn from(r: RawStatusFilter) -> Self {
-        match r {
-            RawStatusFilter::Safe => Self::Safe,
-            RawStatusFilter::Global => Self::Global,
-            RawStatusFilter::Blocked => Self::Blocked,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum RawHookKind {
+pub(super) enum RawHookKind {
     SessionStart,
     Enospc,
 }
 
-impl From<RawHookKind> for CliHookKind {
-    fn from(r: RawHookKind) -> Self {
-        match r {
-            RawHookKind::SessionStart => Self::SessionStart,
-            RawHookKind::Enospc => Self::Enospc,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum RawAgent {
+pub(super) enum RawAgent {
     Claude,
     Codex,
     Opencode,
@@ -124,39 +71,30 @@ enum RawAgent {
     Copilot,
 }
 
-impl From<RawAgent> for CliAgent {
-    fn from(r: RawAgent) -> Self {
-        match r {
-            RawAgent::Claude => Self::Claude,
-            RawAgent::Codex => Self::Codex,
-            RawAgent::Opencode => Self::Opencode,
-            RawAgent::Gemini => Self::Gemini,
-            RawAgent::Cursor => Self::Cursor,
-            RawAgent::Aider => Self::Aider,
-            RawAgent::Copilot => Self::Copilot,
-        }
-    }
-}
-
 #[derive(Parser)]
 #[command(
     name = "dev",
     disable_version_flag = true,
     about = "dev — find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators.\nWith no command: disk status (agents: see `dev agent`).",
-    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
+    after_help = "Examples:\n  dev                       # disk status + next steps\n  dev free-disk-space ~/projects      # interactive tree, then delete\n  dev free-ram-space        # memory that can be freed\n  dev agent plan            # TOON list for AI agents\n  dev install --agent claude,codex,opencode --yes"
 )]
-struct RawCli {
+pub(super) struct RawCli {
     #[command(subcommand)]
-    command: Option<RawCommands>,
+    pub(super) command: Option<RawCommands>,
 }
 
 #[derive(Subcommand)]
-enum RawCommands {
+pub(super) enum RawCommands {
     #[command(
         about = "Find and delete build artifacts, caches, temp files, logs, stale worktrees and emulators (interactive)",
         after_help = "Examples:\n  dev free-disk-space\n  dev free-disk-space ~/projects --dry-run\n  dev free-disk-space --only projects,worktrees --yes\n  dev free-disk-space --log            # what the last run deleted"
     )]
     FreeDiskSpace(RawFreeDiskSpaceArgs),
+    #[command(
+        about = "Find and free memory held by leftover processes, idle agent sessions, daemons, models and apps (TOON output, never prompts)",
+        after_help = "Examples:\n  dev free-ram-space                    # what can be freed, with ids\n  dev free-ram-space clean --safe       # free every safe item\n  dev free-ram-space clean <id>...      # free chosen items\n  dev free-ram-space startup list       # what starts at login\n  dev free-ram-space mcp list           # MCP servers, their copies and memory\n  dev free-ram-space history            # what filled memory before"
+    )]
+    FreeRamSpace(RawRamArgs),
     #[command(about = "AI-agent interface: status, plan, clean (TOON output, never prompts)")]
     Agent(RawAgentArgs),
     #[command(about = "Show or change settings (disk thresholds, plan limits)")]
@@ -166,37 +104,37 @@ enum RawCommands {
 }
 
 #[derive(Args)]
-struct RawFreeDiskSpaceArgs {
-    paths: Vec<PathBuf>,
+pub(super) struct RawFreeDiskSpaceArgs {
+    pub(super) paths: Vec<PathBuf>,
     #[arg(short = 'n', long)]
-    dry_run: bool,
+    pub(super) dry_run: bool,
     #[arg(short = 'y', long)]
-    yes: bool,
+    pub(super) yes: bool,
     #[arg(long)]
-    all: bool,
+    pub(super) all: bool,
     #[arg(long, value_enum, value_delimiter = ',', conflicts_with = "skip")]
-    only: Vec<RawCategory>,
+    pub(super) only: Vec<RawCategory>,
     #[arg(long, value_enum, value_delimiter = ',')]
-    skip: Vec<RawCategory>,
+    pub(super) skip: Vec<RawCategory>,
     #[arg(long, default_value_t = 3)]
-    tmp_age: u64,
+    pub(super) tmp_age: u64,
     #[arg(long)]
-    verbose: bool,
+    pub(super) verbose: bool,
     #[arg(long, conflicts_with_all = ["dry_run", "yes", "all"])]
-    log: bool,
+    pub(super) log: bool,
 }
 
 #[derive(Args)]
 #[command(
     after_help = "Examples:\n  dev agent              # disk status per volume\n  dev agent plan         # what can be cleaned, with ids\n  dev agent clean --safe # delete every safe item"
 )]
-struct RawAgentArgs {
+pub(super) struct RawAgentArgs {
     #[command(subcommand)]
-    cmd: Option<RawAgentCmd>,
+    pub(super) cmd: Option<RawAgentCmd>,
 }
 
 #[derive(Subcommand)]
-enum RawAgentCmd {
+pub(super) enum RawAgentCmd {
     #[command(
         about = "Free space per volume (ok / warn / critical). Default when no subcommand.",
         after_help = "Examples:\n  dev agent status\n  dev agent status --warn 50GB"
@@ -225,43 +163,43 @@ enum RawAgentCmd {
 }
 
 #[derive(Args, Default)]
-struct RawStatusArgs {
+pub(super) struct RawStatusArgs {
     #[arg(long, value_parser = parse_size_arg)]
-    warn: Option<u64>,
+    pub(super) warn: Option<u64>,
     #[arg(long, value_parser = parse_size_arg)]
-    critical: Option<u64>,
+    pub(super) critical: Option<u64>,
 }
 
 #[derive(Args)]
-struct RawPlanArgs {
-    paths: Vec<PathBuf>,
+pub(super) struct RawPlanArgs {
+    pub(super) paths: Vec<PathBuf>,
     #[arg(long, value_enum, value_delimiter = ',', conflicts_with = "skip")]
-    only: Vec<RawCategory>,
+    pub(super) only: Vec<RawCategory>,
     #[arg(long, value_enum, value_delimiter = ',')]
-    skip: Vec<RawCategory>,
+    pub(super) skip: Vec<RawCategory>,
     #[arg(long)]
-    limit: Option<usize>,
+    pub(super) limit: Option<usize>,
     #[arg(long, value_enum, value_delimiter = ',')]
-    fields: Vec<RawField>,
+    pub(super) fields: Vec<RawField>,
     #[arg(long, value_enum, value_delimiter = ',')]
-    status: Vec<RawStatusFilter>,
+    pub(super) status: Vec<RawStatusFilter>,
     #[arg(long)]
-    full: bool,
+    pub(super) full: bool,
     #[arg(long, default_value_t = 3)]
-    tmp_age: u64,
+    pub(super) tmp_age: u64,
     #[arg(long, value_parser = parse_size_arg)]
-    warn: Option<u64>,
+    pub(super) warn: Option<u64>,
     #[arg(long, value_parser = parse_size_arg)]
-    critical: Option<u64>,
+    pub(super) critical: Option<u64>,
 }
 
 #[derive(Args)]
-struct RawCleanArgs {
-    ids: Vec<String>,
+pub(super) struct RawCleanArgs {
+    pub(super) ids: Vec<String>,
     #[arg(long, conflicts_with = "ids")]
-    safe: bool,
+    pub(super) safe: bool,
     #[arg(long, requires = "safe")]
-    path: Vec<PathBuf>,
+    pub(super) path: Vec<PathBuf>,
     #[arg(
         long,
         value_enum,
@@ -269,37 +207,37 @@ struct RawCleanArgs {
         requires = "safe",
         conflicts_with = "skip"
     )]
-    only: Vec<RawCategory>,
+    pub(super) only: Vec<RawCategory>,
     #[arg(long, value_enum, value_delimiter = ',', requires = "safe")]
-    skip: Vec<RawCategory>,
+    pub(super) skip: Vec<RawCategory>,
     #[arg(long)]
-    global: bool,
+    pub(super) global: bool,
     #[arg(short = 'n', long)]
-    dry_run: bool,
+    pub(super) dry_run: bool,
 }
 
 #[derive(Args)]
-struct RawSkillArgs {
+pub(super) struct RawSkillArgs {
     #[arg(long, value_name = "FILE")]
-    check: Option<PathBuf>,
+    pub(super) check: Option<PathBuf>,
 }
 
 #[derive(Args)]
-struct RawHookArgs {
-    kind: RawHookKind,
+pub(super) struct RawHookArgs {
+    pub(super) kind: RawHookKind,
 }
 
 #[derive(Args)]
 #[command(
     after_help = "Examples:\n  dev config\n  dev config set disk.warn_free 30GB\n  dev config unset disk.warn_free"
 )]
-struct RawConfigArgs {
+pub(super) struct RawConfigArgs {
     #[command(subcommand)]
-    cmd: Option<RawConfigCmd>,
+    pub(super) cmd: Option<RawConfigCmd>,
 }
 
 #[derive(Subcommand)]
-enum RawConfigCmd {
+pub(super) enum RawConfigCmd {
     List,
     #[command(after_help = "Example:\n  dev config get disk.warn_free")]
     Get {
@@ -322,15 +260,105 @@ enum RawConfigCmd {
 #[command(
     after_help = "Examples:\n  dev install                                   # pick agents interactively\n  dev install --agent claude,codex,opencode --yes\n  dev install --agent claude --dry-run\n  dev install --uninstall --agent claude,codex,opencode --yes"
 )]
-struct RawInstallArgs {
+pub(super) struct RawInstallArgs {
     #[arg(long, value_enum, value_delimiter = ',')]
-    agent: Vec<RawAgent>,
+    pub(super) agent: Vec<RawAgent>,
     #[arg(short = 'y', long)]
-    yes: bool,
+    pub(super) yes: bool,
     #[arg(short = 'n', long)]
-    dry_run: bool,
+    pub(super) dry_run: bool,
     #[arg(long)]
-    uninstall: bool,
+    pub(super) uninstall: bool,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(super) enum RawRamStatus {
+    Safe,
+    Ask,
+    Blocked,
+}
+
+#[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub(super) struct RawRamArgs {
+    #[command(subcommand)]
+    pub(super) cmd: Option<RawRamCmd>,
+    #[arg(long, value_enum, value_delimiter = ',')]
+    pub(super) status: Vec<RawRamStatus>,
+    #[arg(long, default_value_t = 40)]
+    pub(super) limit: usize,
+}
+
+#[derive(Subcommand)]
+pub(super) enum RawRamCmd {
+    #[command(
+        about = "Free items by id, or every safe item with --safe",
+        after_help = "Examples:\n  dev free-ram-space clean --safe\n  dev free-ram-space clean kpqwhmzt abcdefgh\n  dev free-ram-space clean --safe --dry-run"
+    )]
+    Clean(RawRamCleanArgs),
+    #[command(about = "List what starts at login, or switch one item off and on (macOS)")]
+    Startup {
+        #[command(subcommand)]
+        cmd: RawStartupCmd,
+    },
+    #[command(
+        about = "List the MCP servers of Claude, Codex, Gemini and opencode, or switch one off and on",
+        after_help = "Examples:\n  dev free-ram-space mcp list --calls-days 3\n  dev free-ram-space mcp disable firebase\n  dev free-ram-space mcp enable firebase --project ~/projects/app"
+    )]
+    Mcp {
+        #[command(subcommand)]
+        cmd: RawMcpCmd,
+    },
+    #[command(about = "Show which programs filled memory, from the low-memory reports of macOS")]
+    History {
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u64).range(1..=365))]
+        days: u64,
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+    },
+}
+
+#[derive(Subcommand)]
+pub(super) enum RawStartupCmd {
+    List,
+    Disable { name: String },
+    Enable { name: String },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(super) enum RawMcpTool {
+    Claude,
+    Codex,
+    Gemini,
+    Opencode,
+}
+
+#[derive(Args)]
+pub(super) struct RawMcpSwitchArgs {
+    pub(super) name: String,
+    #[arg(long, help = "Switch it only in this project")]
+    pub(super) project: Option<PathBuf>,
+    #[arg(long = "tool", value_enum, value_delimiter = ',')]
+    pub(super) tools: Vec<RawMcpTool>,
+}
+
+#[derive(Subcommand)]
+pub(super) enum RawMcpCmd {
+    List {
+        #[arg(long, help = "Also count the calls Claude made in this many days (reads every transcript)", value_parser = clap::value_parser!(u64).range(1..=365))]
+        calls_days: Option<u64>,
+    },
+    Disable(RawMcpSwitchArgs),
+    Enable(RawMcpSwitchArgs),
+}
+
+#[derive(Args)]
+pub(super) struct RawRamCleanArgs {
+    pub(super) ids: Vec<String>,
+    #[arg(long, conflicts_with = "ids")]
+    pub(super) safe: bool,
+    #[arg(short = 'n', long)]
+    pub(super) dry_run: bool,
 }
 
 pub fn parse_argv(argv: &[String]) -> CliParseOutcome {
@@ -338,7 +366,7 @@ pub fn parse_argv(argv: &[String]) -> CliParseOutcome {
         return CliParseOutcome::Version;
     }
     match RawCli::try_parse_from(argv) {
-        Ok(raw) => CliParseOutcome::Action(into_action(raw)),
+        Ok(raw) => CliParseOutcome::Action(raw.into()),
         Err(err) => match err.kind() {
             ErrorKind::DisplayHelp
             | ErrorKind::DisplayVersion
@@ -347,81 +375,6 @@ pub fn parse_argv(argv: &[String]) -> CliParseOutcome {
             }
             _ => CliParseOutcome::UsageError(render_parse_error(&err, argv, &RawCli::command())),
         },
-    }
-}
-
-fn into_action(raw: RawCli) -> CliAction {
-    match raw.command {
-        None => CliAction::AgentStatus(CliStatusReq {
-            warn: None,
-            critical: None,
-            identify: true,
-        }),
-        Some(RawCommands::FreeDiskSpace(p)) => CliAction::FreeDiskSpace(CliFreeDiskSpaceReq {
-            paths: p.paths,
-            dry_run: p.dry_run,
-            yes: p.yes,
-            all: p.all,
-            only: p.only.into_iter().map(Into::into).collect(),
-            skip: p.skip.into_iter().map(Into::into).collect(),
-            tmp_age: p.tmp_age,
-            verbose: p.verbose,
-            log: p.log,
-        }),
-        Some(RawCommands::Agent(a)) => into_agent_action(a),
-        Some(RawCommands::Config(c)) => {
-            let act = match c.cmd {
-                None | Some(RawConfigCmd::List) => CliConfigAction::List,
-                Some(RawConfigCmd::Get { key }) => CliConfigAction::Get { key },
-                Some(RawConfigCmd::Set { key, value }) => CliConfigAction::Set { key, value },
-                Some(RawConfigCmd::Unset { key }) => CliConfigAction::Unset { key },
-            };
-            CliAction::Config(act)
-        }
-        Some(RawCommands::Install(i)) => CliAction::Install(CliInstallReq {
-            agent: i.agent.into_iter().map(Into::into).collect(),
-            yes: i.yes,
-            dry_run: i.dry_run,
-            uninstall: i.uninstall,
-        }),
-    }
-}
-
-fn into_agent_action(a: RawAgentArgs) -> CliAction {
-    match a.cmd {
-        None => CliAction::AgentStatus(CliStatusReq {
-            warn: None,
-            critical: None,
-            identify: false,
-        }),
-        Some(RawAgentCmd::Status(s)) => CliAction::AgentStatus(CliStatusReq {
-            warn: s.warn,
-            critical: s.critical,
-            identify: false,
-        }),
-        Some(RawAgentCmd::Plan(p)) => CliAction::AgentPlan(CliPlanReq {
-            paths: p.paths,
-            only: p.only.into_iter().map(Into::into).collect(),
-            skip: p.skip.into_iter().map(Into::into).collect(),
-            limit: p.limit,
-            fields: p.fields.into_iter().map(Into::into).collect(),
-            status: p.status.into_iter().map(Into::into).collect(),
-            full: p.full,
-            tmp_age: p.tmp_age,
-            warn: p.warn,
-            critical: p.critical,
-        }),
-        Some(RawAgentCmd::Clean(c)) => CliAction::AgentClean(CliCleanReq {
-            ids: c.ids,
-            safe: c.safe,
-            path: c.path,
-            only: c.only.into_iter().map(Into::into).collect(),
-            skip: c.skip.into_iter().map(Into::into).collect(),
-            global: c.global,
-            dry_run: c.dry_run,
-        }),
-        Some(RawAgentCmd::Skill(s)) => CliAction::AgentSkill(CliSkillReq { check: s.check }),
-        Some(RawAgentCmd::Hook(h)) => CliAction::AgentHook(h.kind.into()),
     }
 }
 

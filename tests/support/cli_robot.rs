@@ -4,11 +4,12 @@ use std::time::{Duration, SystemTime};
 
 use dev::wiring::container::{dispatch_argv, RuntimeServices};
 use dev::wrappers::analytics::{Analytics, LoggerAnalyticsService};
-use dev::wrappers::clock::SystemClock;
+use dev::wrappers::clock::{Clock, FakeClock, SystemClock};
 use dev::wrappers::di::Injector;
 use dev::wrappers::env::{self, with_thread_env};
 use dev::wrappers::fs;
 use dev::wrappers::monitoring::{LoggerMonitoringService, Monitoring};
+use dev::wrappers::proc_table::{FakeProcTable, ProcInfo, ProcTable, SystemProcTable};
 use dev::wrappers::process::{ProcessRunner, RunResult, Runner};
 use dev::wrappers::stdio::with_captured_io;
 use tempfile::TempDir;
@@ -167,6 +168,29 @@ impl Runner for MockOsRunner {
     }
 }
 
+const ORPHAN_NAME: &str = "dev-e2e-throwaway.js";
+
+fn mock_processes() -> Vec<ProcInfo> {
+    let started_us = SystemClock::new().now_secs() * 1_000_000;
+    [
+        (4000, 1, "dev"),
+        (4001, 1, "node dev-e2e-throwaway.js"),
+        (4002, 1, "node host.js"),
+        (4003, 4002, "qemu-system-aarch64"),
+    ]
+    .into_iter()
+    .map(|(pid, ppid, args)| ProcInfo {
+        pid,
+        ppid,
+        uid: FakeProcTable::UID,
+        started_us,
+        args: args.into(),
+        bytes: 64 << 20,
+        ..ProcInfo::default()
+    })
+    .collect()
+}
+
 pub struct CliOut {
     pub code: i32,
     pub stdout: String,
@@ -182,10 +206,20 @@ pub struct CliRobot {
     mode: E2eMode,
     runner: Arc<dyn Runner + Sync>,
     injector: Injector,
+    proc_table: Arc<dyn ProcTable>,
 }
 
 impl CliRobot {
     pub fn new() -> Self {
+        Self::at(Arc::new(SystemClock::new()))
+    }
+
+    pub fn hours_from_now(hours: u64) -> Self {
+        let later = SystemClock::new().now_secs() + hours * 3600;
+        Self::at(Arc::new(FakeClock::new(later)))
+    }
+
+    fn at(clock: Arc<dyn Clock>) -> Self {
         let tmp = TempDir::new().expect("tempdir");
         let base = fs::canonicalize_or_self(tmp.path());
         let home = base.join("home");
@@ -200,10 +234,15 @@ impl CliRobot {
             E2eMode::Mock => Arc::new(MockOsRunner),
             E2eMode::Real => Arc::new(ProcessRunner::new()),
         };
+        let proc_table: Arc<dyn ProcTable> = match mode {
+            E2eMode::Mock => Arc::new(FakeProcTable::new(mock_processes(), 4000)),
+            E2eMode::Real => Arc::new(SystemProcTable::new()),
+        };
         let injector = Injector::new();
         injector.register(RuntimeServices {
             runner: Arc::clone(&runner),
-            clock: Arc::new(SystemClock::new()),
+            clock,
+            proc_table: Arc::clone(&proc_table),
             analytics: Analytics::new(vec![Arc::new(LoggerAnalyticsService::new())]),
             monitoring: Monitoring::new(vec![Arc::new(LoggerMonitoringService::new())]),
         });
@@ -216,7 +255,43 @@ impl CliRobot {
             mode,
             runner,
             injector,
+            proc_table,
         }
+    }
+
+    pub fn start_orphan(&self) -> i32 {
+        if self.mode == E2eMode::Mock {
+            return 4001;
+        }
+        let script =
+            format!("exec -a 'node {ORPHAN_NAME}' tail -f /dev/null >/dev/null 2>&1 & echo $!");
+        let out = self.runner.run("bash", &["-c", &script], None);
+        let pid = out.stdout.trim().parse().expect("pid of the orphan");
+        let has_its_name = || {
+            let list = self.proc_table.list();
+            list.iter()
+                .any(|p| p.pid == pid && p.ppid == 1 && p.args.contains(ORPHAN_NAME))
+        };
+        for _ in 0..200 {
+            if has_its_name() {
+                return pid;
+            }
+            self.proc_table.pause(Duration::from_millis(10));
+        }
+        panic!("orphan {pid} did not start");
+    }
+
+    pub fn is_running(&self, pid: i32) -> bool {
+        self.proc_table.started_us(pid).is_some()
+    }
+
+    pub fn ram_id_of_orphan(&self, list: &CliOut) -> String {
+        list.stdout
+            .lines()
+            .find(|l| l.contains(ORPHAN_NAME))
+            .and_then(|l| l.trim().split(',').next())
+            .unwrap_or_else(|| panic!("orphan not listed: {}", list.stdout))
+            .to_string()
     }
 
     pub fn seed_project_artifact(
@@ -340,6 +415,22 @@ impl CliRobot {
             "--only",
             categories_csv,
         ])
+    }
+
+    pub fn free_ram(&self, args: &[&str]) -> CliOut {
+        let mut argv = vec!["free-ram-space"];
+        argv.extend(args);
+        self.invoke(&argv)
+    }
+
+    pub fn read(&self, path: &Path) -> String {
+        fs::read_to_string(path).expect("read file")
+    }
+
+    pub fn seed_home_file(&self, rel: &str, text: &str) -> PathBuf {
+        let path = self.home.join(rel);
+        fs::atomic_write(&path, "seed", text).expect("seed file");
+        path
     }
 
     pub fn config_set(&self, key: &str, value: &str) -> CliOut {

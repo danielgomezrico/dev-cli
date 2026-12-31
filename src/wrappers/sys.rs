@@ -127,6 +127,177 @@ pub fn stdin_is_tty() -> bool {
     unsafe { libc::isatty(libc::STDIN_FILENO) == 1 }
 }
 
+pub(super) fn end_process(pid: i32, by_force: bool) -> bool {
+    let signal = if by_force {
+        libc::SIGKILL
+    } else {
+        libc::SIGTERM
+    };
+    pid > 1 && unsafe { libc::kill(pid, signal) } == 0
+}
+
+pub fn thread_cpu_time() -> std::time::Duration {
+    let mut now: libc::timespec = unsafe { std::mem::zeroed() };
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
+    std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+}
+
+pub(super) fn own_uid() -> u32 {
+    unsafe { libc::getuid() }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn ticks_per_second() -> u64 {
+    unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64
+}
+
+#[cfg(target_os = "macos")]
+pub(super) mod mac {
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    use std::mem::{size_of, zeroed};
+    use std::ptr;
+
+    pub struct ShortInfo {
+        pub ppid: i32,
+        pub uid: u32,
+        pub name: String,
+        pub is_zombie: bool,
+    }
+
+    #[repr(C)]
+    struct Timebase {
+        numer: u32,
+        denom: u32,
+    }
+
+    extern "C" {
+        fn mach_timebase_info(info: *mut Timebase) -> c_int;
+    }
+
+    fn nanoseconds(mach_ticks: u64) -> u64 {
+        let mut base = Timebase { numer: 1, denom: 1 };
+        let status = unsafe { mach_timebase_info(&mut base) };
+        if status != 0 || base.denom == 0 {
+            return mach_ticks;
+        }
+        (u128::from(mach_ticks) * u128::from(base.numer) / u128::from(base.denom)) as u64
+    }
+
+    pub fn all_pids() -> Vec<i32> {
+        let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
+        if count <= 0 {
+            return Vec::new();
+        }
+        let mut pids = vec![0i32; count as usize + 64];
+        let bytes = (pids.len() * size_of::<i32>()) as c_int;
+        let filled = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast::<c_void>(), bytes) };
+        pids.truncate(filled.max(0) as usize);
+        pids.retain(|pid| *pid > 0);
+        pids
+    }
+
+    fn pid_info<T>(pid: i32, flavor: c_int) -> Option<T> {
+        let mut info: T = unsafe { zeroed() };
+        let size = size_of::<T>() as c_int;
+        let got = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                flavor,
+                0,
+                ptr::addr_of_mut!(info).cast::<c_void>(),
+                size,
+            )
+        };
+        (got == size).then_some(info)
+    }
+
+    pub fn short_info(pid: i32) -> Option<ShortInfo> {
+        let info: libc::proc_bsdshortinfo = pid_info(pid, libc::PROC_PIDT_SHORTBSDINFO)?;
+        Some(ShortInfo {
+            ppid: info.pbsi_ppid as i32,
+            uid: info.pbsi_uid,
+            name: text_of(&info.pbsi_comm),
+            is_zombie: info.pbsi_status == libc::SZOMB,
+        })
+    }
+
+    pub fn started_us(pid: i32) -> Option<u64> {
+        let info: libc::proc_bsdinfo = pid_info(pid, libc::PROC_PIDTBSDINFO)?;
+        (info.pbi_status != libc::SZOMB)
+            .then_some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+    }
+
+    pub fn usage(pid: i32) -> Option<(u64, u64)> {
+        let mut info: libc::rusage_info_v0 = unsafe { zeroed() };
+        let status = unsafe {
+            libc::proc_pid_rusage(
+                pid,
+                libc::RUSAGE_INFO_V0,
+                ptr::addr_of_mut!(info).cast::<libc::rusage_info_t>(),
+            )
+        };
+        (status == 0).then_some((
+            info.ri_phys_footprint,
+            nanoseconds(info.ri_user_time + info.ri_system_time),
+        ))
+    }
+
+    pub fn raw_args(pid: i32, buffer: &mut [u8]) -> Option<&[u8]> {
+        let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+        let mut size = buffer.len();
+        let status = unsafe {
+            libc::sysctl(
+                mib.as_mut_ptr(),
+                mib.len() as u32,
+                buffer.as_mut_ptr().cast::<c_void>(),
+                &mut size,
+                ptr::null_mut(),
+                0,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        Some(&buffer[..size.min(buffer.len())])
+    }
+
+    fn text_of(raw: &[c_char]) -> String {
+        let bytes: Vec<u8> = raw
+            .iter()
+            .take_while(|c| **c != 0)
+            .map(|c| *c as u8)
+            .collect();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn sysctl_value<T>(name: &CStr) -> Option<T> {
+        let mut value: T = unsafe { zeroed() };
+        let mut size = size_of::<T>();
+        let status = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                ptr::addr_of_mut!(value).cast::<c_void>(),
+                &mut size,
+                ptr::null_mut(),
+                0,
+            )
+        };
+        (status == 0).then_some(value)
+    }
+
+    pub fn number_u64(name: &CStr) -> Option<u64> {
+        sysctl_value(name)
+    }
+
+    pub fn number_i32(name: &CStr) -> Option<i32> {
+        sysctl_value(name)
+    }
+
+    pub fn swap_used() -> Option<u64> {
+        sysctl_value::<libc::xsw_usage>(c"vm.swapusage").map(|s| s.xsu_used)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

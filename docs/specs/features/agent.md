@@ -12,7 +12,7 @@
 ## Agent session hooks and generated skill guide
 
 - **Id**: `agent.hooks`
-- **What**: Emit single-line disk context on `SessionStart`, emit JSON guidance on `ENOSPC` tool failures, and generate `skills/dev/SKILL.md` from a single source of truth.
+- **What**: Emit single-line disk context on `SessionStart`, with the memory left when macOS or Linux is short of it, emit JSON guidance on `ENOSPC` tool failures, and generate `skills/dev/SKILL.md` from a single source of truth.
 - **State**: ready
 - **Where**: `src/commands/agent/hook.rs`, `src/engine/guide.rs`, `tests/wire_contract.rs`, `tests/support/wire_robot.rs`
 - **Tests**: `tests/wire_contract.rs` "claude_hooks_emit_single_line_minified_json_or_silence_within_budget"
