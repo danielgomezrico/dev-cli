@@ -1,6 +1,6 @@
 # Disk cleanup engine and scanners
 
-`dev free-disk-space` discovers rebuildable project artifacts, caches, logs, temp entries, AI agent leftovers, stale git worktrees, SDK images, emulators, and local disk snapshots across 13 parallel categories, builds a tri-state selection tree, and deletes confirmed items safely.
+`dev free-disk-space` discovers rebuildable project artifacts, caches, logs, temp entries, AI agent leftovers, stale git worktrees, SDK images, emulators, and local disk snapshots in parallel, builds a tri-state selection tree, and deletes confirmed items safely.
 
 ## Decisions
 
@@ -52,7 +52,7 @@
 - **When**: 2026-12-29, recorded.
 - **Where**: `src/engine/scan_types.rs` (`process_running`), `src/engine/scan/package_caches.rs` (`PackageCachesScanner`), `src/engine/scan/package_runtimes.rs` (`gradle_candidates`, `flutter_sdk_candidates`, `rustup_candidates`), `src/engine/scan/emulators.rs` (`EmulatorsScanner`), `src/engine/scan/apps.rs` (`AppsScanner`), `src/engine/scan/agents.rs` (`AgentsScanner`), `src/engine/scan/agents_sources.rs` (`sources`).
 - **How**: `process_running` defaults to busy when `pgrep` is absent (including `com.docker.backend` for Docker Desktop caches); `WorktreesScanner` anchors `git -C` on the main worktree root from `worktree list --porcelain` rather than nested subprojects; `TempScanner` skips `SF_NOUNLINK`/immutable daemon sandboxes; `executor` retries transient Docker socket `_ping` timeouts and runs parallel path wipes before sequential actions.
-- **How much**: 13 categories scanned in parallel; 5 MB rotation cap on `free-disk-space.log` (`DeletionLog`).
+- **How much**: 5 MB rotation cap on `free-disk-space.log` (`DeletionLog`).
 
 ### List only the rebuildable parts of a code index and leave them unchecked
 

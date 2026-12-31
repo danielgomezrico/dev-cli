@@ -19,7 +19,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 13] = [
+    pub const ALL: &'static [Category] = &[
         Category::Projects,
         Category::Extras,
         Category::Worktrees,
@@ -54,7 +54,7 @@ impl Category {
     }
 
     pub fn from_slug(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|c| c.slug() == s)
+        Self::ALL.iter().copied().find(|c| c.slug() == s)
     }
 
     pub fn label(self) -> &'static str {
@@ -391,9 +391,6 @@ mod tests {
         let cmd = Target::action("go", &["clean", "-modcache"], None, Freed::Paths(vec![]));
         assert_eq!(cmd.command_line().unwrap(), "$ go clean -modcache");
         assert!(Target::dir(PathBuf::from("/a")).command_line().is_none());
-        assert_eq!(Category::ALL[0], Category::Projects);
-        assert_eq!(Category::ALL[11], Category::Docker);
-        assert_eq!(Category::ALL.len(), 13);
     }
 
     #[test]
