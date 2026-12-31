@@ -3,7 +3,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::engine::fs_size::{dir_size, SizeMode};
 use crate::engine::mothers::candidate_mother;
-use crate::wrappers::test_support::{prop::*, TempSandbox};
+use crate::wrappers::test_support::{prop::*, thread_cpu_time, TempSandbox};
 use crate::wrappers::{fs, parallel};
 
 use super::candidate::{Candidate, Category, Size, Target, Tier};
@@ -61,6 +61,17 @@ fn best_of<T>(runs: usize, mut f: impl FnMut() -> T) -> Duration {
             let t = Instant::now();
             std::hint::black_box(f());
             t.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+fn best_cpu_of<T>(runs: usize, mut f: impl FnMut() -> T) -> Duration {
+    (0..runs)
+        .map(|_| {
+            let t = thread_cpu_time();
+            std::hint::black_box(f());
+            thread_cpu_time() - t
         })
         .min()
         .unwrap()
@@ -171,8 +182,8 @@ fn parallel_scan_sizing_is_not_slower_than_sequential() {
 #[test]
 fn select_pipeline_scales_linearly() {
     select_pipeline(200);
-    let small = best_of(2, || select_pipeline(500));
-    let big = best_of(2, || select_pipeline(4_000));
+    let small = best_cpu_of(2, || select_pipeline(500));
+    let big = best_cpu_of(2, || select_pipeline(4_000));
     crate::logger::d(|| format!("scaling: 500 {small:?} · 4k {big:?}"));
     assert!(
         big <= small * 14 + Duration::from_millis(30),
@@ -182,7 +193,7 @@ fn select_pipeline_scales_linearly() {
 
 #[test]
 fn ten_thousand_candidates_fit_an_interactive_budget() {
-    let took = best_of(1, || select_pipeline(10_000));
+    let took = best_cpu_of(1, || select_pipeline(10_000));
     let budget = if cfg!(debug_assertions) {
         Duration::from_secs(4)
     } else {

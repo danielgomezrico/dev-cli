@@ -38,3 +38,11 @@ pub mod prop {
         (arb_toml_ident(), arb_toml_ident()).prop_map(|(table, key)| format!("{table}.{key}"))
     }
 }
+
+#[cfg(test)]
+pub fn thread_cpu_time() -> std::time::Duration {
+    let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
+    let r = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    assert_eq!(r, 0, "the thread CPU clock is not readable");
+    std::time::Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
+}
